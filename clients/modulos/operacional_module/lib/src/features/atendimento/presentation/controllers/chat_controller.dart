@@ -17,16 +17,15 @@ import '../../domain/parameters/presenca_parameters.dart';
 import '../../domain/parameters/send_outbound_message_parameters.dart';
 import '../../domain/streams/atendimento_evento_stream.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
+import 'assinatura_realtime.dart';
 import 'chat_state.dart';
 
 /// Controller do chat lateral (WS-6.3): carrega o thread e consome o stream
 /// realtime (`streamAtendimentos`), filtrando pelo [atendimentoId] atual.
 ///
-/// Reconecta com **backoff exponencial + jitter** quando o stream cai (erro ou
-/// encerramento), expondo o estado da conexão via [ChatViewModel.connectionStatus]
-/// para a UI mostrar um indicador (ex.: "reconectando..."). Erros de stream são
-/// logados de forma estruturada (tentativa/backoff), NUNCA o conteúdo do evento
-/// (payload pode carregar mensagem/PII).
+/// A reconexão (backoff, batimento, vigia de silêncio) fica na
+/// [AssinaturaRealtime]; daqui sai o estado da conexão via
+/// [ChatViewModel.connectionStatus] para a UI mostrar o indicador.
 final class ChatController extends BaseController<ChatViewModel> {
   final GetThreadUsecase _getThreadUsecase;
   final SendOutboundMessageUsecase _sendUsecase;
@@ -50,22 +49,16 @@ final class ChatController extends BaseController<ChatViewModel> {
   }) : _marcarLido = marcarLidoUsecase,
        _presenca = presencaUsecase;
 
-  static const _backoffBase = Duration(seconds: 1);
-  static const _backoffMax = Duration(seconds: 30);
-  final _random = Random();
+  /// Depois de uma queda, o que chegou durante ela não veio pelo stream: a
+  /// conversa é recarregada na primeira notícia do servidor.
+  late final AssinaturaRealtime _realtime = AssinaturaRealtime(
+    fonte: _eventos,
+    aoReceber: _aoReceberEvento,
+    aoMudarStatus: _atualizarStatus,
+    aoReconectar: () => _agendarRecarga('reconexao'),
+    nomeDoLog: 'operacional_module.chat',
+  );
 
-  StreamSubscription<AtendimentoEvento>? _subscription;
-  Timer? _reconnectTimer;
-
-  /// Vigia de silêncio: armado só depois que o servidor anuncia o batimento
-  /// (`stream.conectado`/`stream.ping` com `intervalo_s`). Servidor antigo,
-  /// que não bate, nunca arma o vigia — e não provoca reconexão à toa.
-  Timer? _vigiaDoStream;
-
-  /// Batimentos perdidos tolerados antes de dar o stream por morto: a conexão
-  /// meio aberta (rede trocou, proxy largou) não avisa erro nem fim.
-  static const _batimentosTolerados = 3;
-  int _tentativa = 0;
   bool _encerrado = false;
   int? _atendimentoId;
 
@@ -137,7 +130,6 @@ final class ChatController extends BaseController<ChatViewModel> {
   /// Abre o chat de um atendimento: carrega o histórico e conecta o stream.
   Future<void> abrir(int atendimentoId) async {
     _atendimentoId = atendimentoId;
-    _tentativa = 0;
     _ultimaMarcada = null;
     // A carga completa abaixo cobre qualquer recarga que estava agendada.
     _recargaAgendada?.cancel();
@@ -163,7 +155,7 @@ final class ChatController extends BaseController<ChatViewModel> {
         Failure(:final error) => Failure<ChatViewModel, GetThreadError>(error),
       };
     });
-    _conectarStream();
+    if (!_encerrado) _realtime.abrir();
   }
 
   /// P1.1-A — pede uma recarga da conversa sem trocar a tela pelo spinner.
@@ -343,28 +335,8 @@ final class ChatController extends BaseController<ChatViewModel> {
     if (res is Failure) _ultimaMarcada = anterior;
   }
 
-  void _conectarStream() {
-    _subscription?.cancel();
-    _desarmarVigia();
-    _atualizarStatus(ChatConnectionStatus.conectando);
-    _subscription = _eventos.abrir().listen(
-      _aoReceberEvento,
-      onError: _aoFalharStream,
-      onDone: _aoEncerrarStream,
-      cancelOnError: true,
-    );
-  }
-
+  /// Eventos de negócio (os de controle ficam na [AssinaturaRealtime]).
   void _aoReceberEvento(AtendimentoEvento evento) {
-    _tentativa = 0;
-    _atualizarStatus(ChatConnectionStatus.conectado);
-    // Confirmação e batimento só provam que a conexão vive: rearmam o vigia
-    // e param aqui, sem recarregar a conversa.
-    if (evento.ehDeControle) {
-      final intervalo = evento.intervaloDoPing;
-      if (intervalo != null) _rearmarVigia(intervalo);
-      return;
-    }
     // P1.1-B/C18 — o servidor descartou eventos porque este assinante atrasou.
     // Não traz `atendimento_id`: não dá para saber se algum era desta
     // conversa, então recarrega uma vez (pelo agendador) por garantia.
@@ -535,72 +507,6 @@ final class ChatController extends BaseController<ChatViewModel> {
     });
   }
 
-  /// Só o batimento rearma: ele chega no mesmo ritmo com ou sem movimento,
-  /// e no Windows os eventos do motor local não provam nada sobre o servidor.
-  void _rearmarVigia(Duration intervalo) {
-    _vigiaDoStream?.cancel();
-    _vigiaDoStream = Timer(
-      intervalo * _batimentosTolerados,
-      _aoSilenciarStream,
-    );
-  }
-
-  void _desarmarVigia() {
-    _vigiaDoStream?.cancel();
-    _vigiaDoStream = null;
-  }
-
-  void _aoSilenciarStream() {
-    _vigiaDoStream = null;
-    if (_encerrado) return;
-    developer.log(
-      'stream de atendimentos sem batimento; agendando reconexão',
-      name: 'operacional_module.chat',
-      error: 'tentativa=$_tentativa',
-    );
-    _subscription?.cancel();
-    _subscription = null;
-    _agendarReconexao();
-  }
-
-  void _aoFalharStream(Object error, StackTrace stackTrace) {
-    // Log estruturado de reconexão — NUNCA o conteúdo/payload do evento (pode
-    // carregar mensagem/PII). Só registra a tentativa para diagnóstico.
-    developer.log(
-      'stream de atendimentos caiu; agendando reconexão',
-      name: 'operacional_module.chat',
-      error: 'tentativa=$_tentativa',
-    );
-    _agendarReconexao();
-  }
-
-  void _aoEncerrarStream() {
-    if (_encerrado) return;
-    _agendarReconexao();
-  }
-
-  void _agendarReconexao() {
-    if (_encerrado) return;
-    _desarmarVigia();
-    _atualizarStatus(ChatConnectionStatus.reconectando);
-    _tentativa++;
-    final delay = _proximoBackoff(_tentativa);
-    _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(delay, () {
-      if (!_encerrado) _conectarStream();
-    });
-  }
-
-  /// Backoff exponencial (base 1s, teto 30s) com jitter de até 20% para
-  /// evitar reconexões sincronizadas de múltiplos clientes.
-  Duration _proximoBackoff(int tentativa) {
-    final exponencial = _backoffBase * pow(2, tentativa - 1).toInt();
-    final limitado = exponencial > _backoffMax ? _backoffMax : exponencial;
-    final jitterMs = (_random.nextDouble() * 0.2 * limitado.inMilliseconds)
-        .toInt();
-    return limitado + Duration(milliseconds: jitterMs);
-  }
-
   Future<void> _recarregarThread() async {
     final atendimentoId = _atendimentoId;
     if (atendimentoId == null) return;
@@ -675,8 +581,12 @@ final class ChatController extends BaseController<ChatViewModel> {
   }
 
   void _atualizarStatus(ChatConnectionStatus status) {
+    if (isClosed) return;
     final atual = state;
-    if (atual is SuccessState<ChatViewModel>) {
+    // Sem mudança, sem estado novo: o batimento chega a cada 25 s e não pode
+    // redesenhar a conversa inteira.
+    if (atual is SuccessState<ChatViewModel> &&
+        atual.data.connectionStatus != status) {
       emit(SuccessState(atual.data.copyWith(connectionStatus: status)));
     }
   }
@@ -689,9 +599,7 @@ final class ChatController extends BaseController<ChatViewModel> {
     // Fecha a medição em aberto: o número sai no log mesmo saindo da conversa.
     _encerrarMedicaoDoEnvio();
     _limpezaDaPresenca?.cancel();
-    _reconnectTimer?.cancel();
-    _vigiaDoStream?.cancel();
-    _subscription?.cancel();
+    _realtime.encerrar();
     camposAtualizados.dispose();
     _fotosAtualizadas.close();
     return super.close();

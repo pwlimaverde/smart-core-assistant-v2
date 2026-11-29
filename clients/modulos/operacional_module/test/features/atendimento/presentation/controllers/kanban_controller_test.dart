@@ -327,6 +327,34 @@ void main() {
       await controller.close();
     });
 
+    test('queda do stream reconecta e recarrega o quadro na volta', () async {
+      // Antes o quadro parava de se atualizar na primeira queda.
+      final gateway = FakeAtendimentoGateway(
+        fila: [atendimentoDeTeste(id: 1, etapaAtualId: 10)],
+      );
+      final controller = _controller(gateway, comStream: true);
+      await controller.carregar();
+      expect(gateway.aberturasDoStream, 1);
+      final antes = gateway.chamadasList;
+
+      gateway.eventos.addError(GrpcError.unavailable('stream caiu'));
+      // Backoff da 1ª tentativa: até 1,2 s.
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      expect(gateway.aberturasDoStream, 2);
+
+      gateway.eventos.add(
+        const AtendimentoEvento(
+          tipo: AtendimentoEvento.tipoConectado,
+          tenantId: 'tenant-1',
+          payload: {'intervalo_s': 25},
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(gateway.chamadasList, antes + 1);
+      await controller.close();
+    });
+
     test('erro no stream não altera o estado carregado', () async {
       final gateway = FakeAtendimentoGateway(
         fila: [atendimentoDeTeste(id: 1, etapaAtualId: 10)],

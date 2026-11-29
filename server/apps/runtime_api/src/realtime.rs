@@ -124,12 +124,48 @@ impl RealtimeManager {
         let client = self.redis_client.clone();
         tokio::spawn(async move {
             tracing::info!(tenant_id = %tenant_id, "Iniciando Redis Pub/Sub para tenant");
-            if let Err(e) = rodar_subscriber(client, tenant_id, tx, tenants_clone).await {
-                tracing::error!(tenant_id = %tenant_id, "Erro no Redis Pub/Sub subscriber: {:?}", e);
+            // Falha ao conectar/assinar (Redis fora) saía sem tirar o canal do
+            // mapa: os streams seguintes reaproveitavam um canal sem fonte para
+            // sempre e, com o batimento, pareciam conectados sem receber nada.
+            // Agora o subscriber tenta de novo enquanto houver assinante; sem
+            // nenhum, tira o canal do mapa e para.
+            let mut espera = Duration::from_secs(1);
+            loop {
+                match rodar_subscriber(client.clone(), tenant_id, tx.clone(), tenants_clone.clone())
+                    .await
+                {
+                    // Fim normal: o próprio subscriber já tirou o canal do mapa.
+                    Ok(()) => break,
+                    Err(e) => {
+                        tracing::error!(tenant_id = %tenant_id, "Erro no Redis Pub/Sub subscriber: {:?}", e);
+                        if tx.receiver_count() == 0 {
+                            remover_canal(&tenants_clone, tenant_id, &tx).await;
+                            break;
+                        }
+                        tokio::time::sleep(espera).await;
+                        espera = (espera * 2).min(Duration::from_secs(30));
+                    }
+                }
             }
         });
 
         Ok(rx)
+    }
+}
+
+/// Tira do mapa o canal do tenant, desde que ainda seja `sender` (um canal
+/// recriado depois não é deste subscriber).
+async fn remover_canal(
+    tenants: &Mutex<HashMap<Uuid, broadcast::Sender<AtendimentoEvent>>>,
+    tenant_id: Uuid,
+    sender: &broadcast::Sender<AtendimentoEvent>,
+) {
+    let mut map = tenants.lock().await;
+    if map
+        .get(&tenant_id)
+        .is_some_and(|atual| atual.same_channel(sender))
+    {
+        map.remove(&tenant_id);
     }
 }
 

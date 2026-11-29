@@ -11,10 +11,15 @@ final class AtendimentoEvento {
   final String tenantId;
   final Map<String, Object?> payload;
 
+  /// Veio do motor local (Windows), e não do servidor: não diz nada sobre a
+  /// conexão realtime, só sobre o que este aparelho fez.
+  final bool local;
+
   const AtendimentoEvento({
     required this.tipo,
     required this.tenantId,
     required this.payload,
+    this.local = false,
   });
 
   /// Primeiro evento de todo stream: o servidor confirma a assinatura.
