@@ -124,26 +124,29 @@ impl RealtimeManager {
         let client = self.redis_client.clone();
         tokio::spawn(async move {
             tracing::info!(tenant_id = %tenant_id, "Iniciando Redis Pub/Sub para tenant");
-            // Falha ao conectar/assinar (Redis fora) saía sem tirar o canal do
-            // mapa: os streams seguintes reaproveitavam um canal sem fonte para
-            // sempre e, com o batimento, pareciam conectados sem receber nada.
-            // Agora o subscriber tenta de novo enquanto houver assinante; sem
-            // nenhum, tira o canal do mapa e para.
-            let mut espera = Duration::from_secs(1);
+            // Antes, falha ao conectar (Redis fora) saía sem tirar o canal do
+            // mapa: os streams seguintes reaproveitavam um canal sem fonte e,
+            // com o batimento, pareciam conectados sem receber nada. Agora o
+            // subscriber tenta de novo enquanto houver assinante e, ao voltar,
+            // avisa `stream.defasado` (o que foi publicado na queda se perdeu).
+            let mut houve_falha = false;
+            let mut espera = INTERVALO_MIN_RETRY;
             loop {
-                match rodar_subscriber(client.clone(), tenant_id, tx.clone(), tenants_clone.clone())
-                    .await
-                {
-                    // Fim normal: o próprio subscriber já tirou o canal do mapa.
-                    Ok(()) => break,
-                    Err(e) => {
-                        tracing::error!(tenant_id = %tenant_id, "Erro no Redis Pub/Sub subscriber: {:?}", e);
-                        if tx.receiver_count() == 0 {
-                            remover_canal(&tenants_clone, tenant_id, &tx).await;
-                            break;
-                        }
+                let resultado = rodar_subscriber(&client, tenant_id, &tx, houve_falha).await;
+                if let Err(e) = &resultado {
+                    tracing::error!(tenant_id = %tenant_id, "Erro no Redis Pub/Sub subscriber: {:?}", e);
+                    houve_falha = true;
+                }
+                // Sob a trava do mapa: um `obter_stream` concorrente ou já
+                // pegou este canal (e o subscriber continua) ou vai criar outro.
+                if remover_canal_se_ocioso(&tenants_clone, tenant_id, &tx).await {
+                    break;
+                }
+                match resultado {
+                    Ok(()) => espera = INTERVALO_MIN_RETRY,
+                    Err(_) => {
                         tokio::time::sleep(espera).await;
-                        espera = (espera * 2).min(Duration::from_secs(30));
+                        espera = (espera * 2).min(INTERVALO_MAX_RETRY);
                     }
                 }
             }
@@ -153,40 +156,83 @@ impl RealtimeManager {
     }
 }
 
-/// Tira do mapa o canal do tenant, desde que ainda seja `sender` (um canal
-/// recriado depois não é deste subscriber).
-async fn remover_canal(
+/// Espera entre tentativas de reassinar o Redis (dobra a cada falha).
+const INTERVALO_MIN_RETRY: Duration = Duration::from_secs(1);
+const INTERVALO_MAX_RETRY: Duration = Duration::from_secs(30);
+
+/// De quanto em quanto tempo o subscriber confere se ainda há assinante num
+/// tenant sem movimento (antes só conferia quando chegava mensagem).
+const INTERVALO_CONFERE_ASSINANTES: Duration = Duration::from_secs(30);
+
+/// Tira o canal do tenant do mapa se ninguém mais o assina. A conferência é
+/// feita sob a trava do mapa, a mesma do `obter_stream`, então não há corrida
+/// com um assinante novo. Devolve `true` quando o subscriber deve parar.
+async fn remover_canal_se_ocioso(
     tenants: &Mutex<HashMap<Uuid, broadcast::Sender<AtendimentoEvent>>>,
     tenant_id: Uuid,
     sender: &broadcast::Sender<AtendimentoEvent>,
-) {
+) -> bool {
     let mut map = tenants.lock().await;
+    if sender.receiver_count() > 0 {
+        return false;
+    }
+    // Um canal recriado depois não é deste subscriber.
     if map
         .get(&tenant_id)
         .is_some_and(|atual| atual.same_channel(sender))
     {
         map.remove(&tenant_id);
     }
+    true
 }
 
+/// Assina `tenant:<id>:events` e repassa ao broadcast. `Ok(())` quando não há
+/// mais assinante; `Err` quando a conexão com o Redis falha ou cai.
 #[allow(deprecated)]
 async fn rodar_subscriber(
-    client: redis::Client,
+    client: &redis::Client,
     tenant_id: Uuid,
-    tx: broadcast::Sender<AtendimentoEvent>,
-    tenants: Arc<Mutex<HashMap<Uuid, broadcast::Sender<AtendimentoEvent>>>>,
+    tx: &broadcast::Sender<AtendimentoEvent>,
+    avisar_defasagem: bool,
 ) -> anyhow::Result<()> {
     let con = client.get_async_connection().await?;
     let mut pubsub = con.into_pubsub();
     let channel = format!("tenant:{}:events", tenant_id);
     pubsub.subscribe(&channel).await?;
 
+    if avisar_defasagem {
+        // Os clientes seguiram recebendo batimento durante a queda e não têm
+        // como saber que perderam eventos: recarregam uma vez.
+        tracing::info!(tenant_id = %tenant_id, "Redis Pub/Sub reassinado após falha");
+        let _ = tx.send(AtendimentoEvent {
+            event_type: "stream.defasado".into(),
+            tenant_id: tenant_id.to_string(),
+            payload: serde_json::json!({ "motivo": "redis_reconectado" }).to_string(),
+        });
+    }
+
+    let mut confere = tokio::time::interval(INTERVALO_CONFERE_ASSINANTES);
+    confere.tick().await;
     let mut stream = pubsub.on_message();
-    while let Some(msg) = stream.next().await {
+    loop {
+        let msg = tokio::select! {
+            msg = stream.next() => match msg {
+                Some(m) => m,
+                None => anyhow::bail!("Pub/Sub do Redis encerrado"),
+            },
+            _ = confere.tick() => {
+                if tx.receiver_count() == 0 {
+                    tracing::info!(tenant_id = %tenant_id, "Nenhum receiver gRPC ativo para tenant, encerrando subscriber");
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+
         // Se não houver mais receivers ativos no broadcast, podemos parar o loop
         if tx.receiver_count() == 0 {
             tracing::info!(tenant_id = %tenant_id, "Nenhum receiver gRPC ativo para tenant, encerrando subscriber");
-            break;
+            return Ok(());
         }
 
         let payload_str: String = match msg.get_payload() {
@@ -226,11 +272,6 @@ async fn rodar_subscriber(
 
         let _ = tx.send(event);
     }
-
-    // Remover o tenant do mapa para que novas conexões recriem o subscriber
-    let mut map = tenants.lock().await;
-    map.remove(&tenant_id);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -333,6 +374,41 @@ mod tests {
             rx.try_recv(),
             Err(broadcast::error::TryRecvError::Lagged(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn remover_canal_se_ocioso_so_tira_canal_sem_assinante() {
+        // Arrange
+        let tenants = Mutex::new(HashMap::new());
+        let tenant = Uuid::now_v7();
+        let (tx, rx) = broadcast::channel::<AtendimentoEvent>(10);
+        tenants.lock().await.insert(tenant, tx.clone());
+
+        // Act + Assert — com assinante, o subscriber continua e o canal fica
+        assert!(!remover_canal_se_ocioso(&tenants, tenant, &tx).await);
+        assert!(tenants.lock().await.contains_key(&tenant));
+
+        // ...sem assinante, para e o canal sai do mapa
+        drop(rx);
+        assert!(remover_canal_se_ocioso(&tenants, tenant, &tx).await);
+        assert!(!tenants.lock().await.contains_key(&tenant));
+    }
+
+    #[tokio::test]
+    async fn remover_canal_se_ocioso_nao_tira_canal_recriado() {
+        // Arrange — o mapa já aponta para um canal novo do mesmo tenant
+        let tenants = Mutex::new(HashMap::new());
+        let tenant = Uuid::now_v7();
+        let (antigo, _) = broadcast::channel::<AtendimentoEvent>(10);
+        let (novo, _rx_novo) = broadcast::channel::<AtendimentoEvent>(10);
+        tenants.lock().await.insert(tenant, novo);
+
+        // Act
+        let parar = remover_canal_se_ocioso(&tenants, tenant, &antigo).await;
+
+        // Assert — o subscriber antigo para, mas o canal novo continua
+        assert!(parar);
+        assert!(tenants.lock().await.contains_key(&tenant));
     }
 
     /// Recebe o próximo evento encaminhado, com teto para o teste não travar.
