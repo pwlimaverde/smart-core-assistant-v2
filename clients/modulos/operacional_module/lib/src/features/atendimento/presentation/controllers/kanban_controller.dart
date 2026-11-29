@@ -14,6 +14,7 @@ import '../../domain/parameters/quadro_operacao_parameters.dart';
 import '../../domain/parameters/quadro_parameters.dart';
 import '../../domain/streams/atendimento_evento_stream.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
+import 'assinatura_realtime.dart';
 import 'kanban_state.dart';
 
 /// Controller do Kanban.
@@ -133,37 +134,46 @@ final class KanbanController extends BaseController<KanbanViewModel> {
   int? _fluxoAtual;
   List<FluxoDoQuadro> _fluxos = const [];
   List<ColunaDoQuadro> _colunas = const [];
-  StreamSubscription<AtendimentoEvento>? _streamSubscription;
+  AssinaturaRealtime? _realtime;
   Timer? _debounce;
 
   void _assinarStream(AtendimentoEventoStream eventos) {
-    _streamSubscription = eventos.abrir().listen(
-      (evento) {
-        _avisarSeForMinha(evento);
-        // P6 — `contato.foto_atualizada` não traz atendimento: o quadro
-        // recarrega pelo mesmo debounce e o cartão do contato recebe a URL do
-        // objeto novo (outro caminho no storage, então a regra do C17 troca).
-        if (evento.tipo == 'contato.foto_atualizada') {
-          developer.log(
-            'foto de contato atualizada; recarregando o quadro',
-            name: 'operacional_module.contatos',
-            level: 500,
-          );
-        }
-        // Debounce curto: agrupa eventos que chegam em rajada (ex.: várias
-        // mensagens seguidas) num único recarregamento da fila.
-        _debounce?.cancel();
-        _debounce = Timer(
-          const Duration(milliseconds: 400),
-          recarregarAposEvento,
-        );
-      },
-      // Erros do stream aqui são só um sinal para não recarregar — o
-      // `ChatController` já é responsável pela reconexão/backoff da conexão
-      // realtime; o Kanban apenas se beneficia do stream quando ele existe.
-      onError: (Object _, StackTrace _) {},
-      cancelOnError: false,
+    // A reconexão é a mesma do chat: antes o quadro parava de se atualizar na
+    // primeira queda do stream (deploy, rede) até alguém recarregar a página.
+    final realtime = AssinaturaRealtime(
+      fonte: eventos,
+      aoReceber: _aoReceberEvento,
+      // O que mudou durante a queda não veio pelo stream.
+      aoReconectar: _agendarRecargaAposEvento,
+      nomeDoLog: 'operacional_module.kanban',
     );
+    _realtime = realtime;
+    realtime.abrir();
+  }
+
+  /// Eventos de negócio (confirmação e batimento ficam na
+  /// [AssinaturaRealtime] e não recarregam o quadro).
+  void _aoReceberEvento(AtendimentoEvento evento) {
+    _avisarSeForMinha(evento);
+    // P6 — `contato.foto_atualizada` não traz atendimento: o quadro
+    // recarrega pelo mesmo debounce e o cartão do contato recebe a URL do
+    // objeto novo (outro caminho no storage, então a regra do C17 troca).
+    if (evento.tipo == 'contato.foto_atualizada') {
+      developer.log(
+        'foto de contato atualizada; recarregando o quadro',
+        name: 'operacional_module.contatos',
+        level: 500,
+      );
+    }
+    _agendarRecargaAposEvento();
+  }
+
+  /// Debounce curto: agrupa eventos que chegam em rajada (ex.: várias
+  /// mensagens seguidas) num único recarregamento da fila.
+  void _agendarRecargaAposEvento() {
+    if (isClosed) return;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), recarregarAposEvento);
   }
 
   /// B5 — repassa o aviso de atribuição quando o destinatário é a sessão atual.
@@ -185,7 +195,7 @@ final class KanbanController extends BaseController<KanbanViewModel> {
   Future<void> close() {
     _debounce?.cancel();
     _debounceBusca?.cancel();
-    _streamSubscription?.cancel();
+    _realtime?.encerrar();
     _atribuicoes.close();
     return super.close();
   }
