@@ -2,8 +2,93 @@ use contracts::grpc::queries::AtendimentoEvent;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{broadcast, Mutex};
+use std::time::Duration;
+use tokio::sync::{broadcast, mpsc, Mutex};
 use uuid::Uuid;
+
+/// Primeiro evento de todo `StreamAtendimentos`: confirma ao cliente que a
+/// assinatura está de pé. Sem ele, num tenant sem movimento a tela ficava em
+/// "Conectando…" até o primeiro evento de negócio — que podia nunca chegar.
+pub const EVENTO_CONECTADO: &str = "stream.conectado";
+
+/// Batimento periódico do stream. Mantém a conexão com tráfego (proxy e NAT
+/// derrubam conexão ociosa) e faz o servidor perceber cliente que já saiu.
+pub const EVENTO_PING: &str = "stream.ping";
+
+/// Intervalo do [`EVENTO_PING`]. Abaixo dos 60 s de ociosidade que proxies e
+/// NAT costumam tolerar; o cliente considera o stream morto após 3 intervalos
+/// sem batimento.
+pub const INTERVALO_PING: Duration = Duration::from_secs(25);
+
+/// Evento de controle do stream (não é de negócio): leva o intervalo do
+/// batimento para o cliente armar o vigia de silêncio.
+pub fn evento_de_controle(tipo: &str, tenant_id: Uuid, intervalo: Duration) -> AtendimentoEvent {
+    AtendimentoEvent {
+        event_type: tipo.to_string(),
+        tenant_id: tenant_id.to_string(),
+        payload: serde_json::json!({ "intervalo_s": intervalo.as_secs() }).to_string(),
+    }
+}
+
+/// Encaminha os eventos do tenant para um assinante do `StreamAtendimentos`.
+///
+/// Abre com [`EVENTO_CONECTADO`], intercala [`EVENTO_PING`] a cada
+/// `intervalo_ping` e termina assim que o cliente fecha o stream. Antes o laço
+/// só notava a saída do cliente quando chegava o próximo evento de negócio: num
+/// tenant parado, a tarefa e o receiver do broadcast ficavam vivos à toa.
+pub async fn encaminhar_eventos(
+    mut origem: broadcast::Receiver<AtendimentoEvent>,
+    destino: mpsc::Sender<Result<AtendimentoEvent, tonic::Status>>,
+    tenant_id: Uuid,
+    intervalo_ping: Duration,
+) {
+    let conectado = evento_de_controle(EVENTO_CONECTADO, tenant_id, intervalo_ping);
+    if destino.send(Ok(conectado)).await.is_err() {
+        return;
+    }
+
+    // O primeiro batimento vem um intervalo depois da confirmação, não junto.
+    let mut ping =
+        tokio::time::interval_at(tokio::time::Instant::now() + intervalo_ping, intervalo_ping);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = destino.closed() => break,
+            _ = ping.tick() => {
+                let batimento = evento_de_controle(EVENTO_PING, tenant_id, intervalo_ping);
+                if destino.send(Ok(batimento)).await.is_err() {
+                    break;
+                }
+            }
+            recebido = origem.recv() => match recebido {
+                Ok(ev) => {
+                    if destino.send(Ok(ev)).await.is_err() {
+                        break;
+                    }
+                }
+                // P1.1-B — Lagged não derruba o stream: avisa o cliente para
+                // recarregar uma vez em vez de encerrar a conexão.
+                Err(broadcast::error::RecvError::Lagged(perdidos)) => {
+                    tracing::warn!(
+                        tenant_id = %tenant_id,
+                        perdidos = perdidos,
+                        "stream realtime defasado"
+                    );
+                    let aviso = AtendimentoEvent {
+                        event_type: "stream.defasado".into(),
+                        tenant_id: tenant_id.to_string(),
+                        payload: serde_json::json!({ "perdidos": perdidos }).to_string(),
+                    };
+                    if destino.send(Ok(aviso)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct RealtimeManager {
@@ -212,5 +297,113 @@ mod tests {
             rx.try_recv(),
             Err(broadcast::error::TryRecvError::Lagged(_))
         ));
+    }
+
+    /// Recebe o próximo evento encaminhado, com teto para o teste não travar.
+    async fn proximo(
+        rx: &mut mpsc::Receiver<Result<AtendimentoEvent, tonic::Status>>,
+    ) -> AtendimentoEvent {
+        tokio::time::timeout(Duration::from_secs(2), rx.recv())
+            .await
+            .expect("evento dentro do prazo")
+            .expect("canal aberto")
+            .expect("evento sem erro")
+    }
+
+    #[tokio::test]
+    async fn encaminhar_eventos_abre_com_confirmacao_antes_de_qualquer_negocio() {
+        // Arrange — tenant sem movimento nenhum
+        let (_origem_tx, origem_rx) = broadcast::channel::<AtendimentoEvent>(10);
+        let (tx, mut rx) = mpsc::channel(10);
+        let tenant = Uuid::now_v7();
+
+        // Act
+        tokio::spawn(encaminhar_eventos(
+            origem_rx,
+            tx,
+            tenant,
+            Duration::from_secs(60),
+        ));
+
+        // Assert — a confirmação chega sem depender de evento de negócio
+        let primeiro = proximo(&mut rx).await;
+        assert_eq!(primeiro.event_type, EVENTO_CONECTADO);
+        assert_eq!(primeiro.tenant_id, tenant.to_string());
+        let payload: serde_json::Value = serde_json::from_str(&primeiro.payload).expect("json");
+        assert_eq!(payload["intervalo_s"], 60);
+    }
+
+    #[tokio::test]
+    async fn encaminhar_eventos_bate_ping_e_repassa_negocio() {
+        // Arrange
+        let (origem_tx, origem_rx) = broadcast::channel::<AtendimentoEvent>(10);
+        let (tx, mut rx) = mpsc::channel(10);
+        let tenant = Uuid::now_v7();
+        tokio::spawn(encaminhar_eventos(
+            origem_rx,
+            tx,
+            tenant,
+            Duration::from_millis(50),
+        ));
+        assert_eq!(proximo(&mut rx).await.event_type, EVENTO_CONECTADO);
+
+        // Act + Assert — sem movimento, o batimento chega sozinho
+        assert_eq!(proximo(&mut rx).await.event_type, EVENTO_PING);
+
+        // ...e o evento de negócio continua passando como antes
+        origem_tx.send(evento("mensagem.recebida")).expect("send");
+        // (algum batimento pode chegar antes dele; batimento é o único extra aceito)
+        let mut ev = proximo(&mut rx).await;
+        while ev.event_type == EVENTO_PING {
+            ev = proximo(&mut rx).await;
+        }
+        assert_eq!(ev.event_type, "mensagem.recebida");
+    }
+
+    #[tokio::test]
+    async fn encaminhar_eventos_termina_quando_o_cliente_fecha_mesmo_sem_eventos() {
+        // Arrange — intervalo longo: só o fechamento pode encerrar a tarefa
+        let (origem_tx, origem_rx) = broadcast::channel::<AtendimentoEvent>(10);
+        let (tx, mut rx) = mpsc::channel(10);
+        let tarefa = tokio::spawn(encaminhar_eventos(
+            origem_rx,
+            tx,
+            Uuid::now_v7(),
+            Duration::from_secs(3600),
+        ));
+        assert_eq!(proximo(&mut rx).await.event_type, EVENTO_CONECTADO);
+
+        // Act — o cliente vai embora (o tonic solta o ReceiverStream)
+        drop(rx);
+
+        // Assert — a tarefa acaba e solta o receiver do broadcast
+        tokio::time::timeout(Duration::from_secs(2), tarefa)
+            .await
+            .expect("tarefa encerrada sem esperar evento")
+            .expect("sem panic");
+        assert_eq!(origem_tx.receiver_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn encaminhar_eventos_defasado_avisa_e_segue() {
+        // Arrange — capacidade 1 e destino ainda sem leitura: o broadcast estoura
+        let (origem_tx, origem_rx) = broadcast::channel::<AtendimentoEvent>(1);
+        let (tx, mut rx) = mpsc::channel(10);
+        for i in 0..3 {
+            let _ = origem_tx.send(evento(&format!("e{i}")));
+        }
+
+        // Act
+        tokio::spawn(encaminhar_eventos(
+            origem_rx,
+            tx,
+            Uuid::now_v7(),
+            Duration::from_secs(3600),
+        ));
+
+        // Assert — confirmação, aviso de perda e o evento que sobrou
+        assert_eq!(proximo(&mut rx).await.event_type, EVENTO_CONECTADO);
+        assert_eq!(proximo(&mut rx).await.event_type, "stream.defasado");
+        assert_eq!(proximo(&mut rx).await.event_type, "e2");
     }
 }

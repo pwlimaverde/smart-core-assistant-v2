@@ -297,6 +297,36 @@ void main() {
       await controller.close();
     });
 
+    test('confirmação e batimento do stream não recarregam o quadro', () async {
+      // Sem o filtro, cada batimento (25 s) virava um ListAtendimentos.
+      final gateway = FakeAtendimentoGateway(
+        fila: [atendimentoDeTeste(id: 1, etapaAtualId: 10)],
+      );
+      final controller = _controller(gateway, comStream: true);
+      await controller.carregar();
+      final antes = gateway.chamadasList;
+
+      gateway.eventos
+        ..add(
+          const AtendimentoEvento(
+            tipo: AtendimentoEvento.tipoConectado,
+            tenantId: 'tenant-1',
+            payload: {'intervalo_s': 25},
+          ),
+        )
+        ..add(
+          const AtendimentoEvento(
+            tipo: AtendimentoEvento.tipoPing,
+            tenantId: 'tenant-1',
+            payload: {'intervalo_s': 25},
+          ),
+        );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+
+      expect(gateway.chamadasList, antes);
+      await controller.close();
+    });
+
     test('erro no stream não altera o estado carregado', () async {
       final gateway = FakeAtendimentoGateway(
         fila: [atendimentoDeTeste(id: 1, etapaAtualId: 10)],

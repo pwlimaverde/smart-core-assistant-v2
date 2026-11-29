@@ -139,6 +139,9 @@ final class KanbanController extends BaseController<KanbanViewModel> {
   void _assinarStream(AtendimentoEventoStream eventos) {
     _streamSubscription = eventos.abrir().listen(
       (evento) {
+        // Confirmação e batimento do stream não mudam o quadro: recarregar
+        // por eles seria um ListAtendimentos a cada batimento.
+        if (evento.ehDeControle) return;
         _avisarSeForMinha(evento);
         // P6 — `contato.foto_atualizada` não traz atendimento: o quadro
         // recarrega pelo mesmo debounce e o cartão do contato recebe a URL do

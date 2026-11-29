@@ -263,6 +263,122 @@ void main() {
       await controller.close();
     });
 
+    group('confirmação e batimento do servidor', () {
+      AtendimentoEvento controle(String tipo, {int intervaloS = 25}) =>
+          AtendimentoEvento(
+            tipo: tipo,
+            tenantId: 't',
+            payload: {'intervalo_s': intervaloS},
+          );
+
+      ChatConnectionStatus statusDe(ChatController c) =>
+          (c.state as SuccessState<ChatViewModel>).data.connectionStatus;
+
+      test(
+        'stream.conectado tira o "Conectando…" sem recarregar a conversa',
+        () {
+          fakeAsync((async) {
+            // Conversa parada (ex.: atendimento resolvido): nenhum evento de
+            // negócio vai chegar — antes a barra azul ficava para sempre.
+            final gateway = FakeAtendimentoGateway(
+              thread: [mensagemDeTeste(id: 1, timestamp: DateTime(2026, 1, 1))],
+            );
+            final controller = _controller(gateway);
+            controller.abrir(5);
+            async.flushMicrotasks();
+            expect(statusDe(controller), ChatConnectionStatus.conectando);
+            final leiturasAntes = gateway.chamadasThread;
+
+            gateway.eventos.add(controle(AtendimentoEvento.tipoConectado));
+            async.elapse(const Duration(seconds: 2));
+
+            expect(statusDe(controller), ChatConnectionStatus.conectado);
+            expect(gateway.chamadasThread, leiturasAntes);
+            controller.close();
+            async.flushMicrotasks();
+          });
+        },
+      );
+
+      test('batimento em dia mantém a conexão sem reconectar', () {
+        fakeAsync((async) {
+          final gateway = FakeAtendimentoGateway(
+            thread: [mensagemDeTeste(id: 1, timestamp: DateTime(2026, 1, 1))],
+          );
+          final controller = _controller(gateway);
+          controller.abrir(5);
+          async.flushMicrotasks();
+          gateway.eventos.add(controle(AtendimentoEvento.tipoConectado));
+          async.flushMicrotasks();
+          final leiturasAntes = gateway.chamadasThread;
+
+          for (var i = 0; i < 6; i++) {
+            async.elapse(const Duration(seconds: 25));
+            gateway.eventos.add(controle(AtendimentoEvento.tipoPing));
+            async.flushMicrotasks();
+          }
+
+          expect(gateway.aberturasDoStream, 1);
+          expect(statusDe(controller), ChatConnectionStatus.conectado);
+          expect(gateway.chamadasThread, leiturasAntes);
+          controller.close();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('3 batimentos perdidos derrubam e reabrem o stream', () {
+        fakeAsync((async) {
+          // Conexão meio aberta: sem erro e sem fim, só silêncio.
+          final gateway = FakeAtendimentoGateway(
+            thread: [mensagemDeTeste(id: 1, timestamp: DateTime(2026, 1, 1))],
+          );
+          final controller = _controller(gateway);
+          controller.abrir(5);
+          async.flushMicrotasks();
+          gateway.eventos.add(controle(AtendimentoEvento.tipoConectado));
+          async.flushMicrotasks();
+
+          async.elapse(const Duration(seconds: 74));
+          expect(gateway.aberturasDoStream, 1);
+
+          async.elapse(const Duration(seconds: 2));
+          expect(statusDe(controller), ChatConnectionStatus.reconectando);
+
+          // Backoff da 1ª tentativa: até 1,2 s.
+          async.elapse(const Duration(seconds: 2));
+          expect(gateway.aberturasDoStream, 2);
+          expect(statusDe(controller), ChatConnectionStatus.conectando);
+          controller.close();
+          async.flushMicrotasks();
+        });
+      });
+
+      test('servidor sem batimento nunca arma o vigia', () {
+        fakeAsync((async) {
+          // Versão anterior do servidor: só eventos de negócio, espaçados.
+          final gateway = FakeAtendimentoGateway(
+            thread: [mensagemDeTeste(id: 1, timestamp: DateTime(2026, 1, 1))],
+          );
+          final controller = _controller(gateway);
+          controller.abrir(5);
+          async.flushMicrotasks();
+          gateway.eventos.add(
+            const AtendimentoEvento(
+              tipo: 'mensagem.recebida',
+              tenantId: 't',
+              payload: {'atendimento_id': 999},
+            ),
+          );
+          async.elapse(const Duration(minutes: 10));
+
+          expect(gateway.aberturasDoStream, 1);
+          expect(statusDe(controller), ChatConnectionStatus.conectado);
+          controller.close();
+          async.flushMicrotasks();
+        });
+      });
+    });
+
     test('close encerra a assinatura e cancela a reconexão pendente', () async {
       final gateway = FakeAtendimentoGateway(
         thread: [mensagemDeTeste(id: 1, timestamp: DateTime(2026, 1, 1))],

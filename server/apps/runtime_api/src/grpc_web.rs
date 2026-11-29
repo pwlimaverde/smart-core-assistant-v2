@@ -9834,7 +9834,7 @@ impl AdminService for AdminFacade {
         )
         .await;
 
-        let mut broadcast_rx = self.realtime.obter_stream(tenant_uuid).await?;
+        let broadcast_rx = self.realtime.obter_stream(tenant_uuid).await?;
 
         let (tx, rx) = tokio::sync::mpsc::channel(100);
 
@@ -9844,33 +9844,15 @@ impl AdminService for AdminFacade {
         let user_agent_clone = user_agent;
         let sub_clone = claims.sub.clone();
         tokio::spawn(async move {
-            // P1.1-B — Tratar Lagged sem derrubar o stream: avisa o cliente para
-            // recarregar uma vez em vez de encerrar a conexão.
-            loop {
-                match broadcast_rx.recv().await {
-                    Ok(ev) => {
-                        if tx.send(Ok(ev)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(perdidos)) => {
-                        tracing::warn!(
-                            tenant_id = %tenant_uuid,
-                            perdidos = perdidos,
-                            "stream realtime defasado"
-                        );
-                        let aviso = contracts::grpc::queries::AtendimentoEvent {
-                            event_type: "stream.defasado".into(),
-                            tenant_id: tenant_uuid.to_string(),
-                            payload: serde_json::json!({ "perdidos": perdidos }).to_string(),
-                        };
-                        if tx.send(Ok(aviso)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
+            // Confirmação imediata + batimento periódico; termina quando o
+            // cliente fecha (ver `realtime::encaminhar_eventos`).
+            crate::realtime::encaminhar_eventos(
+                broadcast_rx,
+                tx,
+                tenant_uuid,
+                crate::realtime::INTERVALO_PING,
+            )
+            .await;
 
             publicar_auditoria_borda(
                 &mut bus_clone,

@@ -527,8 +527,14 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
     if (erroFicha != null) throw erroFicha!;
   }
 
+  /// Quantas vezes o stream realtime foi aberto (a 1ª + cada reconexão).
+  int aberturasDoStream = 0;
+
   @override
-  Stream<AtendimentoEvento> streamAtendimentos() => eventos.stream;
+  Stream<AtendimentoEvento> streamAtendimentos() {
+    aberturasDoStream++;
+    return eventos.stream;
+  }
 }
 
 /// Monta os usecases reais sobre um [FakeAtendimentoGateway].
