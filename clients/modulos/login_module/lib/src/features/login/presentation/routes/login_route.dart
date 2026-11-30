@@ -11,13 +11,17 @@ final class LoginRoute extends GetItModule {
   /// Rota do autocadastro, quando o app tem uma. Ver [LoginModule].
   final String? rotaDeCadastro;
 
-  LoginRoute({this.rotaDeCadastro});
+  /// Rota do aceite de convite, quando o app tem uma. Ver [LoginModule].
+  final String? rotaDeConvite;
+
+  LoginRoute({this.rotaDeCadastro, this.rotaDeConvite});
 
   @override
   String get path => '/login';
 
   @override
-  Widget get page => LoginPage(rotaDeCadastro: rotaDeCadastro);
+  Widget get page =>
+      LoginPage(rotaDeCadastro: rotaDeCadastro, rotaDeConvite: rotaDeConvite);
 
   @override
   void binds(Injector i) {

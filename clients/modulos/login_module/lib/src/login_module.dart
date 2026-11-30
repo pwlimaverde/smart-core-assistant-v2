@@ -41,6 +41,14 @@ final class LoginModule extends AppModule {
   /// nada — lá não existe autocadastro.
   final String? rotaDeCadastro;
 
+  /// Rota do aceite de convite, quando o app a tem.
+  ///
+  /// O app do tenant passa `/aceitar-convite`: a web do tenant está fechada e
+  /// o app Windows não abre links, então o convidado chega à tela pela entrada
+  /// "Tenho um convite" e cola o código do e-mail. O painel do superusuário não
+  /// passa nada — convite é coisa de tenant.
+  final String? rotaDeConvite;
+
   /// Prefixo das chaves do login no armazenamento do navegador.
   ///
   /// Os dois apps são servidos da mesma origem (`/v2/admin` e `/v2/tenant`) e
@@ -51,6 +59,7 @@ final class LoginModule extends AppModule {
 
   LoginModule({
     this.rotaDeCadastro,
+    this.rotaDeConvite,
     this.prefixoDeArmazenamento = 'smartcore_admin_auth',
   });
 
@@ -154,7 +163,7 @@ final class LoginModule extends AppModule {
 
   @override
   List<GetItModule> routes() => [
-    LoginRoute(rotaDeCadastro: rotaDeCadastro),
+    LoginRoute(rotaDeCadastro: rotaDeCadastro, rotaDeConvite: rotaDeConvite),
     RecuperarSenhaRoute(),
     RedefinirSenhaRoute(),
   ];

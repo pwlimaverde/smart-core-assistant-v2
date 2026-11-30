@@ -370,24 +370,6 @@ impl AuthFacade {
     }
 }
 
-/// Endereço público do app do tenant, para montar links que saem daqui.
-///
-/// Existe porque o servidor não tem como adivinhá-lo: dev e produção são
-/// domínios diferentes, e o request que originou a ação nem sempre chega com
-/// um `Host` confiável (há um proxy na frente). Configuração explícita é a
-/// única resposta honesta.
-///
-/// **Inclui o caminho base.** O app do tenant é servido sob `/v2/tenant/`, não
-/// na raiz — o domínio sozinho responde HTTP 400, que foi o que o primeiro
-/// convidado recebeu por e-mail. O padrão aqui já traz o caminho, e é o de
-/// produção: um convite com link errado é pior calado do que barulhento.
-fn base_publica_do_app() -> String {
-    std::env::var("APP_PUBLIC_URL")
-        .unwrap_or_else(|_| "https://smartcoreassistant.com.br/v2/tenant".to_string())
-        .trim_end_matches('/')
-        .to_string()
-}
-
 /// Quantas vezes `recurso`/`id` foi usado na janela, contando esta.
 ///
 /// `None` quando o Redis não respondeu. Quem chama decide o que fazer com isso;
@@ -1607,7 +1589,9 @@ impl AuthService for AuthFacade {
                 .get("validade_min")
                 .and_then(serde_json::Value::as_i64)
                 .unwrap_or(60);
-            let link = format!("{}/redefinir-senha?token={}", base_publica_do_app(), token);
+            // Vai o código, não um link: a web do tenant está fechada na borda e
+            // o app Windows não abre links (ver `infrastructure_email`).
+            let codigo = token;
             let email = self.email.clone();
             tokio::spawn(async move {
                 let envio = infrastructure_email::redefinicao_senha::enviar(
@@ -1615,7 +1599,7 @@ impl AuthService for AuthFacade {
                     infrastructure_email::redefinicao_senha::DadosDaRedefinicao {
                         para: &para,
                         nome: &nome,
-                        link: &link,
+                        codigo: &codigo,
                         validade_min,
                     },
                 )
@@ -2055,7 +2039,6 @@ impl AdminFacade {
             return;
         }
 
-        let link = format!("{}/aceitar-convite?token={}", base_publica_do_app(), token);
         let empresa = if empresa.is_empty() {
             "Sua equipe".to_string()
         } else {
@@ -2068,7 +2051,9 @@ impl AdminFacade {
                 para: &para,
                 nome: &nome,
                 empresa: &empresa,
-                link: &link,
+                // O código, não um link: a web do tenant está fechada na borda
+                // e o convidado entra pelo app Windows (ver `infrastructure_email`).
+                codigo: &token,
                 // Espelha o `chrono::Duration::days(7)` do `data_postgres`.
                 // Dito no e-mail porque um link sem prazo é um link que fica
                 // para depois — e depois ele não funciona mais.
@@ -11940,37 +11925,6 @@ fn valor_campo_do_json(v: &serde_json::Value) -> ValorCampoDoAtendimento {
 mod tests {
     use super::*;
     use tonic::Request;
-
-    /// O link do convite sai daqui e vai para dentro de um e-mail: uma barra a
-    /// mais ou a menos produz um endereço que não abre, e quem recebe não tem
-    /// como consertar.
-    ///
-    /// `#[serial]` não existe aqui; as duas checagens ficam num teste só para
-    /// não disputarem a variável de ambiente com outro em paralelo.
-    #[test]
-    fn base_publica_normaliza_a_barra_final() {
-        let anterior = std::env::var("APP_PUBLIC_URL").ok();
-
-        std::env::set_var("APP_PUBLIC_URL", "https://dev.exemplo.com.br/");
-        assert_eq!(base_publica_do_app(), "https://dev.exemplo.com.br");
-
-        std::env::set_var("APP_PUBLIC_URL", "https://dev.exemplo.com.br");
-        assert_eq!(base_publica_do_app(), "https://dev.exemplo.com.br");
-
-        std::env::remove_var("APP_PUBLIC_URL");
-        assert_eq!(
-            base_publica_do_app(),
-            // Com o caminho base: o app não vive na raiz, e o domínio sozinho
-            // devolve 400.
-            "https://smartcoreassistant.com.br/v2/tenant",
-            "sem configuração o padrão tem de ser produção: um convite com link \
-             errado é pior calado do que barulhento"
-        );
-
-        if let Some(v) = anterior {
-            std::env::set_var("APP_PUBLIC_URL", v);
-        }
-    }
 
     #[test]
     fn mapeia_app_error_para_status_sem_vazar_detalhe() {

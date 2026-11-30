@@ -12,7 +12,10 @@ final class LoginPage extends StatelessWidget {
   /// cadastrar. Ver [LoginForm.rotaDeCadastro].
   final String? rotaDeCadastro;
 
-  const LoginPage({super.key, this.rotaDeCadastro});
+  /// Rota do aceite de convite. Ver [LoginForm.rotaDeConvite].
+  final String? rotaDeConvite;
+
+  const LoginPage({super.key, this.rotaDeCadastro, this.rotaDeConvite});
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +23,7 @@ final class LoginPage extends StatelessWidget {
       body: LoginForm(
         controller: inject<LoginController>(),
         rotaDeCadastro: rotaDeCadastro,
+        rotaDeConvite: rotaDeConvite,
       ),
     );
   }

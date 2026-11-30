@@ -3,9 +3,14 @@ import 'package:dependencies_module/dependencies_module.dart' hide AuthService;
 
 import '../../domain/parameters/recuperacao_parameters.dart';
 import '../../domain/usecases/recuperacao_usecases.dart';
+import '../../../../shared/codigo_colado.dart';
 import 'moldura_da_recuperacao.dart';
 
-/// Tela pública do link do e-mail — `/redefinir-senha?token=…` (N11 E8).
+/// Tela pública de troca de senha — `/redefinir-senha` (N11 E8).
+///
+/// O token vem da URL (`?token=…`, links antigos) ou do campo "Código do
+/// e-mail": o tenant entra só pelo app Windows, que não abre links, e a pessoa
+/// cola o código que recebeu.
 class RedefinirSenhaPage extends StatefulWidget {
   const RedefinirSenhaPage({super.key});
 
@@ -14,6 +19,7 @@ class RedefinirSenhaPage extends StatefulWidget {
 }
 
 class _RedefinirSenhaPageState extends State<RedefinirSenhaPage> {
+  final _codigo = TextEditingController();
   final _senha = TextEditingController();
   final _confirmacao = TextEditingController();
   bool _enviando = false;
@@ -22,12 +28,20 @@ class _RedefinirSenhaPageState extends State<RedefinirSenhaPage> {
 
   @override
   void dispose() {
+    _codigo.dispose();
     _senha.dispose();
     _confirmacao.dispose();
     super.dispose();
   }
 
-  Future<void> _trocar(String token) async {
+  Future<void> _trocar(String tokenDaUrl) async {
+    final token = tokenDaUrl.isNotEmpty
+        ? tokenDaUrl
+        : extrairCodigo(_codigo.text);
+    if (token.isEmpty) {
+      setState(() => _erro = 'Informe o código que enviamos por e-mail.');
+      return;
+    }
     final senha = _senha.text;
     // As duas regras que a tela consegue conferir sozinha ficam aqui: gastar
     // uma ida ao servidor — e uma tentativa do limite por IP — para descobrir
@@ -67,25 +81,6 @@ class _RedefinirSenhaPageState extends State<RedefinirSenhaPage> {
     final textTheme = Theme.of(context).textTheme;
     final colors = context.colors;
 
-    if (token.isEmpty) {
-      return MolduraDaRecuperacao(
-        titulo: 'Link incompleto',
-        children: [
-          Text(
-            'Este endereço chegou sem o código do e-mail. Abra de novo o link '
-            'que enviamos, ou peça outro.',
-            textAlign: TextAlign.center,
-            style: textTheme.bodyMedium,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          PrimaryButton(
-            label: 'Pedir um link novo',
-            onPressed: () => context.go('/recuperar-senha'),
-          ),
-        ],
-      );
-    }
-
     if (_trocada) {
       return MolduraDaRecuperacao(
         titulo: 'Senha trocada',
@@ -110,6 +105,17 @@ class _RedefinirSenhaPageState extends State<RedefinirSenhaPage> {
     return MolduraDaRecuperacao(
       titulo: 'Escolha uma senha nova',
       children: [
+        // Sem token na URL (o caso do app Windows), o código vem colado.
+        if (token.isEmpty) ...[
+          AppTextField(
+            label: 'Código do e-mail',
+            hint: 'cole o código que enviamos',
+            controller: _codigo,
+            prefixIcon: Icons.vpn_key_outlined,
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         AppTextField(
           label: 'Senha nova',
           hint: 'mínimo 8 caracteres',
