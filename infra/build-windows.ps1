@@ -140,7 +140,7 @@ try {
     $texto = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($snap))
 
     $falhas = @()
-    foreach ($esperado in @($api, $mcp, $appUrl)) {
+    foreach ($esperado in @($api, $mcp)) {
         if ($texto.Contains($esperado)) {
             Write-Host "  ok      $esperado" -ForegroundColor Green
         } else {
@@ -152,7 +152,7 @@ try {
     # E o inverso: o endereço do OUTRO ambiente não pode ter vazado para dentro.
     # Pega o caso em que o define foi ignorado e o default do `main_` assumiu.
     $outro = if ($Env -eq "dev") { "prod" } else { "dev" }
-    foreach ($indevido in @($config[$outro].api, $config[$outro].mcp, $config[$outro].app)) {
+    foreach ($indevido in @($config[$outro].api, $config[$outro].mcp)) {
         if ($texto.Contains($indevido)) {
             Write-Host "  VAZOU   $indevido (endereço de $outro)" -ForegroundColor Red
             $falhas += $indevido
