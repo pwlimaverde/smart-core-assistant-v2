@@ -12,3 +12,6 @@ export 'src/features/login/domain/model/session.dart' show Session;
 // para declarar o retorno. Os casos concretos seguem internos — a tela resolve
 // a mensagem pelo `ErrorMessageMapper`.
 export 'src/features/login/domain/errors/auth_errors.dart' show LoginError;
+// Código de convite/redefinição colado no app (a tela de aceite de convite
+// mora no tenant_module).
+export 'src/shared/codigo_colado.dart' show extrairCodigo;

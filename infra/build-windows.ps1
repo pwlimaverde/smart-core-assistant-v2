@@ -65,26 +65,22 @@ if (-not (Test-Path $appDir)) {
 # conexão quando o endereço colado não é o mesmo. Os dois domínios respondem —
 # por isso a divergência não aparece num teste superficial.
 # --------------------------------------------
+# Sem endereço da web do tenant: ela está fechada na borda (`/v2/tenant` = 404)
+# e o convite e a redefinição de senha levam um código, colado no app.
 $config = @{
     dev  = @{
         api = "https://dev.smartcoreassistant.com.br"
         mcp = "https://mcp.dev.smartcoreassistant.com.br/mcp"
-        # COM o caminho base: o app e servido sob /v2/tenant/, e o dominio
-        # sozinho devolve HTTP 400. E a base dos links que saem do app (hoje o
-        # convite) — nao confundir com `api`, que atende na raiz.
-        app = "https://dev.smartcoreassistant.com.br/v2/tenant"
     }
     # Produção atende no ápice do domínio (`docker/edge/Caddyfile`), não num
     # subdomínio `app.` — que não existe.
     prod = @{
         api = "https://smartcoreassistant.com.br"
         mcp = "https://mcp.smartcoreassistant.com.br/mcp"
-        app = "https://smartcoreassistant.com.br/v2/tenant"
     }
 }
 $api = $config[$Env].api
 $mcp = $config[$Env].mcp
-$appUrl = $config[$Env].app
 $zip = Join-Path $saidaDir "smart-core-$App-windows-$Env.zip"
 
 # P11 — o número de build é a data do commit (AAAAMMDDhhmm): cresce com o
@@ -97,7 +93,6 @@ if (-not $build) { $build = "0" }
 Write-Host "app=$App  ambiente=$Env  build=$build" -ForegroundColor Green
 Write-Host "  API = $api"
 Write-Host "  MCP = $mcp"
-Write-Host "  APP = $appUrl"
 
 Push-Location $appDir
 try {
@@ -121,7 +116,6 @@ try {
         --target "lib/main_$Env.dart" `
         --dart-define=SMARTCORE_API_ENDPOINT=$api `
         --dart-define=SMARTCORE_MCP_ENDPOINT=$mcp `
-        --dart-define=SMARTCORE_APP_PUBLIC_URL=$appUrl `
         --dart-define=SMARTCORE_APP_BUILD=$build
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`nBuild falhou." -ForegroundColor Red

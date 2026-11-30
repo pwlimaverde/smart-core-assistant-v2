@@ -81,9 +81,11 @@ jobs:
             exit 1
           }
           if ($versao -match '-beta\.') { $canal = 'beta'; $amb = 'dev' } else { $canal = 'stable'; $amb = 'prod' }
+          # Sem endereço da web do tenant: ela está fechada na borda e o
+          # convite/redefinição de senha levam um código, colado no app.
           $cfg = @{
-            dev  = @{ api = 'https://dev.smartcoreassistant.com.br'; mcp = 'https://mcp.dev.smartcoreassistant.com.br/mcp'; app = 'https://dev.smartcoreassistant.com.br/v2/tenant' }
-            prod = @{ api = 'https://smartcoreassistant.com.br';     mcp = 'https://mcp.smartcoreassistant.com.br/mcp';     app = 'https://smartcoreassistant.com.br/v2/tenant' }
+            dev  = @{ api = 'https://dev.smartcoreassistant.com.br'; mcp = 'https://mcp.dev.smartcoreassistant.com.br/mcp' }
+            prod = @{ api = 'https://smartcoreassistant.com.br';     mcp = 'https://mcp.smartcoreassistant.com.br/mcp' }
           }
           # Número de build = data do commit (mesma regra do infra/build-windows.ps1).
           $build = git log -1 --format=%cd --date=format:%Y%m%d%H%M
@@ -92,7 +94,6 @@ jobs:
           "ambiente=$amb"          >> $env:GITHUB_OUTPUT
           "api=$($cfg[$amb].api)"  >> $env:GITHUB_OUTPUT
           "mcp=$($cfg[$amb].mcp)"  >> $env:GITHUB_OUTPUT
-          "app=$($cfg[$amb].app)"  >> $env:GITHUB_OUTPUT
           "build=$build"           >> $env:GITHUB_OUTPUT
           "tag=win-v$versao"       >> $env:GITHUB_OUTPUT
           "publicar=$publicar"     >> $env:GITHUB_OUTPUT
@@ -135,7 +136,6 @@ jobs:
             --build-name "${{ steps.v.outputs.versao }}" `
             --dart-define=SMARTCORE_API_ENDPOINT=${{ steps.v.outputs.api }} `
             --dart-define=SMARTCORE_MCP_ENDPOINT=${{ steps.v.outputs.mcp }} `
-            --dart-define=SMARTCORE_APP_PUBLIC_URL=${{ steps.v.outputs.app }} `
             --dart-define=SMARTCORE_APP_BUILD=${{ steps.v.outputs.build }} `
             --dart-define=SMARTCORE_APP_VERSAO=${{ steps.v.outputs.versao }} `
             --dart-define=SMARTCORE_UPDATE_FEED_URL=${{ env.RELEASES_URL }}/feed/${{ steps.v.outputs.canal }}
@@ -147,7 +147,7 @@ jobs:
           $snap = "clients/apps/smart-core-tenant/build/windows/x64/runner/Release/data/app.so"
           if (-not (Test-Path $snap)) { Write-Error "snapshot $snap ausente"; exit 1 }
           $texto = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($snap))
-          foreach ($e in @('${{ steps.v.outputs.api }}', '${{ steps.v.outputs.mcp }}', '${{ steps.v.outputs.app }}', '${{ env.RELEASES_URL }}/feed/${{ steps.v.outputs.canal }}', '${{ steps.v.outputs.versao }}')) {
+          foreach ($e in @('${{ steps.v.outputs.api }}', '${{ steps.v.outputs.mcp }}', '${{ env.RELEASES_URL }}/feed/${{ steps.v.outputs.canal }}', '${{ steps.v.outputs.versao }}')) {
             if (-not $texto.Contains($e)) { Write-Error "endereço ausente no binário: $e"; exit 1 }
             Write-Host "ok $e"
           }

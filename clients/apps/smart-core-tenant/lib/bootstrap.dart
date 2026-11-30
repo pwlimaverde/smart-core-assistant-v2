@@ -54,10 +54,14 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
       // login, o cadastro seria inalcançável — num app de desktop não há URL
       // para digitar.
       //
+      // `rotaDeConvite`: a web do tenant está fechada e o app não abre links;
+      // o convidado chega ao aceite por "Tenho um convite" e cola o código.
+      //
       // `prefixoDeArmazenamento`: o painel do superusuário mora na mesma origem
       // na Web; com o mesmo prefixo, um app derrubava a sessão do outro.
       LoginModule(
         rotaDeCadastro: '/cadastro',
+        rotaDeConvite: '/aceitar-convite',
         prefixoDeArmazenamento: 'smartcore_tenant_auth',
       ),
       // Depois do LoginModule: o passo final do wizard entra na conta pelo

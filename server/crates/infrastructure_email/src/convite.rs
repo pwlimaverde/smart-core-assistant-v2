@@ -3,6 +3,11 @@
 //! Mora aqui, e não numa engine de templates, porque é um texto só e o custo de
 //! uma engine seria maior que o de escrevê-lo. Quando houver o terceiro
 //! e-mail, vale reconsiderar.
+//!
+//! **Leva um código, não um link.** A web do tenant está fechada na borda
+//! (`/v2/tenant` responde 404): o tenant entra só pelo app Windows, que não
+//! registra protocolo próprio e não teria como abrir um link. O convidado
+//! copia o código e cola no app, em "Tenho um convite" na tela de entrada.
 
 use crate::{EmailError, Enviador};
 
@@ -24,31 +29,35 @@ pub struct DadosDoConvite<'a> {
     /// Nome de quem está sendo convidado.
     pub nome: &'a str,
     pub empresa: &'a str,
-    /// Link absoluto, pronto para clicar.
-    pub link: &'a str,
+    /// Código do convite (o token), para colar no app. Nunca vai para log.
+    pub codigo: &'a str,
     pub validade_dias: i64,
 }
 
-/// Manda o convite. Falha aberta — ver a nota do módulo `lib`.
-pub async fn enviar(enviador: &Enviador, dados: DadosDoConvite<'_>) -> Result<(), EmailError> {
+/// Assunto, texto puro e HTML do convite. Separado do envio para ser testável
+/// sem SMTP.
+pub(crate) fn montar(dados: &DadosDoConvite<'_>) -> (String, String, String) {
     let DadosDoConvite {
-        para,
         nome,
         empresa,
-        link,
+        codigo,
         validade_dias,
-    } = dados;
+        ..
+    } = *dados;
 
     let assunto = format!("{empresa} convidou você para o Smart Core Assistant");
 
     let texto = format!(
         "Olá, {nome}.\n\n\
          {empresa} criou um acesso para você no Smart Core Assistant.\n\n\
-         Para entrar, abra este endereço e defina sua senha:\n\n\
-         {link}\n\n\
-         O link vale uma vez e expira em {validade_dias} dias.\n\n\
-         Se você não esperava este convite, ignore esta mensagem — sem clicar, \
-         nada acontece.\n"
+         Para entrar, abra o app Smart Core Assistant no seu computador, \
+         clique em \"Tenho um convite\" na tela de entrada e informe este \
+         código:\n\n\
+         {codigo}\n\n\
+         O código vale uma vez e expira em {validade_dias} dias. Se ainda não \
+         tem o app instalado, peça o instalador a quem convidou você.\n\n\
+         Se você não esperava este convite, ignore esta mensagem — sem usar o \
+         código, nada acontece.\n"
     );
 
     // Sem CSS externo nem imagem remota: cliente de e-mail bloqueia os dois por
@@ -61,31 +70,37 @@ pub async fn enviar(enviador: &Enviador, dados: DadosDoConvite<'_>) -> Result<()
   <p style="margin:0 0 24px;font-size:14px;font-weight:600;color:#8B7355;">Smart Core Assistant</p>
   <h1 style="margin:0 0 8px;font-size:20px;line-height:1.3;">Olá, {nome}.</h1>
   <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#44403C;">
-    {empresa} criou um acesso para você. Abra o endereço abaixo para entrar e
-    definir sua senha.
+    {empresa} criou um acesso para você. Abra o app Smart Core Assistant no
+    seu computador, clique em <strong>Tenho um convite</strong> na tela de
+    entrada e informe o código abaixo.
   </p>
-  <p style="margin:0 0 24px;">
-    <a href="{link}" style="display:inline-block;background:#8B7355;color:#FFFFFF;text-decoration:none;padding:12px 20px;border-radius:8px;font-size:15px;font-weight:600;">Aceitar o convite</a>
+  <p style="margin:0 0 24px;padding:16px;background:#F5F5F4;border-radius:8px;text-align:center;">
+    <span style="font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:600;word-break:break-all;">{codigo}</span>
   </p>
   <p style="margin:0 0 24px;font-size:13px;color:#78716C;line-height:1.6;">
-    Se o botão não abrir, copie este endereço:<br>
-    <span style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;">{link}</span>
+    Se ainda não tem o app instalado, peça o instalador a quem convidou você.
   </p>
   <p style="margin:0;padding-top:16px;border-top:1px solid #E7E5E4;font-size:12px;color:#78716C;line-height:1.6;">
-    O link vale uma vez e expira em {validade_dias} dias. Se você não esperava
-    este convite, ignore esta mensagem — sem clicar, nada acontece.
+    O código vale uma vez e expira em {validade_dias} dias. Se você não
+    esperava este convite, ignore esta mensagem — sem usar o código, nada
+    acontece.
   </p>
 </div>
 </body></html>"#,
         nome = escapar(nome),
         empresa = escapar(empresa),
-        // O link vem de `format!` nosso com um token hexadecimal, mas escapar
-        // é o hábito certo: um dia a base vira configuração de tenant.
-        link = escapar(link),
+        // O código é um token hexadecimal nosso, mas escapar é o hábito certo.
+        codigo = escapar(codigo),
         validade_dias = validade_dias,
     );
 
-    enviador.enviar(para, &assunto, texto, html).await
+    (assunto, texto, html)
+}
+
+/// Manda o convite. Falha aberta — ver a nota do módulo `lib`.
+pub async fn enviar(enviador: &Enviador, dados: DadosDoConvite<'_>) -> Result<(), EmailError> {
+    let (assunto, texto, html) = montar(&dados);
+    enviador.enviar(dados.para, &assunto, texto, html).await
 }
 
 #[cfg(test)]
@@ -97,20 +112,33 @@ mod tests {
             para: "convidado@exemplo.com",
             nome,
             empresa,
-            link: "https://dev.exemplo.com.br/aceitar-convite?token=abc",
+            codigo: "abc123",
             validade_dias: 7,
         }
     }
 
     /// Nome de empresa com `&` é comum ("Silva & Filhos") e quebraria a
     /// marcação; `<script>` faria pior.
-    #[tokio::test]
-    async fn nome_de_terceiro_nao_entra_cru_no_html() {
-        let d = dados("<script>alert(1)</script>", "Silva & Filhos");
-        // Sem SMTP o envio é no-op, então o teste checa a montagem por outro
-        // caminho: as funções de escape sobre os mesmos valores.
-        assert_eq!(escapar(d.empresa), "Silva &amp; Filhos");
-        assert_eq!(escapar(d.nome), "&lt;script&gt;alert(1)&lt;/script&gt;");
+    #[test]
+    fn nome_de_terceiro_nao_entra_cru_no_html() {
+        let (_, _, html) = montar(&dados("<script>alert(1)</script>", "Silva & Filhos"));
+        assert!(html.contains("Silva &amp; Filhos"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+    }
+
+    /// A web do tenant está fechada: o e-mail leva o código e o caminho no app,
+    /// e nenhum endereço que abriria uma página 404.
+    #[test]
+    fn leva_o_codigo_e_nenhum_link() {
+        let (_, texto, html) = montar(&dados("Maria", "Empresa"));
+        for corpo in [&texto, &html] {
+            assert!(corpo.contains("abc123"), "o código precisa estar no corpo");
+            assert!(corpo.contains("Tenho um convite"));
+            assert!(!corpo.contains("/v2/tenant"));
+            assert!(!corpo.contains("aceitar-convite"));
+            assert!(!corpo.contains("href="));
+        }
     }
 
     /// Sem SMTP configurado o envio não é erro — ver a nota do módulo `lib`.

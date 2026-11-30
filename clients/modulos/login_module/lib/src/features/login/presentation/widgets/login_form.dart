@@ -18,7 +18,20 @@ final class LoginForm extends StatefulWidget {
   /// saída.
   final String? rotaDeCadastro;
 
-  const LoginForm({super.key, required this.controller, this.rotaDeCadastro});
+  /// Rota do aceite de convite. Quando presente, a tela oferece "Tenho um
+  /// convite".
+  ///
+  /// O convidado recebe um código por e-mail e o cola no app: a web do tenant
+  /// está fechada e o app de desktop não abre links, então esta entrada é o
+  /// único caminho até a tela de aceite.
+  final String? rotaDeConvite;
+
+  const LoginForm({
+    super.key,
+    required this.controller,
+    this.rotaDeCadastro,
+    this.rotaDeConvite,
+  });
 
   @override
   State<LoginForm> createState() => _LoginFormState();
@@ -122,6 +135,11 @@ class _LoginFormState extends State<LoginForm> {
                           : () => context.go('/recuperar-senha'),
                       child: const Text('Esqueci minha senha'),
                     ),
+                    if (widget.rotaDeConvite case final rota?)
+                      TextButton(
+                        onPressed: loading ? null : () => context.go(rota),
+                        child: const Text('Tenho um convite'),
+                      ),
                     if (widget.rotaDeCadastro case final rota?) ...[
                       const SizedBox(height: AppSpacing.lg),
                       Divider(color: colors.divider),
