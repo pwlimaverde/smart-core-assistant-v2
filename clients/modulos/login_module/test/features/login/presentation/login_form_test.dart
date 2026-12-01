@@ -27,6 +27,7 @@ class _AuthOcioso implements AuthService {
     manterConectadoRecebido = manterConectado;
     return const Failure(CredenciaisInvalidas());
   }
+
   @override
   Future<ReturnSuccessOrError<Session, RefreshError>> refresh() async =>
       const Failure(SemSessaoPersistida());
@@ -57,7 +58,11 @@ void main() {
   tearDown(() => controller.close());
 
   /// Monta a tela dentro de um GoRouter — `context.go` exige um.
-  Future<GoRouter> montar(WidgetTester tester, {String? rotaDeCadastro}) async {
+  Future<GoRouter> montar(
+    WidgetTester tester, {
+    String? rotaDeCadastro,
+    String? rotaDeConvite,
+  }) async {
     tester.view.physicalSize = const Size(1000, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -71,10 +76,15 @@ void main() {
             body: LoginForm(
               controller: controller,
               rotaDeCadastro: rotaDeCadastro,
+              rotaDeConvite: rotaDeConvite,
             ),
           ),
         ),
         GoRoute(path: '/cadastro', builder: (_, _) => const Text('wizard')),
+        GoRoute(
+          path: '/aceitar-convite',
+          builder: (_, _) => const Text('aceite'),
+        ),
         GoRoute(
           path: '/recuperar-senha',
           builder: (_, _) => const Text('recuperar'),
@@ -112,6 +122,25 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('wizard'), findsOneWidget);
+  });
+
+  /// A web do tenant está fechada e o app de desktop não abre links: sem esta
+  /// entrada, o convidado não teria como chegar à tela de aceite.
+  testWidgets('app do tenant: "Tenho um convite" leva ao aceite', (
+    tester,
+  ) async {
+    await montar(tester, rotaDeConvite: '/aceitar-convite');
+
+    await tester.tap(find.text('Tenho um convite'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('aceite'), findsOneWidget);
+  });
+
+  testWidgets('painel do superusuário: não oferece convite', (tester) async {
+    await montar(tester);
+
+    expect(find.text('Tenho um convite'), findsNothing);
   });
 
   testWidgets('os dois apps oferecem recuperar a senha', (tester) async {

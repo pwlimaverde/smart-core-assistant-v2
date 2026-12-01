@@ -68,8 +68,8 @@ class _RecuperarSenhaPageState extends State<RecuperarSenhaPage> {
           Icon(Icons.mark_email_read_outlined, size: 48, color: colors.accent),
           const SizedBox(height: AppSpacing.md),
           Text(
-            'Se houver uma conta com esse e-mail ou usuário, enviamos um link '
-            'para escolher uma senha nova. Ele vale por 1 hora.',
+            'Se houver uma conta com esse e-mail ou usuário, enviamos um '
+            'código para escolher uma senha nova. Ele vale por 1 hora.',
             textAlign: TextAlign.center,
             style: textTheme.bodyMedium,
           ),
@@ -81,7 +81,7 @@ class _RecuperarSenhaPageState extends State<RecuperarSenhaPage> {
           ),
         ] else ...[
           Text(
-            'Informe o e-mail ou o usuário da sua conta. Mandaremos um link '
+            'Informe o e-mail ou o usuário da sua conta. Mandaremos um código '
             'para você escolher uma senha nova.',
             textAlign: TextAlign.center,
             style: textTheme.bodyMedium?.copyWith(color: colors.fgMuted),
@@ -101,12 +101,18 @@ class _RecuperarSenhaPageState extends State<RecuperarSenhaPage> {
           ],
           const SizedBox(height: AppSpacing.lg),
           PrimaryButton(
-            label: 'Enviar link',
+            label: 'Enviar código',
             isLoading: _enviando,
             onPressed: _enviando ? null : _enviar,
           ),
         ],
         const SizedBox(height: AppSpacing.md),
+        // O e-mail leva um código, não um link (o app Windows não abre
+        // links): a troca acontece na tela seguinte, com o código colado.
+        TextButton(
+          onPressed: _enviando ? null : () => context.go('/redefinir-senha'),
+          child: const Text('Já tenho um código'),
+        ),
         TextButton(
           onPressed: _enviando ? null : () => context.go('/login'),
           child: const Text('Voltar ao login'),

@@ -66,11 +66,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('pedir o link', () {
+  group('pedir o código', () {
     testWidgets('sem login não chega ao servidor', (tester) async {
       await montar(tester, '/recuperar-senha');
 
-      await tester.tap(find.text('Enviar link'));
+      await tester.tap(find.text('Enviar código'));
       await tester.pumpAndSettle();
 
       // Texto exato: a explicação da tela começa com a mesma frase.
@@ -91,7 +91,7 @@ void main() {
       await montar(tester, '/recuperar-senha');
 
       await tester.enterText(find.byType(TextField), '  maria@x.com  ');
-      await tester.tap(find.text('Enviar link'));
+      await tester.tap(find.text('Enviar código'));
       await tester.pumpAndSettle();
 
       final enviado =
@@ -101,7 +101,7 @@ void main() {
               as SolicitarRedefinicaoSenhaRequest;
       expect(enviado.login, 'maria@x.com');
       expect(find.textContaining('Se houver uma conta'), findsOneWidget);
-      expect(find.text('Enviar link'), findsNothing);
+      expect(find.text('Enviar código'), findsNothing);
     });
 
     testWidgets('limite por IP vira uma frase que diz o que fazer', (
@@ -113,10 +113,19 @@ void main() {
       await montar(tester, '/recuperar-senha');
 
       await tester.enterText(find.byType(TextField), 'maria');
-      await tester.tap(find.text('Enviar link'));
+      await tester.tap(find.text('Enviar código'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Aguarde alguns minutos'), findsOneWidget);
+    });
+
+    testWidgets('"Já tenho um código" leva à troca de senha', (tester) async {
+      await montar(tester, '/recuperar-senha');
+
+      await tester.tap(find.text('Já tenho um código'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Código do e-mail'), findsOneWidget);
     });
 
     testWidgets('voltar leva ao login', (tester) async {
@@ -137,11 +146,43 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('link sem token oferece pedir outro', (tester) async {
+    /// O app Windows não abre links: sem token na URL, a tela pede o código
+    /// do e-mail, e um link antigo colado inteiro também serve.
+    testWidgets('sem token na URL troca com o código colado', (tester) async {
+      when(
+        () => client.redefinirSenha(any()),
+      ).thenAnswer((_) => respostaGrpc(RedefinirSenhaResponse(sucesso: true)));
       await montar(tester, '/redefinir-senha');
 
-      expect(find.text('Link incompleto'), findsOneWidget);
-      expect(find.text('Pedir um link novo'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField).at(0),
+        ' https://x.com.br/redefinir-senha?token=abc123 ',
+      );
+      await tester.enterText(find.byType(TextField).at(1), 'senha-nova-boa');
+      await tester.enterText(find.byType(TextField).at(2), 'senha-nova-boa');
+      await tester.tap(find.text('Trocar senha'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(() => client.redefinirSenha(captureAny())).captured.single
+              as RedefinirSenhaRequest;
+      expect(enviado.token, 'abc123');
+      expect(find.text('Senha trocada'), findsOneWidget);
+    });
+
+    testWidgets('sem token e sem código nem sai da tela', (tester) async {
+      await montar(tester, '/redefinir-senha');
+
+      await tester.enterText(find.byType(TextField).at(1), 'senha-nova-boa');
+      await tester.enterText(find.byType(TextField).at(2), 'senha-nova-boa');
+      await tester.tap(find.text('Trocar senha'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Informe o código que enviamos por e-mail.'),
+        findsOneWidget,
+      );
+      verifyNever(() => client.redefinirSenha(any()));
     });
 
     testWidgets('senhas diferentes nem saem da tela', (tester) async {
@@ -196,7 +237,7 @@ void main() {
 
       await preencher(tester, 'senha-nova-boa', 'senha-nova-boa');
 
-      expect(find.textContaining('não vale mais'), findsOneWidget);
+      expect(find.textContaining('inválido ou vencido'), findsOneWidget);
     });
   });
 

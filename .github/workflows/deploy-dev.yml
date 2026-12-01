@@ -62,6 +62,9 @@ jobs:
             web:
               - 'clients/**'
               - 'docker/web/**'
+              # O build Windows chama este script: mudar a receita tem de
+              # refazer o artefato (antes, a mudança passava sem ser exercida).
+              - 'infra/build-windows.ps1'
             ia_engine:
               - 'ia_engine/**'
               # Os stubs gRPC do ia_engine são gerados do .proto canônico do contracts.

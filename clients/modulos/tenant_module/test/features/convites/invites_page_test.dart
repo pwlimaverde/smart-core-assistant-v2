@@ -56,7 +56,6 @@ void main() {
         flavor: AppFlavor.dev,
         apiEndpoint: 'https://dev.exemplo.com.br',
         mcpEndpoint: 'https://mcp.exemplo.com.br/mcp',
-        appPublicUrl: 'https://dev.exemplo.com.br/v2/tenant',
       ),
     );
     final auth = _MockAuthService();
@@ -283,11 +282,11 @@ void main() {
       expect(enviado.modulePermissions, contains('tenant:admin'));
     });
 
-    testWidgets('convite criado mostra o link absoluto, pronto para copiar', (
+    testWidgets('convite criado mostra o código, pronto para copiar', (
       tester,
     ) async {
-      // O que a tela mostrava era `/aceitar-convite?token=…`: um caminho.
-      // Colado num WhatsApp não abre nada.
+      // Código, não link: a web do tenant está fechada na borda e o convidado
+      // cola o código no app Windows, em "Tenho um convite".
       when(() => client.createInvite(any())).thenAnswer(
         (_) => respostaGrpc(
           proto.CreateInviteResponse(
@@ -303,13 +302,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Convite criado'), findsOneWidget);
-      expect(
-        find.text(
-          'https://dev.exemplo.com.br/v2/tenant/aceitar-convite?token=abc123',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Copiar link'), findsOneWidget);
+      expect(find.text('abc123'), findsOneWidget);
+      expect(find.textContaining('aceitar-convite'), findsNothing);
+      expect(find.text('Copiar código'), findsOneWidget);
     });
 
     testWidgets('cancelar não cria nada', (tester) async {

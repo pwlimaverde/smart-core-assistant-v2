@@ -37,6 +37,10 @@ use contracts::grpc::queries::{
     AuditLogEntry as ProtoAuditLogEntry,
     AuthResponse,
     AvaliacaoDeTeste,
+    // Contrato de canal
+    CampoConfiguracaoCanal,
+    ConnectMyChannelRequest,
+    ConnectMyChannelResponse,
     ContagemDeMigracao,
     ContatoDoCliente,
     CoreSetting as ProtoCoreSetting,
@@ -149,6 +153,8 @@ use contracts::grpc::queries::{
     ListMyAvaliacoesDeTesteResponse,
     ListMyCamposRequest,
     ListMyCamposResponse,
+    ListMyChannelProvidersRequest,
+    ListMyChannelProvidersResponse,
     ListMyClientesRequest,
     ListMyClientesResponse,
     ListMyContatosDoClienteResponse,
@@ -248,6 +254,7 @@ use contracts::grpc::queries::{
     PaymentRecord as ProtoPaymentRecord,
     Plan as ProtoPlan,
     PromptDoTenant,
+    ProvedorDeCanal,
     // Fase 5 - Auditoria & Saúde
     QueryAuditLogRequest,
     QueryAuditLogResponse,
@@ -361,24 +368,6 @@ impl AuthFacade {
             email: infrastructure_email::Enviador::do_ambiente(),
         }
     }
-}
-
-/// Endereço público do app do tenant, para montar links que saem daqui.
-///
-/// Existe porque o servidor não tem como adivinhá-lo: dev e produção são
-/// domínios diferentes, e o request que originou a ação nem sempre chega com
-/// um `Host` confiável (há um proxy na frente). Configuração explícita é a
-/// única resposta honesta.
-///
-/// **Inclui o caminho base.** O app do tenant é servido sob `/v2/tenant/`, não
-/// na raiz — o domínio sozinho responde HTTP 400, que foi o que o primeiro
-/// convidado recebeu por e-mail. O padrão aqui já traz o caminho, e é o de
-/// produção: um convite com link errado é pior calado do que barulhento.
-fn base_publica_do_app() -> String {
-    std::env::var("APP_PUBLIC_URL")
-        .unwrap_or_else(|_| "https://smartcoreassistant.com.br/v2/tenant".to_string())
-        .trim_end_matches('/')
-        .to_string()
 }
 
 /// Quantas vezes `recurso`/`id` foi usado na janela, contando esta.
@@ -1600,7 +1589,9 @@ impl AuthService for AuthFacade {
                 .get("validade_min")
                 .and_then(serde_json::Value::as_i64)
                 .unwrap_or(60);
-            let link = format!("{}/redefinir-senha?token={}", base_publica_do_app(), token);
+            // Vai o código, não um link: a web do tenant está fechada na borda e
+            // o app Windows não abre links (ver `infrastructure_email`).
+            let codigo = token;
             let email = self.email.clone();
             tokio::spawn(async move {
                 let envio = infrastructure_email::redefinicao_senha::enviar(
@@ -1608,7 +1599,7 @@ impl AuthService for AuthFacade {
                     infrastructure_email::redefinicao_senha::DadosDaRedefinicao {
                         para: &para,
                         nome: &nome,
-                        link: &link,
+                        codigo: &codigo,
                         validade_min,
                     },
                 )
@@ -2048,7 +2039,6 @@ impl AdminFacade {
             return;
         }
 
-        let link = format!("{}/aceitar-convite?token={}", base_publica_do_app(), token);
         let empresa = if empresa.is_empty() {
             "Sua equipe".to_string()
         } else {
@@ -2061,7 +2051,9 @@ impl AdminFacade {
                 para: &para,
                 nome: &nome,
                 empresa: &empresa,
-                link: &link,
+                // O código, não um link: a web do tenant está fechada na borda
+                // e o convidado entra pelo app Windows (ver `infrastructure_email`).
+                codigo: &token,
                 // Espelha o `chrono::Duration::days(7)` do `data_postgres`.
                 // Dito no e-mail porque um link sem prazo é um link que fica
                 // para depois — e depois ele não funciona mais.
@@ -3917,6 +3909,12 @@ impl AdminService for AdminFacade {
         if nome.is_empty() {
             return Err(Status::invalid_argument("informe o nome da conexão"));
         }
+        // Contrato de canal: o provedor de QR vem da tela de Integrações.
+        // Cliente antigo não manda, e o vazio continua sendo a Evolution.
+        let provider = match req.get_ref().provider.trim() {
+            "" => "evolution".to_string(),
+            p => p.to_string(),
+        };
 
         // O `data_whatsapp` aplica o QuotaGuard de instâncias contra o
         // `max_instances` do plano antes de criar no provedor — estourar o
@@ -3926,7 +3924,7 @@ impl AdminService for AdminFacade {
                 &req,
                 &self.whatsapp,
                 "CreateWhatsappInstance",
-                serde_json::json!({ "instance_name": nome }),
+                serde_json::json!({ "instance_name": nome, "provider": provider }),
             )
             .await?;
 
@@ -3979,6 +3977,92 @@ impl AdminService for AdminFacade {
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string(),
+        }))
+    }
+
+    // --- Contrato de canal ---
+    //
+    // O catálogo vem do `data_whatsapp` (é ele que tem os adaptadores
+    // registrados) e passa como está: a tela monta a configuração pelo
+    // descritor, então a borda não pode filtrar nem reescrever capacidades.
+
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ListMyChannelProviders", traceparent)
+    )]
+    async fn list_my_channel_providers(
+        &self,
+        req: Request<ListMyChannelProvidersRequest>,
+    ) -> Result<Response<ListMyChannelProvidersResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.whatsapp,
+                "ListChannelProviders",
+                serde_json::json!({}),
+            )
+            .await?;
+        let provedores = corpo
+            .get("provedores")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().map(provedor_de_canal_do_json).collect())
+            .unwrap_or_default();
+        Ok(Response::new(ListMyChannelProvidersResponse { provedores }))
+    }
+
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ConnectMyChannel", traceparent)
+    )]
+    async fn connect_my_channel(
+        &self,
+        req: Request<ConnectMyChannelRequest>,
+    ) -> Result<Response<ConnectMyChannelResponse>, Status> {
+        let r = req.get_ref();
+        let nome = r.instance_name.trim().to_string();
+        if nome.is_empty() {
+            return Err(Status::invalid_argument("informe o nome da conexão"));
+        }
+        if r.provider.trim().is_empty() {
+            return Err(Status::invalid_argument("informe o provedor"));
+        }
+        let campos: Vec<serde_json::Value> = r
+            .campos
+            .iter()
+            .map(|c| serde_json::json!({ "chave": c.chave, "valor": c.valor }))
+            .collect();
+        let provider = r.provider.trim().to_string();
+
+        // O corpo leva credenciais: não entra em log nenhum (o `encaminhar_tenant`
+        // só registra rota e escopo).
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.whatsapp,
+                "ConnectChannel",
+                serde_json::json!({
+                    "provider": provider,
+                    "instance_name": nome,
+                    "campos": campos,
+                }),
+            )
+            .await?;
+
+        let texto = |k: &str| {
+            corpo
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        Ok(Response::new(ConnectMyChannelResponse {
+            id: corpo.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            instance_name: texto("instance_name"),
+            provider: texto("provider"),
+            phone_number: texto("phone_number"),
+            connection_state: texto("connection_state"),
+            webhook_url: texto("webhook_url"),
+            instrucoes: texto("instrucoes"),
         }))
     }
 
@@ -9735,7 +9819,7 @@ impl AdminService for AdminFacade {
         )
         .await;
 
-        let mut broadcast_rx = self.realtime.obter_stream(tenant_uuid).await?;
+        let broadcast_rx = self.realtime.obter_stream(tenant_uuid).await?;
 
         let (tx, rx) = tokio::sync::mpsc::channel(100);
 
@@ -9745,33 +9829,15 @@ impl AdminService for AdminFacade {
         let user_agent_clone = user_agent;
         let sub_clone = claims.sub.clone();
         tokio::spawn(async move {
-            // P1.1-B — Tratar Lagged sem derrubar o stream: avisa o cliente para
-            // recarregar uma vez em vez de encerrar a conexão.
-            loop {
-                match broadcast_rx.recv().await {
-                    Ok(ev) => {
-                        if tx.send(Ok(ev)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(perdidos)) => {
-                        tracing::warn!(
-                            tenant_id = %tenant_uuid,
-                            perdidos = perdidos,
-                            "stream realtime defasado"
-                        );
-                        let aviso = contracts::grpc::queries::AtendimentoEvent {
-                            event_type: "stream.defasado".into(),
-                            tenant_id: tenant_uuid.to_string(),
-                            payload: serde_json::json!({ "perdidos": perdidos }).to_string(),
-                        };
-                        if tx.send(Ok(aviso)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
+            // Confirmação imediata + batimento periódico; termina quando o
+            // cliente fecha (ver `realtime::encaminhar_eventos`).
+            crate::realtime::encaminhar_eventos(
+                broadcast_rx,
+                tx,
+                tenant_uuid,
+                crate::realtime::INTERVALO_PING,
+            )
+            .await;
 
             publicar_auditoria_borda(
                 &mut bus_clone,
@@ -11390,6 +11456,55 @@ fn atendente_do_json(v: &serde_json::Value) -> MyAtendente {
 }
 
 /// Converte a instância de WhatsApp do JSON interno no tipo do contrato.
+/// Contrato de canal — descritor do `data_whatsapp` (JSON) para o proto.
+///
+/// Os nomes do JSON são os do `infrastructure_messaging::ChannelDescriptor`
+/// (`provider`, `kind`, `connection_mode`, `config_schema`, `capacidades`).
+fn provedor_de_canal_do_json(v: &serde_json::Value) -> ProvedorDeCanal {
+    let texto = |o: &serde_json::Value, chave: &str| {
+        o.get(chave)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let lista = |chave: &str| {
+        v.get(chave)
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    ProvedorDeCanal {
+        id: texto(v, "provider"),
+        tipo_canal: texto(v, "kind"),
+        nome: texto(v, "nome"),
+        descricao: texto(v, "descricao"),
+        modo_conexao: texto(v, "connection_mode"),
+        estagio: texto(v, "estagio"),
+        habilitado: v
+            .get("habilitado")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        motivo_indisponivel: texto(v, "motivo_indisponivel"),
+        campos: lista("config_schema")
+            .iter()
+            .map(|c| CampoConfiguracaoCanal {
+                chave: texto(c, "chave"),
+                rotulo: texto(c, "rotulo"),
+                tipo: texto(c, "tipo"),
+                obrigatorio: c
+                    .get("obrigatorio")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false),
+                ajuda: texto(c, "ajuda"),
+            })
+            .collect(),
+        capacidades: lista("capacidades")
+            .iter()
+            .filter_map(|c| c.as_str().map(str::to_string))
+            .collect(),
+    }
+}
+
 fn instancia_do_json(v: &serde_json::Value) -> MyWhatsappInstance {
     let texto = |chave: &str| {
         v.get(chave)
@@ -11810,37 +11925,6 @@ fn valor_campo_do_json(v: &serde_json::Value) -> ValorCampoDoAtendimento {
 mod tests {
     use super::*;
     use tonic::Request;
-
-    /// O link do convite sai daqui e vai para dentro de um e-mail: uma barra a
-    /// mais ou a menos produz um endereço que não abre, e quem recebe não tem
-    /// como consertar.
-    ///
-    /// `#[serial]` não existe aqui; as duas checagens ficam num teste só para
-    /// não disputarem a variável de ambiente com outro em paralelo.
-    #[test]
-    fn base_publica_normaliza_a_barra_final() {
-        let anterior = std::env::var("APP_PUBLIC_URL").ok();
-
-        std::env::set_var("APP_PUBLIC_URL", "https://dev.exemplo.com.br/");
-        assert_eq!(base_publica_do_app(), "https://dev.exemplo.com.br");
-
-        std::env::set_var("APP_PUBLIC_URL", "https://dev.exemplo.com.br");
-        assert_eq!(base_publica_do_app(), "https://dev.exemplo.com.br");
-
-        std::env::remove_var("APP_PUBLIC_URL");
-        assert_eq!(
-            base_publica_do_app(),
-            // Com o caminho base: o app não vive na raiz, e o domínio sozinho
-            // devolve 400.
-            "https://smartcoreassistant.com.br/v2/tenant",
-            "sem configuração o padrão tem de ser produção: um convite com link \
-             errado é pior calado do que barulhento"
-        );
-
-        if let Some(v) = anterior {
-            std::env::set_var("APP_PUBLIC_URL", v);
-        }
-    }
 
     #[test]
     fn mapeia_app_error_para_status_sem_vazar_detalhe() {

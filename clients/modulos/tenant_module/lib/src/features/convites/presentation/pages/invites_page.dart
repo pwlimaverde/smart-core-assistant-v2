@@ -8,21 +8,6 @@ import '../../domain/model/tenant_invite.dart';
 import '../../../../shared/widgets/tenant_drawer.dart';
 import '../controllers/invites_controller.dart';
 
-/// O link que o convidado vai abrir, absoluto.
-///
-/// A tela mostrava `/aceitar-convite?token=…` — um caminho, não um endereço.
-/// Colado num WhatsApp ele não abre nada, e não havia como saber qual host
-/// prefixar: dev e produção são domínios diferentes.
-///
-/// Sai de `appPublicUrl`, e **não** do `apiEndpoint`: o gRPC atende no domínio
-/// raiz, mas o app é servido sob `/v2/tenant/`. Montado sobre o endpoint da
-/// API, o link aponta para fora do app e devolve HTTP 400 — que foi o que o
-/// convidado recebeu por e-mail.
-String linkDoConvite(String token) {
-  final base = inject<AppConfig>().appPublicUrl.replaceAll(RegExp(r'/+$'), '');
-  return '$base/aceitar-convite?token=$token';
-}
-
 class InvitesPage extends StatefulWidget {
   const InvitesPage({super.key});
 
@@ -412,37 +397,41 @@ class _InvitesPageState extends State<InvitesPage> {
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    // Código, não link: a web do tenant está
+                                    // fechada na borda e o convidado entra
+                                    // pelo app Windows, em "Tenho um convite".
+                                    // O mesmo código também vai por e-mail.
                                     Text(
-                                      'Envie este link para ${convite.email}. '
-                                      'Ele vale uma vez e expira.',
+                                      'Envie este código para '
+                                      '${convite.email}. No app, a pessoa '
+                                      'clica em "Tenho um convite" e informa '
+                                      'o código. Ele vale uma vez e expira.',
                                     ),
                                     const SizedBox(height: 12),
                                     SelectableText(
-                                      linkDoConvite(convite.token),
+                                      convite.token,
                                       style: const TextStyle(
                                         fontFamily: 'monospace',
                                         fontSize: 12,
                                       ),
                                     ),
                                     const SizedBox(height: 12),
-                                    // O link é longo e a pessoa vai colá-lo
+                                    // O código é longo e a pessoa vai colá-lo
                                     // noutro aplicativo: selecionar à mão um
                                     // token de 64 caracteres é onde se erra.
                                     OutlinedButton.icon(
                                       onPressed: () {
                                         Clipboard.setData(
-                                          ClipboardData(
-                                            text: linkDoConvite(convite.token),
-                                          ),
+                                          ClipboardData(text: convite.token),
                                         );
                                         ScaffoldMessenger.of(ctx).showSnackBar(
                                           const SnackBar(
-                                            content: Text('Link copiado.'),
+                                            content: Text('Código copiado.'),
                                           ),
                                         );
                                       },
                                       icon: const Icon(Icons.copy, size: 16),
-                                      label: const Text('Copiar link'),
+                                      label: const Text('Copiar código'),
                                     ),
                                   ],
                                 ),

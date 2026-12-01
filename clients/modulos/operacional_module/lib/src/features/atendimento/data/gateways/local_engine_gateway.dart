@@ -671,6 +671,7 @@ final class LocalEngineGateway implements AtendimentoGateway {
       tipo: e.tipo,
       tenantId: e.tenantId,
       payload: payload,
+      local: true,
     );
   }
 

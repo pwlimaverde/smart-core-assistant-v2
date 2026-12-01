@@ -29,7 +29,7 @@ final class SolicitarRedefinicaoIndisponivel extends SolicitarRedefinicaoError
 final class SolicitarRedefinicaoInesperado extends SolicitarRedefinicaoError
     with UnexpectedFailure {
   const SolicitarRedefinicaoInesperado()
-    : super('Não foi possível pedir o link. Tente novamente.');
+    : super('Não foi possível pedir o código. Tente novamente.');
 }
 
 // ─── trocar a senha ───────────────────────────────────────────────────────────
@@ -46,7 +46,10 @@ sealed class RedefinirSenhaError extends AppError {
 /// o que fazer — pedir outro.
 final class LinkDeRedefinicaoInvalido extends RedefinirSenhaError {
   const LinkDeRedefinicaoInvalido()
-    : super('Este link não vale mais. Peça um novo na tela de login.');
+    : super(
+        'Código inválido ou vencido. Confira o código ou peça um novo na '
+        'tela de login.',
+      );
 }
 
 /// A senha nova não passou na regra do servidor.
