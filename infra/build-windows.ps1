@@ -140,6 +140,16 @@ try {
     $texto = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($snap))
 
     $falhas = @()
+    # Valor vazio na lista quebra a conferência em silêncio: `Contains("")` é
+    # sempre verdadeiro (falso "ok" e falso "VAZOU"). Foi o que aconteceu quando
+    # a chave `app` saiu do $config. Melhor parar aqui com o nome do problema.
+    $outro = if ($Env -eq "dev") { "prod" } else { "dev" }
+    foreach ($valor in @($api, $mcp, $config[$outro].api, $config[$outro].mcp)) {
+        if ([string]::IsNullOrWhiteSpace($valor)) {
+            Write-Host "Erro: endereço vazio no `$config — confira as chaves api/mcp." -ForegroundColor Red
+            exit 1
+        }
+    }
     foreach ($esperado in @($api, $mcp)) {
         if ($texto.Contains($esperado)) {
             Write-Host "  ok      $esperado" -ForegroundColor Green
@@ -151,7 +161,6 @@ try {
 
     # E o inverso: o endereço do OUTRO ambiente não pode ter vazado para dentro.
     # Pega o caso em que o define foi ignorado e o default do `main_` assumiu.
-    $outro = if ($Env -eq "dev") { "prod" } else { "dev" }
     foreach ($indevido in @($config[$outro].api, $config[$outro].mcp)) {
         if ($texto.Contains($indevido)) {
             Write-Host "  VAZOU   $indevido (endereço de $outro)" -ForegroundColor Red
