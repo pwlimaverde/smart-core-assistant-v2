@@ -1,6 +1,6 @@
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{rejection::BytesRejection, DefaultBodyLimit, Path, State},
     http::StatusCode,
     response::IntoResponse,
     routing::post,
@@ -26,7 +26,63 @@ fn mascarar_telefone(phone: &str) -> String {
 }
 
 /// Corpo máximo de um webhook: mídia de 13 MB em base64 com folga.
+///
+/// A evolution-go embute a mídia em base64 (`WEBHOOK_FILES`, padrão ligado), e
+/// um vídeo de ~35 MB chega com ~47 MB: acima deste teto. O base64 não é usado
+/// (o worker baixa a mídia por `DownloadWhatsappMedia`); a correção de fundo é
+/// desligar o embutido na Evolution — ver ADR
+/// `adr-intermediario-webhooks-provedores.md`, §"Teto de corpo".
 const LIMITE_DO_WEBHOOK: usize = 32 * 1024 * 1024;
+
+/// A partir daqui o corpo é registrado em WARN: metade do teto, para o volume
+/// de mídia embutida aparecer no log antes de virar 413.
+const CORPO_GRANDE: usize = LIMITE_DO_WEBHOOK / 2;
+
+/// `Content-Length` declarado no pedido (`None` quando ausente ou inválido,
+/// ex.: envio em partes — não confundir com corpo vazio).
+fn tamanho_declarado(headers: &axum::http::HeaderMap) -> Option<u64> {
+    headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+}
+
+/// Registra a recusa do corpo (WARN) e devolve o status que o axum daria. No
+/// 413 o evento se perde depois das repetições do provedor; sem esta linha a
+/// perda não aparecia no log deste serviço.
+pub(crate) fn registrar_recusa_do_corpo(
+    rota: &'static str,
+    headers: &axum::http::HeaderMap,
+    rejeicao: &BytesRejection,
+) -> StatusCode {
+    let status = rejeicao.status();
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        tracing::warn!(
+            rota,
+            content_length = ?tamanho_declarado(headers),
+            limite_bytes = LIMITE_DO_WEBHOOK,
+            "webhook recusado: corpo acima do limite; o evento se perde"
+        );
+    } else {
+        tracing::warn!(rota, status = status.as_u16(), erro = %rejeicao, "falha ao ler o corpo do webhook");
+    }
+    status
+}
+
+/// WARN para corpo aceito mas grande. Provedor, tenant e instância já estão no
+/// span do handler; aqui vão a rota, o tamanho e o teto.
+fn avisar_corpo_grande(tamanho: usize) -> bool {
+    let grande = tamanho >= CORPO_GRANDE;
+    if grande {
+        tracing::warn!(
+            rota = "/webhook/{provider}/{tenant_id}/{instance_id}",
+            tamanho_bytes = tamanho,
+            limite_bytes = LIMITE_DO_WEBHOOK,
+            "webhook com corpo grande (mídia embutida em base64); perto do teto"
+        );
+    }
+    grande
+}
 
 pub trait WebhookNormalizer: Send + Sync {
     fn provider_name(&self) -> &'static str;
@@ -377,8 +433,23 @@ async fn handle_webhook(
     Path(params): Path<WebhookPath>,
     headers: axum::http::HeaderMap,
     State(mut state): State<AppState>,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    // O corpo vem como `Result` para a recusa por tamanho deixar rastro: sem
+    // isto o axum devolvia 413 sozinho e a mensagem se perdia (a Evolution
+    // desiste após as repetições) sem uma linha no log deste serviço.
+    let body = match body {
+        Ok(b) => b,
+        Err(rejeicao) => {
+            return Err(registrar_recusa_do_corpo(
+                "/webhook/{provider}/{tenant_id}/{instance_id}",
+                &headers,
+                &rejeicao,
+            ))
+        }
+    };
+    let tamanho_do_corpo = body.len();
+
     let raw: serde_json::Value = serde_json::from_slice(&body).map_err(|e| {
         tracing::error!("Falha ao parsear body do webhook: {:?}", e);
         StatusCode::BAD_REQUEST
@@ -510,6 +581,10 @@ async fn handle_webhook(
         );
         return Err(StatusCode::UNAUTHORIZED);
     }
+
+    // Só depois da autenticação: corpo grande de quem não é a Evolution não
+    // pode sujar o sinal de mídia embutida.
+    avisar_corpo_grande(tamanho_do_corpo);
 
     processar_evento(&mut state, &params, event_type, &raw).await
 }
@@ -1588,6 +1663,47 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::ACCEPTED);
+    }
+
+    /// E1 (01/12) — corpo acima do teto continua 413 (a Evolution precisa ver a
+    /// recusa), agora passando pelo handler, que registra a perda no log.
+    #[tokio::test]
+    async fn webhook_acima_do_teto_continua_413() {
+        let app = setup_test_app().await.layer(DefaultBodyLimit::max(64));
+        let corpo = json!({ "event": "Message", "data": { "x": "a".repeat(200) } }).to_string();
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhook/evolution/00000000-0000-0000-0000-000000000001/42")
+                    .header("content-type", "application/json")
+                    .header("content-length", corpo.len())
+                    .header("apikey", "token-123")
+                    .body(Body::from(corpo))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[test]
+    fn corpo_grande_so_a_partir_da_metade_do_teto() {
+        assert!(!avisar_corpo_grande(0));
+        assert!(!avisar_corpo_grande(CORPO_GRANDE - 1));
+        assert!(avisar_corpo_grande(CORPO_GRANDE));
+        assert!(avisar_corpo_grande(LIMITE_DO_WEBHOOK));
+    }
+
+    #[test]
+    fn tamanho_declarado_le_o_content_length() {
+        let mut h = axum::http::HeaderMap::new();
+        assert_eq!(tamanho_declarado(&h), None);
+        h.insert(
+            axum::http::header::CONTENT_LENGTH,
+            "49283072".parse().unwrap(),
+        );
+        assert_eq!(tamanho_declarado(&h), Some(49_283_072));
     }
 
     #[tokio::test]

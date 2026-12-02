@@ -14,7 +14,7 @@
 
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{rejection::BytesRejection, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -386,8 +386,15 @@ pub async fn handle_webhook(
     Path(app): Path<String>,
     headers: HeaderMap,
     State(mut state): State<AppState>,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
+    let body = match body {
+        Ok(b) => b,
+        Err(rejeicao) => {
+            return crate::registrar_recusa_do_corpo("/webhook/meta/{app}", &headers, &rejeicao)
+                .into_response()
+        }
+    };
     if !app_confere(&app) {
         return StatusCode::NOT_FOUND.into_response();
     }
