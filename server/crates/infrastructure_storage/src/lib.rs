@@ -106,7 +106,12 @@ impl StorageClient {
             .map_err(|e| StorageError::Upload(e.to_string()))?;
 
         tracing::info!("objeto enviado ao storage");
-        Ok(format!("s3://{}/{}", self.bucket, key))
+        Ok(self.uri(tenant_id, file_name))
+    }
+
+    /// URI do objeto, a mesma que o [`Self::put`] devolve (`s3://{bucket}/{chave}`).
+    pub fn uri(&self, tenant_id: Uuid, file_name: &str) -> String {
+        format!("s3://{}/{}", self.bucket, Self::chave(tenant_id, file_name))
     }
 
     /// Recupera os bytes de um arquivo do bucket.

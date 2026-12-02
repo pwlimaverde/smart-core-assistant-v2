@@ -482,34 +482,71 @@ fn responder_erro(app_err: error_core::AppError, env: Envelope, method: &str) ->
     }
 }
 
-/// Quantidade de travas do `PutFile` (ver [`trava_da_chave`]).
-const TRAVAS_PUT_FILE: usize = 64;
+type ChaveDoObjeto = (Uuid, String);
+type MapaDeTravas = std::sync::Mutex<
+    std::collections::HashMap<ChaveDoObjeto, std::sync::Arc<tokio::sync::Mutex<()>>>,
+>;
 
-/// Trava do `PutFile` para uma chave (tenant + nome), por faixa de hash.
+/// Travas do `PutFile` em uso, uma por chave exata (tenant + nome).
+fn mapa_de_travas() -> &'static MapaDeTravas {
+    static MAPA: std::sync::OnceLock<MapaDeTravas> = std::sync::OnceLock::new();
+    MAPA.get_or_init(Default::default)
+}
+
+/// Trava do `PutFile` de uma chave, solta no `Drop`.
 ///
 /// Dois `PutFile` da MESMA chave em paralelo (o worker repete após prazo
 /// expirado enquanto a primeira chamada ainda sobe ao R2) liam ambos "objeto
 /// inexistente" no HEAD e contabilizavam o tamanho inteiro duas vezes em
 /// `tenants_storage_usage`. Em fila, o segundo vê o objeto já gravado e o delta
-/// fica zero. Faixas fixas: memória limitada; chaves diferentes na mesma faixa
-/// só esperam uma à outra, sem erro.
-fn trava_da_chave(tenant_id: Uuid, file_name: &str) -> &'static tokio::sync::Mutex<()> {
-    static TRAVAS: std::sync::OnceLock<Vec<tokio::sync::Mutex<()>>> = std::sync::OnceLock::new();
-    let travas = TRAVAS.get_or_init(|| {
-        (0..TRAVAS_PUT_FILE)
-            .map(|_| tokio::sync::Mutex::new(()))
-            .collect()
-    });
-    &travas[faixa_da_chave(tenant_id, file_name)]
+/// fica zero.
+///
+/// A trava é da chave exata, não de uma faixa de hash: com faixas, uma foto de
+/// contato que caísse na faixa de um vídeo grande esperava o upload inteiro dele
+/// e expirava no worker. A entrada sai do mapa quando ninguém mais a usa.
+struct TravaDaChave {
+    chave: ChaveDoObjeto,
+    guarda: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
-/// Faixa de [`trava_da_chave`]: determinística para a mesma chave.
-fn faixa_da_chave(tenant_id: Uuid, file_name: &str) -> usize {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    tenant_id.hash(&mut h);
-    file_name.hash(&mut h);
-    (h.finish() % TRAVAS_PUT_FILE as u64) as usize
+impl TravaDaChave {
+    async fn travar(tenant_id: Uuid, file_name: &str) -> Self {
+        let chave = (tenant_id, file_name.to_string());
+        let trava = mapa_de_travas()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(chave.clone())
+            .or_default()
+            .clone();
+        let guarda = trava.lock_owned().await;
+        Self {
+            chave,
+            guarda: Some(guarda),
+        }
+    }
+}
+
+impl Drop for TravaDaChave {
+    fn drop(&mut self) {
+        // Solta a trava antes de contar: a guarda segura uma referência.
+        self.guarda.take();
+        let mut mapa = mapa_de_travas().lock().unwrap_or_else(|e| e.into_inner());
+        // Só o mapa referencia a trava: ninguém na fila, pode sair. Com alguém
+        // esperando, quem pegar a trava depois remove a entrada ao terminar.
+        if mapa
+            .get(&self.chave)
+            .is_some_and(|t| std::sync::Arc::strong_count(t) == 1)
+        {
+            mapa.remove(&self.chave);
+        }
+    }
+}
+
+/// A mídia do worker (`media/...`) tem a chave pelo hash do conteúdo: objeto
+/// existente com o mesmo tamanho é o mesmo arquivo, e a repetição após prazo
+/// expirado não precisa subir tudo de novo ao R2.
+fn upload_dispensavel(file_name: &str, bytes_anteriores: Option<i64>, tamanho: usize) -> bool {
+    file_name.starts_with("media/") && bytes_anteriores == Some(tamanho as i64) && tamanho > 0
 }
 
 async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
@@ -526,6 +563,23 @@ async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
             "PutFileReply",
         );
     };
+    if !payload_json
+        .get("content_base64")
+        .is_some_and(serde_json::Value::is_string)
+    {
+        return responder_erro(
+            error_core::AppError::Validation("content_base64 obrigatório no payload".to_string()),
+            env,
+            "PutFileReply",
+        );
+    }
+
+    // A trava vai do HEAD até o registro do uso (fim do handler): um PutFile
+    // repetido da mesma chave espera o anterior e vê o objeto já gravado. O
+    // base64 só é decodificado depois dela: repetições na fila não guardam
+    // cada uma a sua cópia decodificada (dezenas de MB por vídeo).
+    let _trava = TravaDaChave::travar(tenant_id, &file_name).await;
+
     let conteudo = match payload_json
         .get("content_base64")
         .and_then(|v| v.as_str())
@@ -556,19 +610,31 @@ async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
     // inflaria `tenants_storage_usage` sem ocupar um byte a mais no R2. Vem ANTES
     // do guard porque é a diferença (não o tamanho bruto) que o guard projeta.
     // Fail-open: se o HEAD falhar, assume chave nova (contabiliza tudo).
-    //
-    // A trava vai do HEAD até o registro do uso (fim do handler): um PutFile
-    // repetido da mesma chave espera o anterior e vê o objeto já gravado.
-    let _trava = trava_da_chave(tenant_id, &file_name).lock().await;
     let bytes_anteriores = client
         .tamanho(tenant_id, &file_name)
         .await
         .unwrap_or_else(|e| {
             tracing::warn!(erro = %e, "falha ao consultar tamanho anterior do objeto; contabilizando como chave nova");
             None
-        })
-        .unwrap_or(0);
-    let delta_bytes = conteudo.len() as i64 - bytes_anteriores;
+        });
+
+    // Repetição de mídia já gravada (a primeira chamada expirou no worker mas
+    // terminou aqui): devolve a URI sem subir de novo nem contar uso.
+    if upload_dispensavel(&file_name, bytes_anteriores, conteudo.len()) {
+        tracing::info!(
+            bytes = conteudo.len(),
+            "mídia já gravada com o mesmo tamanho; upload repetido dispensado"
+        );
+        let res = serde_json::json!({ "uri": client.uri(tenant_id, &file_name) });
+        return Envelope {
+            kind: MessageKind::Reply as i32,
+            method: "PutFileReply".to_string(),
+            payload: serde_json::to_vec(&res).unwrap_or_default(),
+            error: None,
+            ..env
+        };
+    }
+    let delta_bytes = conteudo.len() as i64 - bytes_anteriores.unwrap_or(0);
 
     // N7.1: guard de quota de storage ANTES do upload (log-only por padrão),
     // já considerando o custo deste arquivo.
@@ -922,25 +988,74 @@ mod tests {
     use super::*;
     use contracts::{Envelope, MessageKind};
 
-    /// E2 (02/12) — a repetição do PutFile da mesma chave cai na mesma trava e
-    /// espera a anterior: o HEAD dela já vê o objeto e o uso não conta dobrado.
+    fn chave_no_mapa(tenant: Uuid, chave: &str) -> bool {
+        mapa_de_travas()
+            .lock()
+            .unwrap()
+            .contains_key(&(tenant, chave.to_string()))
+    }
+
+    /// E2 (02/12) — a repetição do PutFile da mesma chave espera a anterior: o
+    /// HEAD dela já vê o objeto e o uso não conta dobrado. Chave diferente não
+    /// espera (antes, por faixa de hash, podia esperar um vídeo inteiro).
     #[tokio::test]
-    async fn put_file_da_mesma_chave_fica_em_fila() {
+    async fn put_file_da_mesma_chave_fica_em_fila_e_outra_chave_nao_espera() {
         let tenant = Uuid::new_v4();
         let chave = "media/t/1/video/abc";
-        assert_eq!(faixa_da_chave(tenant, chave), faixa_da_chave(tenant, chave));
-        assert!(std::ptr::eq(
-            trava_da_chave(tenant, chave),
-            trava_da_chave(tenant, chave)
-        ));
-        let primeira = trava_da_chave(tenant, chave).lock().await;
+        let primeira = TravaDaChave::travar(tenant, chave).await;
+
+        let segunda = tokio::time::timeout(
+            Duration::from_millis(50),
+            TravaDaChave::travar(tenant, chave),
+        )
+        .await;
         assert!(
-            trava_da_chave(tenant, chave).try_lock().is_err(),
+            segunda.is_err(),
             "a segunda chamada da mesma chave tem de esperar"
         );
+
+        let outra = tokio::time::timeout(
+            Duration::from_millis(50),
+            TravaDaChave::travar(tenant, "media/t/1/image/def"),
+        )
+        .await;
+        assert!(outra.is_ok(), "chave diferente não espera");
+        drop(outra);
+
         drop(primeira);
-        assert!(trava_da_chave(tenant, chave).try_lock().is_ok());
-        assert!(faixa_da_chave(tenant, chave) < TRAVAS_PUT_FILE);
+        let terceira = tokio::time::timeout(
+            Duration::from_millis(50),
+            TravaDaChave::travar(tenant, chave),
+        )
+        .await;
+        assert!(terceira.is_ok(), "solta a trava, a próxima entra");
+        drop(terceira);
+        assert!(
+            !chave_no_mapa(tenant, chave),
+            "sem uso, a entrada sai do mapa"
+        );
+        assert!(!chave_no_mapa(tenant, "media/t/1/image/def"));
+    }
+
+    #[test]
+    fn upload_dispensavel_so_para_midia_com_mesmo_tamanho() {
+        assert!(upload_dispensavel("media/t/1/video/abc", Some(10), 10));
+        assert!(
+            !upload_dispensavel("media/t/1/video/abc", Some(9), 10),
+            "tamanho diferente"
+        );
+        assert!(
+            !upload_dispensavel("media/t/1/video/abc", None, 10),
+            "objeto novo"
+        );
+        assert!(
+            !upload_dispensavel("fotos/contato.jpg", Some(10), 10),
+            "chave fora do hash"
+        );
+        assert!(
+            !upload_dispensavel("media/t/1/video/abc", Some(0), 0),
+            "vazio"
+        );
     }
 
     #[test]

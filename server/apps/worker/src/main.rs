@@ -3702,8 +3702,10 @@ fn trace_id_de(traceparent: &str) -> &str {
 /// arquivo inteiro em base64; o worker desistir em 5 s jogava fora downloads
 /// grandes que ainda iam terminar. O pipeline de mídia roda em task própria
 /// (`tokio::spawn`), fora do handler do evento: prazo longo aqui não aproxima o
-/// handler do limite de reprocessamento da PEL.
-const PRAZO_DOWNLOAD_MIDIA: Duration = Duration::from_secs(65);
+/// handler do limite de reprocessamento da PEL. A folga acima dos 60 s cobre o
+/// data_whatsapp codificar e devolver dezenas de MB depois que a Evolution
+/// responde perto do limite.
+const PRAZO_DOWNLOAD_MIDIA: Duration = Duration::from_secs(90);
 
 /// Prazo do `PutFile` de mídia: 15 s de base + 1 s por MiB de base64, com teto
 /// de 120 s. O data_storage decodifica o base64 e sobe ao R2 numa chamada só; o
