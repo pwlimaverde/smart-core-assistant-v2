@@ -38,13 +38,35 @@ const LIMITE_DO_WEBHOOK: usize = 32 * 1024 * 1024;
 /// de mídia embutida aparecer no log antes de virar 413.
 const CORPO_GRANDE: usize = LIMITE_DO_WEBHOOK / 2;
 
-/// `Content-Length` declarado no pedido (0 quando ausente ou inválido).
-fn tamanho_declarado(headers: &axum::http::HeaderMap) -> u64 {
+/// `Content-Length` declarado no pedido (`None` quando ausente ou inválido,
+/// ex.: envio em partes — não confundir com corpo vazio).
+fn tamanho_declarado(headers: &axum::http::HeaderMap) -> Option<u64> {
     headers
         .get(axum::http::header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0)
+}
+
+/// Registra a recusa do corpo (WARN) e devolve o status que o axum daria. No
+/// 413 o evento se perde depois das repetições do provedor; sem esta linha a
+/// perda não aparecia no log deste serviço.
+pub(crate) fn registrar_recusa_do_corpo(
+    rota: &'static str,
+    headers: &axum::http::HeaderMap,
+    rejeicao: &BytesRejection,
+) -> StatusCode {
+    let status = rejeicao.status();
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        tracing::warn!(
+            rota,
+            content_length = ?tamanho_declarado(headers),
+            limite_bytes = LIMITE_DO_WEBHOOK,
+            "webhook recusado: corpo acima do limite; o evento se perde"
+        );
+    } else {
+        tracing::warn!(rota, status = status.as_u16(), erro = %rejeicao, "falha ao ler o corpo do webhook");
+    }
+    status
 }
 
 /// WARN para corpo aceito mas grande. Provedor, tenant e instância já estão no
@@ -419,21 +441,14 @@ async fn handle_webhook(
     let body = match body {
         Ok(b) => b,
         Err(rejeicao) => {
-            let status = rejeicao.status();
-            if status == StatusCode::PAYLOAD_TOO_LARGE {
-                tracing::warn!(
-                    rota = "/webhook/{provider}/{tenant_id}/{instance_id}",
-                    content_length = tamanho_declarado(&headers),
-                    limite_bytes = LIMITE_DO_WEBHOOK,
-                    "webhook recusado: corpo acima do limite; o evento se perde"
-                );
-            } else {
-                tracing::warn!(status = status.as_u16(), erro = %rejeicao, "falha ao ler o corpo do webhook");
-            }
-            return Err(status);
+            return Err(registrar_recusa_do_corpo(
+                "/webhook/{provider}/{tenant_id}/{instance_id}",
+                &headers,
+                &rejeicao,
+            ))
         }
     };
-    avisar_corpo_grande(body.len());
+    let tamanho_do_corpo = body.len();
 
     let raw: serde_json::Value = serde_json::from_slice(&body).map_err(|e| {
         tracing::error!("Falha ao parsear body do webhook: {:?}", e);
@@ -566,6 +581,10 @@ async fn handle_webhook(
         );
         return Err(StatusCode::UNAUTHORIZED);
     }
+
+    // Só depois da autenticação: corpo grande de quem não é a Evolution não
+    // pode sujar o sinal de mídia embutida.
+    avisar_corpo_grande(tamanho_do_corpo);
 
     processar_evento(&mut state, &params, event_type, &raw).await
 }
@@ -1679,12 +1698,12 @@ mod tests {
     #[test]
     fn tamanho_declarado_le_o_content_length() {
         let mut h = axum::http::HeaderMap::new();
-        assert_eq!(tamanho_declarado(&h), 0);
+        assert_eq!(tamanho_declarado(&h), None);
         h.insert(
             axum::http::header::CONTENT_LENGTH,
             "49283072".parse().unwrap(),
         );
-        assert_eq!(tamanho_declarado(&h), 49_283_072);
+        assert_eq!(tamanho_declarado(&h), Some(49_283_072));
     }
 
     #[tokio::test]

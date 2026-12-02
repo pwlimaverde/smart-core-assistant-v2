@@ -482,6 +482,36 @@ fn responder_erro(app_err: error_core::AppError, env: Envelope, method: &str) ->
     }
 }
 
+/// Quantidade de travas do `PutFile` (ver [`trava_da_chave`]).
+const TRAVAS_PUT_FILE: usize = 64;
+
+/// Trava do `PutFile` para uma chave (tenant + nome), por faixa de hash.
+///
+/// Dois `PutFile` da MESMA chave em paralelo (o worker repete após prazo
+/// expirado enquanto a primeira chamada ainda sobe ao R2) liam ambos "objeto
+/// inexistente" no HEAD e contabilizavam o tamanho inteiro duas vezes em
+/// `tenants_storage_usage`. Em fila, o segundo vê o objeto já gravado e o delta
+/// fica zero. Faixas fixas: memória limitada; chaves diferentes na mesma faixa
+/// só esperam uma à outra, sem erro.
+fn trava_da_chave(tenant_id: Uuid, file_name: &str) -> &'static tokio::sync::Mutex<()> {
+    static TRAVAS: std::sync::OnceLock<Vec<tokio::sync::Mutex<()>>> = std::sync::OnceLock::new();
+    let travas = TRAVAS.get_or_init(|| {
+        (0..TRAVAS_PUT_FILE)
+            .map(|_| tokio::sync::Mutex::new(()))
+            .collect()
+    });
+    &travas[faixa_da_chave(tenant_id, file_name)]
+}
+
+/// Faixa de [`trava_da_chave`]: determinística para a mesma chave.
+fn faixa_da_chave(tenant_id: Uuid, file_name: &str) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tenant_id.hash(&mut h);
+    file_name.hash(&mut h);
+    (h.finish() % TRAVAS_PUT_FILE as u64) as usize
+}
+
 async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
     let tenant_id = Uuid::parse_str(&env.tenant_id).unwrap_or_else(|_| Uuid::nil());
 
@@ -526,6 +556,10 @@ async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
     // inflaria `tenants_storage_usage` sem ocupar um byte a mais no R2. Vem ANTES
     // do guard porque é a diferença (não o tamanho bruto) que o guard projeta.
     // Fail-open: se o HEAD falhar, assume chave nova (contabiliza tudo).
+    //
+    // A trava vai do HEAD até o registro do uso (fim do handler): um PutFile
+    // repetido da mesma chave espera o anterior e vê o objeto já gravado.
+    let _trava = trava_da_chave(tenant_id, &file_name).lock().await;
     let bytes_anteriores = client
         .tamanho(tenant_id, &file_name)
         .await
@@ -887,6 +921,27 @@ async fn handler_inspecionar_midia(client: StorageClient, env: Envelope) -> Enve
 mod tests {
     use super::*;
     use contracts::{Envelope, MessageKind};
+
+    /// E2 (02/12) — a repetição do PutFile da mesma chave cai na mesma trava e
+    /// espera a anterior: o HEAD dela já vê o objeto e o uso não conta dobrado.
+    #[tokio::test]
+    async fn put_file_da_mesma_chave_fica_em_fila() {
+        let tenant = Uuid::new_v4();
+        let chave = "media/t/1/video/abc";
+        assert_eq!(faixa_da_chave(tenant, chave), faixa_da_chave(tenant, chave));
+        assert!(std::ptr::eq(
+            trava_da_chave(tenant, chave),
+            trava_da_chave(tenant, chave)
+        ));
+        let primeira = trava_da_chave(tenant, chave).lock().await;
+        assert!(
+            trava_da_chave(tenant, chave).try_lock().is_err(),
+            "a segunda chamada da mesma chave tem de esperar"
+        );
+        drop(primeira);
+        assert!(trava_da_chave(tenant, chave).try_lock().is_ok());
+        assert!(faixa_da_chave(tenant, chave) < TRAVAS_PUT_FILE);
+    }
 
     #[test]
     fn test_extrair_file_name_ausente() {

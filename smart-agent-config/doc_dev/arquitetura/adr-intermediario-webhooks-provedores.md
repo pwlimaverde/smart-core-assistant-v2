@@ -179,7 +179,9 @@ mostrar `Encoding to base64`, o `webhook_ingress` não registra mais
 | `webhook_ingress`: WARN `webhook com corpo grande` a partir de 16 MiB (metade do teto), com rota, tamanho e teto | Implementado |
 | `webhook_ingress`: WARN `webhook recusado: corpo acima do limite` no 413, com `Content-Length` e teto (antes a recusa não deixava rastro) | Implementado |
 | Worker: prazo do `DownloadWhatsappMedia` de 5 s para 65 s (o `data_whatsapp` espera a Evolution por até 60 s) | Implementado |
-| Worker: `PutFile` de mídia com prazo pelo tamanho (15 s + 1 s/MiB, teto 120 s) e duas repetições em erro transitório (E2, message_id 13152) | Implementado |
+| Worker: `PutFile` de mídia com prazo pelo tamanho (15 s + 1 s/MiB, teto 120 s) e duas repetições em prazo expirado (prazo dobra, teto 240 s) ou erro `retryable` (E2, message_id 13152) | Implementado |
+| `data_storage`: `PutFile` da mesma chave em fila (64 travas por faixa de hash), para a repetição não contar o uso duas vezes nem subir em paralelo | Implementado |
+| `webhook_ingress`: o WARN de corpo grande sai só depois da autenticação; a rota da Meta também registra o 413 | Implementado |
 | `WEBHOOK_FILES=false` na Evolution e log de 413 no `provider_edge` | **Proposta**, aguardando `deploy-infra` |
 
 ## 7. Referências

@@ -266,19 +266,31 @@ impl std::fmt::Display for ErroRpc {
 
 impl std::error::Error for ErroRpc {}
 
-/// Se vale repetir a chamada: prazo expirado, conexão caída/E-S, ou erro que o
-/// próprio serviço marcou como `retryable` (ex.: `AppError::Storage`, falha do R2).
-/// Validação, quota e erro de codec não mudam na repetição.
+/// Se vale repetir a chamada: prazo expirado, ou erro que o próprio serviço
+/// marcou como `retryable` (ex.: `AppError::Storage`, falha do R2). Conexão
+/// caída e E/S ficam de fora: o `MuxClient` já reconecta e reenvia sozinho
+/// (com backoff), e repetir por cima multiplicaria as esperas. Validação, quota
+/// e erro de codec não mudam na repetição.
 fn erro_transitorio(e: &anyhow::Error) -> bool {
     if let Some(t) = e.downcast_ref::<transport::error::TransportError>() {
-        return matches!(
-            t,
-            transport::error::TransportError::Timeout
-                | transport::error::TransportError::Closed
-                | transport::error::TransportError::Io(_)
-        );
+        return matches!(t, transport::error::TransportError::Timeout);
     }
     e.downcast_ref::<ErroRpc>().is_some_and(|r| r.retryable)
+}
+
+/// Prazo da próxima tentativa: depois de prazo expirado, o dobro (teto de
+/// 240 s) — a lentidão que cresce com o tamanho repetiria o mesmo estouro.
+/// Depois de outro erro transitório, o mesmo prazo.
+fn prazo_da_repeticao(prazo: Duration, e: &anyhow::Error) -> Duration {
+    let expirou = matches!(
+        e.downcast_ref::<transport::error::TransportError>(),
+        Some(transport::error::TransportError::Timeout)
+    );
+    if expirou {
+        (prazo * 2).min(Duration::from_secs(240))
+    } else {
+        prazo
+    }
 }
 
 /// Esperas entre as tentativas do `PutFile` de mídia: duas repetições, curtas.
@@ -288,8 +300,11 @@ const BACKOFF_PUT_FILE_MIDIA: [Duration; 2] = [Duration::from_millis(500), Durat
 
 /// [`chamar_rpc_com_prazo`] com repetição em erro transitório
 /// ([`erro_transitorio`]): uma tentativa inicial e uma repetição para cada
-/// espera de `backoffs`. Só para RPC idempotente. O payload é serializado uma
-/// vez; cada tentativa leva uma cópia dos bytes.
+/// espera de `backoffs`; após prazo expirado o prazo dobra
+/// ([`prazo_da_repeticao`]). Só para RPC idempotente — no `PutFile` o
+/// data_storage põe em fila as chamadas da mesma chave, então a repetição não
+/// sobe em paralelo com a anterior nem conta o uso duas vezes. O payload é
+/// serializado uma vez; cada tentativa leva uma cópia dos bytes.
 #[allow(clippy::too_many_arguments)]
 async fn chamar_rpc_com_retentativa(
     client: &transport::MuxClient,
@@ -303,6 +318,7 @@ async fn chamar_rpc_com_retentativa(
 ) -> anyhow::Result<serde_json::Value> {
     let corpo = serde_json::to_vec(&payload).unwrap_or_default();
     drop(payload);
+    let mut prazo = prazo;
     let mut tentativa = 0usize;
     loop {
         let resultado = chamar_rpc_bytes(
@@ -319,14 +335,17 @@ async fn chamar_rpc_com_retentativa(
             Err(e) if tentativa < backoffs.len() && erro_transitorio(&e) => {
                 let espera = backoffs[tentativa];
                 tentativa += 1;
+                let proximo_prazo = prazo_da_repeticao(prazo, &e);
                 tracing::warn!(
                     metodo = method,
                     tentativa,
                     espera_ms = espera.as_millis() as u64,
                     prazo_ms = prazo.as_millis() as u64,
+                    proximo_prazo_ms = proximo_prazo.as_millis() as u64,
                     erro = %e,
                     "RPC falhou com erro transitório; repetindo"
                 );
+                prazo = proximo_prazo;
                 tokio::time::sleep(espera).await;
             }
             outro => return outro,
@@ -6658,7 +6677,8 @@ mod tests {
         assert!(erro_transitorio(&anyhow::Error::from(
             TransportError::Timeout
         )));
-        assert!(erro_transitorio(&anyhow::Error::from(
+        // Conexão caída o MuxClient já reconecta e reenvia: não repetir por cima.
+        assert!(!erro_transitorio(&anyhow::Error::from(
             TransportError::Closed
         )));
         assert!(!erro_transitorio(&anyhow::Error::from(
@@ -6674,6 +6694,12 @@ mod tests {
         assert!(erro_transitorio(&rpc(true)));
         assert!(!erro_transitorio(&rpc(false)));
         assert!(!erro_transitorio(&anyhow::anyhow!("outro")));
+        // Depois de prazo expirado a repetição ganha o dobro, até 240 s.
+        let s = Duration::from_secs;
+        let timeout = anyhow::Error::from(TransportError::Timeout);
+        assert_eq!(prazo_da_repeticao(s(40), &timeout), s(80));
+        assert_eq!(prazo_da_repeticao(s(200), &timeout), s(240));
+        assert_eq!(prazo_da_repeticao(s(40), &rpc(true)), s(40));
         // O texto do erro continua o mesmo de antes do tipo.
         assert_eq!(rpc(false).to_string(), "RPC PutFile falhou: falha");
     }
