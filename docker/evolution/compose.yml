@@ -81,6 +81,16 @@ services:
       # "true" ela religa no boot as instâncias marcadas connected deste
       # CLIENT_NAME, usando a sessão do volume — sem QR.
       CONNECT_ON_STARTUP: "true"
+      # Com o padrão ("true") a evolution-go baixa toda mídia e a embute em
+      # base64 no webhook: vídeo grande passava do teto de 32 MiB do
+      # provider_edge/webhook_ingress (413) e a mensagem inteira sumia. Ninguém
+      # usa esse base64 (o ingress o descarta; o worker baixa por
+      # DownloadWhatsappMedia a partir de url/mediaKey/directPath). Com "false" o
+      # webhook leva só a mensagem, que sempre chega; o anexo continua sujeito ao
+      # teto do data_whatsapp (SMARTCORE_MEDIA_MAX_BYTES, padrão 20 MB): acima
+      # dele a mensagem fica registrada sem o arquivo. ADR
+      # adr-intermediario-webhooks-provedores.md §6-B.
+      WEBHOOK_FILES: "false"
       GLOBAL_API_KEY: ${EVOLUTION_GLOBAL_API_KEY:?defina EVOLUTION_GLOBAL_API_KEY no .env}
       POSTGRES_AUTH_DB: postgresql://${EVOLUTION_POSTGRES_USER:-evolution}:${EVOLUTION_POSTGRES_PASSWORD:?defina EVOLUTION_POSTGRES_PASSWORD no .env}@postgres_evolution:5432/evogo_auth?sslmode=disable
       POSTGRES_USERS_DB: postgresql://${EVOLUTION_POSTGRES_USER:-evolution}:${EVOLUTION_POSTGRES_PASSWORD:?defina EVOLUTION_POSTGRES_PASSWORD no .env}@postgres_evolution:5432/evogo_users?sslmode=disable
