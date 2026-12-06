@@ -512,12 +512,15 @@ struct TravaDaChave {
 impl TravaDaChave {
     async fn travar(tenant_id: Uuid, file_name: &str) -> Self {
         let chave = (tenant_id, file_name.to_string());
-        let trava = mapa_de_travas()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(chave.clone())
-            .or_default()
-            .clone();
+        let trava = {
+            let mut mapa = mapa_de_travas().lock().unwrap_or_else(|e| e.into_inner());
+            // Varre entradas órfãs: se quem esperava na fila foi cancelado (prazo,
+            // abort) depois que o dono soltou a trava, ninguém mais passa pelo
+            // `Drop` daquela chave e a entrada ficaria no mapa para sempre. O mapa
+            // só tem as chaves em uso, então a varredura é curta.
+            mapa.retain(|_, t| std::sync::Arc::strong_count(t) > 1);
+            mapa.entry(chave.clone()).or_default().clone()
+        };
         let guarda = trava.lock_owned().await;
         Self {
             chave,
@@ -549,13 +552,16 @@ fn upload_dispensavel(file_name: &str, bytes_anteriores: Option<i64>, tamanho: u
     file_name.starts_with("media/") && bytes_anteriores == Some(tamanho as i64) && tamanho > 0
 }
 
-async fn handler_put_file(client: StorageClient, env: Envelope) -> Envelope {
+async fn handler_put_file(client: StorageClient, mut env: Envelope) -> Envelope {
     let tenant_id = Uuid::parse_str(&env.tenant_id).unwrap_or_else(|_| Uuid::nil());
 
     // O payload carrega o nome e o conteúdo (base64), já que o `method` do Envelope
-    // é o nome da rota RPC e não pode transportar o nome do arquivo.
-    let payload_json: serde_json::Value =
-        serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
+    // é o nome da rota RPC e não pode transportar o nome do arquivo. Os bytes
+    // crus saem do envelope logo após o parse: uma repetição na fila da trava
+    // guarda só o JSON, não as duas cópias (dezenas de MB por vídeo). As
+    // respostas montam o próprio `payload`.
+    let payload_json: serde_json::Value = serde_json::from_slice(&std::mem::take(&mut env.payload))
+        .unwrap_or_else(|_| serde_json::json!({}));
     let Some(file_name) = extrair_file_name(&payload_json) else {
         return responder_erro(
             error_core::AppError::Validation("file_name obrigatório no payload".to_string()),
