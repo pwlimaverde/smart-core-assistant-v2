@@ -140,6 +140,20 @@ class ValidarSkills(unittest.TestCase):
         self.assertEqual(payload, len("Revisa código") + len("Investiga bugs") + v.LIMITE_DESCRICAO)
 
 
+class EntregaContinua(unittest.TestCase):
+    def test_precisa_ficar_fora_do_jev(self):
+        bib = biblioteca_valida(**{"entrega-continua": skill("entrega-continua", "Pipeline")})
+        try:
+            erros, _, _ = bib.validar(CONFIG_OK)
+            self.assertTrue(any("fora do Jev" in e for e in erros), erros)
+            config = dict(CONFIG_OK, skills_fora_do_jev_prefixos=["prevc-", "entrega-"])
+            erros, _, payload = bib.validar(config)
+            self.assertEqual(erros, [])
+            self.assertEqual(payload, len("Revisa código") + len("Investiga bugs"))
+        finally:
+            bib.fechar()
+
+
 class BibliotecaReal(unittest.TestCase):
     """A biblioteca do repositório precisa passar (é o que o CI exige)."""
 

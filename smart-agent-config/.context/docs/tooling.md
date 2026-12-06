@@ -223,6 +223,23 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   `execucao.py verificar` antes de agir. O `SessionStart` do `continuidade.py` lista as
   execuções pendentes para sessões abertas dentro do repositório.
 
+### Entrega contínua e correções de coordenação (plano 41, E3)
+
+- **Skill `entrega-continua`** (`.context/skills/entrega-continua/SKILL.md`, fora do Jev pelo
+  prefixo `entrega-`): o pipeline do pedido ao merge na `dev` e ao relatório de aprovação
+  para prod, com o estado de cada passo no `execucao.py`, limite de 3 tentativas de CI,
+  regra do run cancelado e do deploy sem implantar. O roteador anexa o caminho dela quando
+  o entregável é código (modo `on`) ou quando há execução `em_andamento`/`bloqueado`.
+- **Gatilhos dos pares**: gatilho de até 3 letras (`pr`) só casa como palavra inteira; os
+  demais, no início de uma palavra (antes era substring: `pr` casava com `prod`).
+- **Especialista**: quando o Jev devolve `general-purpose` (ou não tem confiança), vale o
+  `skill_para_especialista` da skill escolhida; numa continuação, outro especialista com
+  confiança ≥ 0,8 (`TROCA_ESPECIALISTA_CONTINUACAO`, sobreposto por
+  `limiares.troca_especialista_continuacao`) vence a herança. A decisão registra
+  `especialista_motivo` (`continuacao`, `jev`, `skill` ou `fallback`).
+- **Review**: a regra do dono cita `.context/skills/code-review/SKILL.md`, para não confundir
+  com a `/code-review` nativa do Claude Code.
+
 ### Guardrails de produção (PreToolUse)
 
 `.claude/hooks/guardrails.py`, registrado no `.claude/settings.json` do projeto

@@ -22,7 +22,7 @@
     "dificil": { "modelo": "opus", "rotulo": "Opus", "atalho": "profundo" }
   },
   "nivel_em_falha": "rotina",
-  "skills_fora_do_jev_prefixos": ["prevc-", "dotcontext-"],
+  "skills_fora_do_jev_prefixos": ["prevc-", "dotcontext-", "entrega-"],
   "fase_para_skill": {
     "P": "prevc-planning",
     "R": "prevc-review",

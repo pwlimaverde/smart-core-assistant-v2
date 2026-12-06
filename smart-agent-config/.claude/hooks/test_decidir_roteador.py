@@ -141,5 +141,125 @@ class Continuidade(ComEstadoTemporario):
         self.assertEqual(r.MARCA_CONTINUIDADE, continuidade.MARCA)
 
 
+class Gatilhos(unittest.TestCase):
+    """Gatilho curto só como palavra inteira; longo como início de palavra (F1)."""
+
+    PROBS_PR = {"code-review": 0.4, "pr-review": 0.35, "nenhuma": 0.25}
+    PROBS_REF = {"code-review": 0.4, "refactoring": 0.35, "nenhuma": 0.25}
+
+    def test_pr_nao_casa_com_prod_nem_problema(self):
+        for texto in ("revisa o problema no prod", "processar a fila", "compra de produto"):
+            with self.subTest(texto=texto):
+                skill, aplicou = r._resolver_par(CONFIG, self.PROBS_PR, texto)
+                self.assertTrue(aplicou)
+                self.assertEqual(skill, "code-review")
+
+    def test_pr_como_palavra_ativa_pr_review(self):
+        for texto in ("revisa o PR 42", "olha esse pr.", "review do pull request"):
+            with self.subTest(texto=texto):
+                skill, _ = r._resolver_par(CONFIG, self.PROBS_PR, texto)
+                self.assertEqual(skill, "pr-review")
+
+    def test_prefixo_longo_no_inicio_da_palavra(self):
+        self.assertEqual(r._resolver_par(CONFIG, self.PROBS_REF, "refatorar o handler")[0], "refactoring")
+        self.assertTrue(r.tem_gatilho("Refatoração do módulo", ["refator"]))
+        self.assertFalse(r.tem_gatilho("o pré-refatorado", ["xrefator"]))
+        self.assertFalse(r.tem_gatilho("cargo-nextest", ["argo"]))
+
+
+def respostas(skill=None, esp=None, conf_esp=0.0, cont=None):
+    resp = {"nivel": {"choice": "rotina", "confidence": 0.9}, "risco": {"noul": 0.1}}
+    if skill:
+        resp["skill"] = {"choice": skill, "probabilities": {skill: 0.9, "nenhuma": 0.1}, "confidence": 0.9}
+    if esp:
+        resp["especialista"] = {"choice": esp, "confidence": conf_esp}
+    if cont is not None:
+        resp["continuacao"] = {"noul": cont}
+    return resp
+
+
+ANTERIOR = {"nivel_final": "rotina", "especialista": "Backend Specialist", "skill": "bug-investigation",
+            "mensagem": "x", "horario": "2026-12-06T00:00:00+00:00"}
+
+
+class Especialista(unittest.TestCase):
+    def decidir(self, resp, anterior=None):
+        return r.decidir(CONFIG, resp, texto="x", anterior=anterior)
+
+    def test_general_purpose_segue_a_skill(self):
+        d = self.decidir(respostas("bug-investigation", "general-purpose", 0.9))
+        self.assertEqual(d["especialista"], "Bug Fixer")
+        self.assertEqual(d["especialista_motivo"], "skill")
+
+    def test_jev_baixa_confianca_segue_a_skill(self):
+        d = self.decidir(respostas("security-audit", "Devops Specialist", 0.3))
+        self.assertEqual(d["especialista"], "Security Auditor")
+
+    def test_jev_especifico_e_mantido(self):
+        d = self.decidir(respostas("bug-investigation", "Devops Specialist", 0.6))
+        self.assertEqual(d["especialista"], "Devops Specialist")
+        self.assertEqual(d["especialista_motivo"], "jev")
+
+    def test_sem_skill_e_sem_jev_fica_general_purpose(self):
+        d = self.decidir(respostas(None, "Devops Specialist", 0.2))
+        self.assertEqual(d["especialista"], "general-purpose")
+        self.assertEqual(d["especialista_motivo"], "fallback")
+
+    def test_continuacao_herda(self):
+        d = self.decidir(respostas(None, "Database Specialist", 0.7, cont=0.9), ANTERIOR)
+        self.assertEqual(d["especialista"], "Backend Specialist")
+        self.assertEqual(d["especialista_motivo"], "continuacao")
+
+    def test_continuacao_troca_com_confianca_alta(self):
+        d = self.decidir(respostas(None, "Database Specialist", 0.85, cont=0.9), ANTERIOR)
+        self.assertEqual(d["especialista"], "Database Specialist")
+        self.assertEqual(d["especialista_motivo"], "jev")
+
+    def test_regra_autonomia_cita_o_caminho_da_code_review(self):
+        self.assertIn(".context/skills/code-review/SKILL.md", r.REGRA_AUTONOMIA)
+        self.assertIn("/code-review` nativa", r.REGRA_AUTONOMIA)
+
+
+class EntregaContinua(ComEstadoTemporario):
+    def test_anexa_quando_entregavel_e_codigo(self):
+        registro = {}
+        with mock.patch.object(r, "execucao_em_andamento", return_value=False):
+            texto = r.anexar_entrega_continua("ctx", {"entregavel_texto": False}, registro)
+        self.assertIn(".context/skills/entrega-continua/SKILL.md", texto)
+        self.assertTrue(registro["entrega_continua"])
+
+    def test_nao_anexa_para_texto_sem_execucao(self):
+        for entregavel in (True, None):
+            with self.subTest(entregavel=entregavel), \
+                    mock.patch.object(r, "execucao_em_andamento", return_value=False):
+                self.assertEqual(r.anexar_entrega_continua("ctx", {"entregavel_texto": entregavel}, {}), "ctx")
+
+    def test_anexa_com_execucao_em_andamento(self):
+        with mock.patch.object(r, "execucao_em_andamento", return_value=True):
+            texto = r.anexar_entrega_continua("", {"entregavel_texto": None}, {})
+        self.assertEqual(texto, r.LINHA_ENTREGA_CONTINUA)
+
+    def test_execucao_em_andamento_le_o_estado(self):
+        import execucao
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(execucao, "DIR_EXECUCAO", Path(tmp)):
+            self.assertFalse(r.execucao_em_andamento())
+            estado, _ = execucao.iniciar("x", "p", "feature/x")
+            self.assertTrue(r.execucao_em_andamento())
+            execucao.aplicar_passo(estado, "relatorio")  # aguardando_dono: fora do pipeline
+            execucao.gravar(estado)
+            self.assertFalse(r.execucao_em_andamento())
+
+    def test_processar_modo_on_anexa(self):
+        self.modo("on")
+        resp = respostas("bug-investigation", "Bug Fixer", 0.9)
+        resp["entregavel_texto"] = {"noul": 0.1}
+        with mock.patch.object(r, "consultar_jev", return_value=(resp, 10)), \
+                mock.patch.object(r, "execucao_em_andamento", return_value=False):
+            registro, contexto = r.processar({"prompt": "corrige o bug do worker", "session_id": "s9"}, CONFIG)
+        self.assertIn(r.LINHA_ENTREGA_CONTINUA, contexto)
+        self.assertTrue(registro["entrega_continua"])
+
+
 if __name__ == "__main__":
     unittest.main()

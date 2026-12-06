@@ -140,6 +140,11 @@ def pendentes() -> list[dict]:
     return [e for e in listar() if e.get("situacao") != "concluido"]
 
 
+def ativas() -> list[dict]:
+    """Execuções em curso (ainda no pipeline): em andamento ou bloqueadas."""
+    return [e for e in listar() if e.get("situacao") in ("em_andamento", "bloqueado")]
+
+
 def resumo_pendentes(limite: int = 5) -> str:
     """Texto curto para o SessionStart (usado pelo `continuidade.py`)."""
     itens = pendentes()
@@ -180,6 +185,7 @@ def novo_estado(slug: str, pedido: str, branch: str, **extra) -> dict:
         "tentativas_ci": 0,
         "runs": {"ci_branch": None, "ci_dev": None, "deploy_dev": None},
         "beta_tag": None,
+        "deploy_implantou": None,
         "review": {"sha": None, "achados_abertos": None},
         "pendencias": [],
         "situacao": "em_andamento",
@@ -287,6 +293,27 @@ def _run_verde_que_contem(rodar, cwd: Path, runs: list[dict], sha: str) -> dict 
     return None
 
 
+def _deploy_implantou(rodar, cwd: Path, run_id) -> bool | None:
+    """Se o job de deploy do `deploy-dev.yml` rodou (True) ou foi pulado (False).
+
+    O workflow passa verde mesmo quando nada muda nas imagens nem no bundle: aí o
+    job "Deploy DEV …" fica `skipped` e não há beta nova.
+    """
+    if not run_id:
+        return None
+    codigo, saida = rodar(["gh", "run", "view", str(run_id), "--json", "jobs"], cwd)
+    if codigo != 0:
+        return None
+    try:
+        jobs = json.loads(saida or "{}").get("jobs", [])
+    except ValueError:
+        return None
+    for job in jobs:
+        if str(job.get("name", "")).startswith("Deploy DEV"):
+            return job.get("conclusion") == "success"
+    return None
+
+
 def verificar(slug: str, rodar=_rodar) -> tuple[dict, list[str]]:
     """Reconcilia o estado com o git e o GitHub. Devolve (estado, observações)."""
     estado = ler(slug)
@@ -341,6 +368,12 @@ def verificar(slug: str, rodar=_rodar) -> tuple[dict, list[str]]:
             if dep:
                 estado["runs"]["deploy_dev"] = dep.get("databaseId")
                 provado = "deploy_dev"
+                estado["deploy_implantou"] = _deploy_implantou(rodar, cwd, dep.get("databaseId"))
+                if estado["deploy_implantou"] is False:
+                    obs.append(
+                        "Deploy → DEV verde sem implantar (job de deploy pulado: só ferramental/docs "
+                        "mudou); sem beta nova, nada a levar para prod"
+                    )
         codigo, saida = rodar(["git", "tag", "--contains", merge_sha, "--list", "v*-beta.*"], cwd)
         if codigo == 0 and saida:
             tags = sorted(saida.split(), key=lambda t: [int(n) for n in re.findall(r"\d+", t)])
