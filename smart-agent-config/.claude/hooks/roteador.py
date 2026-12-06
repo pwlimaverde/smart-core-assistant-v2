@@ -451,6 +451,9 @@ def consultar_jev(config: dict, state: dict, perguntas: dict) -> tuple[dict, int
 
 # --------------------------------------------------------------- decisão
 _ORDEM = ["simples", "rotina", "dificil"]
+# Confiança mínima do Jev em OUTRO especialista para trocar o herdado numa
+# continuação (`limiares.troca_especialista_continuacao` sobrepõe).
+TROCA_ESPECIALISTA_CONTINUACAO = 0.8
 
 
 def _subir(nivel: str) -> str:
@@ -466,13 +469,30 @@ def _resolver_par(config: dict, probs: dict, texto: str) -> tuple[str | None, bo
         return None, False
     (a, pa), (b, pb) = ordenadas[0], ordenadas[1]
     lim = config["limiares"]["soma_par_concorrente_min"]
-    baixo = texto.lower()
     for regra in config["pares_concorrentes"]:
         if {a, b} == set(regra["par"]) and pa + pb > lim:
-            if any(g in baixo for g in regra["gatilhos"]):
+            if tem_gatilho(texto, regra["gatilhos"]):
                 return regra["especializada"], True
             return a, True
     return None, False
+
+
+# Gatilho de até 3 letras (ex.: "pr") só casa como palavra inteira; os demais
+# casam no início de uma palavra (prefixos como "refator", "vulnerab"). Antes o
+# casamento era por substring e "pr" casava com "prod" e "problema".
+TAMANHO_GATILHO_CURTO = 3
+
+
+def tem_gatilho(texto: str, gatilhos: list[str]) -> bool:
+    baixo = texto.lower()
+    for gatilho in gatilhos:
+        g = gatilho.strip().lower()
+        if not g:
+            continue
+        fim = r"(?!\w)" if len(g) <= TAMANHO_GATILHO_CURTO else ""
+        if re.search(rf"(?<!\w){re.escape(g)}{fim}", baixo):
+            return True
+    return False
 
 
 def decidir(
@@ -563,13 +583,25 @@ def decidir(
     r_esp = respostas.get("especialista", {})
     d["especialista_jev"] = r_esp.get("choice")
     d["especialista_confianca"] = r_esp.get("confidence")
-    if herda and anterior.get("especialista"):
-        esp = anterior["especialista"]
-    elif r_esp.get("choice") and (r_esp.get("confidence") or 0.0) >= lim["confianca_especialista_min"]:
-        esp = r_esp["choice"]
+    escolha_esp = r_esp.get("choice")
+    conf_esp = r_esp.get("confidence") or 0.0
+    troca_min = lim.get("troca_especialista_continuacao", TROCA_ESPECIALISTA_CONTINUACAO)
+    if (
+        herda
+        and anterior.get("especialista")
+        and not (escolha_esp and escolha_esp != anterior["especialista"] and conf_esp >= troca_min)
+    ):
+        # Continuação herda o especialista, salvo pedido claro de troca (Jev confiante em outro).
+        esp, motivo_esp = anterior["especialista"], "continuacao"
+    elif escolha_esp and conf_esp >= lim["confianca_especialista_min"]:
+        esp, motivo_esp = escolha_esp, "jev"
     else:
-        esp = config["skill_para_especialista"].get(skill or "", "general-purpose")
+        esp, motivo_esp = "general-purpose", "fallback"
+    # A skill escolhida leva o especialista dela quando o Jev não indicou um específico.
+    if esp == "general-purpose" and skill and skill in config["skill_para_especialista"]:
+        esp, motivo_esp = config["skill_para_especialista"][skill], "skill"
     d["especialista"] = esp
+    d["especialista_motivo"] = motivo_esp
     return d
 
 
@@ -597,8 +629,8 @@ REGRA_AUTONOMIA = (
     "opção mais robusta e profissional e registre o motivo em uma linha. Se um subagente "
     "devolver pergunta, resolva-a com outro subagente de pesquisa em vez de repassá-la. "
     "Ao receber planejamento ou tarefa, só conclua depois de executar tudo, conferir o "
-    "resultado e fazer um review (skill code-review) do que mudou, corrigindo os achados "
-    "verificados. Continuam valendo as proibições vigentes: não disparar deploy de produção "
+    "resultado e fazer um review (skill `.context/skills/code-review/SKILL.md`, não a "
+    "`/code-review` nativa) do que mudou, corrigindo os achados verificados. Continuam valendo as proibições vigentes: não disparar deploy de produção "
     "nem aprovar o environment `prod`, não apagar dados de produção, não contratar recurso pago."
 )
 
@@ -731,6 +763,38 @@ def contexto_de_continuidade(modo: str, d: dict) -> str:
     return "\n".join(partes)
 
 
+# ------------------------------------------------------- entrega contínua
+# Pipeline ponta a ponta (plano 41 §12): mudança de código vai do pedido ao merge
+# na dev e ao relatório de aprovação para prod sem paradas manuais. A skill fica
+# fora do Jev (prefixo `entrega-`): o roteador anexa o caminho dela quando o
+# entregável é código (modo `on`) ou quando já há execução em andamento.
+SKILL_ENTREGA = "entrega-continua"
+LINHA_ENTREGA_CONTINUA = (
+    f"[entrega contínua] Mudança de código: quem executa (no modo `on`, o subagente: repasse esta "
+    f"linha) segue também `.context/skills/{SKILL_ENTREGA}/SKILL.md` "
+    "(pipeline até o merge na dev e o relatório de aprovação para prod, sem paradas manuais; "
+    "estado de cada passo em `python3 .claude/hooks/execucao.py`)."
+)
+
+
+def execucao_em_andamento() -> bool:
+    try:
+        import execucao  # mesmo diretório; só biblioteca padrão
+
+        return bool(execucao.ativas())
+    except Exception:  # noqa: BLE001 - o gancho não pode falhar por causa disso
+        return False
+
+
+def anexar_entrega_continua(contexto: str, d: dict, registro: dict) -> str:
+    if not (DIR_SKILLS / SKILL_ENTREGA / "SKILL.md").exists():
+        return contexto
+    if d.get("entregavel_texto") is False or execucao_em_andamento():
+        registro["entrega_continua"] = True
+        return f"{contexto}\n{LINHA_ENTREGA_CONTINUA}" if contexto else LINHA_ENTREGA_CONTINUA
+    return contexto
+
+
 # ------------------------------------------------------------------ fluxo
 def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict, str]:
     """Decide para uma mensagem. Devolve (registro, additionalContext)."""
@@ -769,7 +833,7 @@ def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict,
         d = decisao_de_continuidade(config, anterior)
         registro = base | {"atalho": "continuidade", "jev_ms": None} | d
         registro["injetado"] = ("delegacao+" if modo == "on" else "") + "retomada+regra"
-        return registro, contexto_de_continuidade(modo, d)
+        return registro, anexar_entrega_continua(contexto_de_continuidade(modo, d), d, registro)
     cat = catalogo()
     marcador = re.search(r"stub-skill:([a-z0-9-]+)", texto)
     if texto.startswith("/") or marcador:
@@ -857,6 +921,7 @@ def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict,
     contexto = contexto_para_claude(modo, d, ja)
     if modo == "on":
         registro["injetado"] = "delegacao+" + registro["injetado"]
+    contexto = anexar_entrega_continua(contexto, d, registro)
     return registro, contexto
 
 

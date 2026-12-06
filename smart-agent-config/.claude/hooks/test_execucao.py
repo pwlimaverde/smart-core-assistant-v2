@@ -161,6 +161,10 @@ class Verificar(ComDiretorio):
                 runs((11, MERGE, "cancelled"), (12, DEV_NOVO, "success")),
             ("gh", "run", "list", "--workflow", "deploy-dev.yml"): runs((21, DEV_NOVO, "success")),
             ("git", "tag", "--contains", MERGE): (0, "v1.2.0-beta.10\nv1.2.0-beta.9"),
+            ("gh", "run", "view", "21"): (0, json.dumps({"jobs": [
+                {"name": "Detecta mudanças", "conclusion": "success"},
+                {"name": "Deploy DEV (bundle vX.Y.Z-beta.N)", "conclusion": "success"},
+            ]})),
         })
         estado, obs = e.verificar("f", rodar=ex)
         self.assertEqual(estado["merge_sha"], MERGE)
@@ -170,7 +174,24 @@ class Verificar(ComDiretorio):
         self.assertEqual(estado["runs"]["ci_dev"], 12)
         self.assertEqual(estado["runs"]["deploy_dev"], 21)
         self.assertEqual(estado["beta_tag"], "v1.2.0-beta.9")
+        self.assertTrue(estado["deploy_implantou"])
         self.assertTrue(any("estado atrasado" in o for o in obs))
+
+    def test_deploy_pulado_e_registrado(self):
+        self.preparar(passo_concluido="merge", head_sha=HEAD, merge_sha=MERGE)
+        ex = Executor({
+            ("git", "rev-parse", "--show-toplevel"): (0, "/repo"),
+            ("git", "merge-base", "--is-ancestor", MERGE, "origin/dev"): (0, ""),
+            ("gh", "run", "list", "--workflow", "ci.yml"): runs((12, MERGE, "success")),
+            ("gh", "run", "list", "--workflow", "deploy-dev.yml"): runs((21, MERGE, "success")),
+            ("gh", "run", "view", "21"): (0, json.dumps({"jobs": [
+                {"name": "Deploy DEV (bundle vX.Y.Z-beta.N)", "conclusion": "skipped"},
+            ]})),
+        })
+        estado, obs = e.verificar("f", rodar=ex)
+        self.assertEqual(estado["passo_concluido"], "deploy_dev")
+        self.assertIs(estado["deploy_implantou"], False)
+        self.assertTrue(any("sem implantar" in o for o in obs), obs)
 
     def test_push_e_ci_da_branch(self):
         self.preparar(passo_concluido="implementado", head_sha=HEAD)
@@ -220,7 +241,7 @@ class Verificar(ComDiretorio):
                 if comando[1] == "tag":
                     self.assertIn("--contains", comando)  # só leitura de tags
             elif comando[0] == "gh":
-                self.assertEqual(comando[1:3], ["run", "list"], comando)
+                self.assertIn(comando[1:3], (["run", "list"], ["run", "view"]), comando)
 
 
 class Cli(ComDiretorio):

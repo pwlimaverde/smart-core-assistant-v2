@@ -37,6 +37,7 @@ Detalhes do roteador: `.context/docs/tooling.md` (seção "Roteador de modelo e 
 | [`dotcontext-workflow-p`](./dotcontext-workflow-p/SKILL.md) | PREVC phase P (Planning) checklist for harness-backed work | MCP dotcontext (workflow/harness) ou `$slug` |
 | [`dotcontext-workflow-r`](./dotcontext-workflow-r/SKILL.md) | PREVC phase R (Review) checklist for harness-backed work | MCP dotcontext (workflow/harness) ou `$slug` |
 | [`dotcontext-workflow-v`](./dotcontext-workflow-v/SKILL.md) | PREVC phase V (Validation) checklist for harness-backed work | MCP dotcontext (workflow/harness) ou `$slug` |
+| [`entrega-continua`](./entrega-continua/SKILL.md) | Pipeline ponta a ponta de mudança de código, do pedido ao merge na dev e ao relatório de aprovação para prod, sem paradas manuais e com retomada; anexada pelo roteador, fora do Jev. | roteador (entregável em código ou execução em andamento) |
 | [`feature-breakdown`](./feature-breakdown/SKILL.md) | Break down features into implementable tasks. Use when Planning new feature implementation, Breaking large tasks into smaller pieces, or Creating implementat… | seletor (Jev) ou `$feature-breakdown`; `/feature-breakdown` |
 | [`plan-restructuring`](./plan-restructuring/SKILL.md) | Etapa final de qualquer planejamento. Normaliza a origem do plano (conversa, doc_dev ou .context/plans) em um diretório próprio dentro de .context/plans/{fea… | seletor (Jev) ou `$plan-restructuring`; `/plan-restructuring` |
 | [`pr-review`](./pr-review/SKILL.md) | Review pull requests against team standards and best practices. Use when Reviewing a pull request before merge, Providing feedback on proposed changes, or Va… | seletor (Jev) ou `$pr-review`; `/pr-review` |
@@ -52,7 +53,8 @@ Detalhes do roteador: `.context/docs/tooling.md` (seção "Roteador de modelo e 
 | [`test-rust`](./test-rust/SKILL.md) | Guia profissional para escrever testes em Rust (unitários, integração, doctests, parametrizados, property-based, snapshot e assíncronos com Tokio) seguindo a… | seletor (Jev) ou `$test-rust` |
 
 `$slug` no início da mensagem força a skill; `/slug` existe para as skills de uso manual.
-As `prevc-*` e `dotcontext-*` não passam pelo Jev; as `prevc-*` o gancho escolhe pela fase PREVC
+As `prevc-*`, `dotcontext-*` e `entrega-*` não passam pelo Jev; a `entrega-continua` o roteador anexa
+quando o entregável é código ou há execução em andamento (`.claude/hooks/execucao.py`); as `prevc-*` o gancho escolhe pela fase PREVC
 ativa em `.context/workflow/status.yaml`.
 
 ## Creating Custom Skills

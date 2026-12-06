@@ -14,6 +14,7 @@ Confere o que o roteador (`roteador.py`) assume sem verificar:
   `.context/agents/*.md` (`type: agent`) ou é `general-purpose`;
 - não há cópias da biblioteca (`.claude/skills`, `.agents/skills`), que
   duplicariam o seletor;
+- a skill `entrega-continua`, anexada pelo roteador, fica fora do Jev;
 - o payload de descrições enviado ao Jev (soma das descrições elegíveis,
   truncadas como no roteador) cabe no teto.
 
@@ -106,6 +107,12 @@ def validar(
             erros.append(f"cópia da biblioteca de skills encontrada: {copia} (a fonte única é .context/skills)")
 
     prefixos = tuple(config.get("skills_fora_do_jev_prefixos", []))
+    # A skill de entrega contínua é anexada pelo roteador; se entrasse no Jev,
+    # concorreria com a skill da tarefa.
+    if r.SKILL_ENTREGA in descricoes and not r.SKILL_ENTREGA.startswith(prefixos):
+        erros.append(
+            f"{r.SKILL_ENTREGA}: precisa ficar fora do Jev (prefixo em skills_fora_do_jev_prefixos)"
+        )
     elegiveis = {s: d for s, d in descricoes.items() if not s.startswith(prefixos)}
     for slug, descricao in sorted(elegiveis.items()):
         if len(descricao) > LIMITE_DESCRICAO:
