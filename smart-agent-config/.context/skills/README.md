@@ -57,7 +57,7 @@ ativa em `.context/workflow/status.yaml`.
 
 ## Creating Custom Skills
 
-Create a new skill by adding a directory with a `SKILL.md` file (frontmatter `name` and a one-line `description`; the selector sends the description to Jev). If it is a manual skill, add the slug to `skills_manuais` in `.claude/roteador.config.json` and run `py -3 .claude/hooks/gerar_stubs_skills.py`:
+Create a new skill by adding a directory with a `SKILL.md` file (frontmatter `name` and a one-line `description`; the selector sends the description to Jev). If it is a manual skill, add the slug to `skills_manuais` in `.claude/roteador.config.json` and run `python3 .claude/hooks/gerar_stubs_skills.py` (Windows: `py -3`). Then run `python3 .claude/hooks/validar_skills.py`: the CI job `agent-config` runs it, plus `gerar_stubs_skills.py --check`, and fails on a multi-line description, a slug/folder mismatch or a config entry pointing to a missing skill:
 
 ```
 .context/skills/

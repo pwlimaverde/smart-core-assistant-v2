@@ -168,9 +168,10 @@ def fase_ativa() -> str | None:
 
 
 # ------------------------------------------------------------- registro
-def ler_ultima_decisao(session_id: str | None = None) -> dict | None:
+def ler_ultima_decisao(session_id: str | None = None, *, so_roteadas: bool = False) -> dict | None:
     """Última decisão do log; com `session_id`, a última daquela sessão
-    (sessões em paralelo não herdam a tarefa uma da outra)."""
+    (sessões em paralelo não herdam a tarefa uma da outra). Com `so_roteadas`,
+    pula registros sem nível (atalhos `>>`, `/comando`, modo `off`)."""
     try:
         with ARQ_LOG.open("rb") as arq:
             arq.seek(0, os.SEEK_END)
@@ -185,6 +186,8 @@ def ler_ultima_decisao(session_id: str | None = None) -> dict | None:
         except ValueError:
             continue
         if d.get("atalho") == "retorno_interno":
+            continue
+        if so_roteadas and d.get("nivel_final") not in _ORDEM:
             continue
         if session_id is None or d.get("session_id") == session_id:
             return d
@@ -242,6 +245,11 @@ def texto_status(config: dict, decisao: dict | None, modo: str) -> str:
         return aviso + f"roteador: comando /{decisao.get('comando')} · {parte_skill}"
     if decisao.get("atalho") == "direto":
         return aviso + "roteador: direto (>>)"
+    if decisao.get("atalho") == "continuidade":
+        rotulo = config["niveis"].get(decisao.get("nivel_final"), {}).get("rotulo", "?")
+        return aviso + (
+            f"roteador: retomada [continuidade] → {decisao.get('especialista')} ({rotulo}) · {parte_skill}"
+        )
     if modo == "skills":
         prefixo = "seletor"
         if decisao.get("falha"):
@@ -667,6 +675,62 @@ def contexto_para_claude(modo: str, d: dict, ja_indicada: bool) -> str:
     return "\n".join(linhas)
 
 
+# ------------------------------------------------------------- retomada
+# Prefixo da instrução que o `continuidade.py` manda ao retomar uma sessão parada
+# por limite de uso (mesmo valor de `continuidade.MARCA`).
+MARCA_CONTINUIDADE = "[continuidade]"
+
+INSTRUCAO_RETOMADA = (
+    "[retomada] Esta mensagem é a retomada automática depois de um limite de uso, não um "
+    "pedido novo. Continue a tarefa da decisão acima: retome o subagente existente com "
+    "SendMessage; se ele não responder, abra um novo com o mesmo especialista e modelo e passe "
+    "o estado da execução. Antes de qualquer ação com efeito externo (push, merge, rerun, "
+    "branch), rode `python3 .claude/hooks/execucao.py pendentes` e "
+    "`python3 .claude/hooks/execucao.py verificar <slug>` (a partir de `smart-agent-config/`) e "
+    "continue do próximo passo, sem refazer push, merge ou espera de deploy já concluídos."
+)
+
+
+def decisao_de_continuidade(config: dict, anterior: dict | None) -> dict:
+    """Decisão da retomada: a última da sessão, sem consultar o Jev."""
+    if anterior and anterior.get("nivel_final") in _ORDEM:
+        nivel = anterior["nivel_final"]
+        return {
+            "nivel_final": nivel,
+            "modelo": config["niveis"][nivel]["modelo"],
+            "especialista": anterior.get("especialista") or "general-purpose",
+            "skill": anterior.get("skill"),
+            "skill_motivo": "continuidade" if anterior.get("skill") else None,
+            "retomar": True,
+            "entregavel_texto": anterior.get("entregavel_texto"),
+            "herdou_de": anterior.get("horario"),
+        }
+    nivel = config.get("nivel_em_falha", "rotina")
+    return {
+        "nivel_final": nivel,
+        "modelo": config["niveis"][nivel]["modelo"],
+        "especialista": "general-purpose",
+        "skill": None,
+        "skill_motivo": None,
+        "retomar": True,
+        "entregavel_texto": None,
+        "herdou_de": None,
+    }
+
+
+def contexto_de_continuidade(modo: str, d: dict) -> str:
+    if modo == "on":
+        return contexto_para_claude("on", d, False) + "\n" + INSTRUCAO_RETOMADA
+    partes = []
+    if d.get("skill"):
+        partes.append(
+            f"[seletor de skill] Continue seguindo a skill `{d['skill']}` "
+            f"(`.context/skills/{d['skill']}/SKILL.md`)."
+        )
+    partes += [INSTRUCAO_RETOMADA, REGRA_AUTONOMIA]
+    return "\n".join(partes)
+
+
 # ------------------------------------------------------------------ fluxo
 def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict, str]:
     """Decide para uma mensagem. Devolve (registro, additionalContext)."""
@@ -693,6 +757,19 @@ def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict,
     texto = prompt.strip()
     if texto.startswith(">>"):
         return base | {"atalho": "direto"}, ""
+    if texto.startswith(MARCA_CONTINUIDADE):
+        # Retomada automática (continuidade.py): não é pedido novo e não passa pelo
+        # Jev. Herda a última decisão da sessão sem limite de janela: um limite de
+        # uso costuma durar horas, mais que `janela_tarefa_anterior_min`. Com
+        # `--fork-session` a sessão é nova; a original vem no ambiente.
+        anterior = ler_ultima_decisao(session_id, so_roteadas=True) if session_id else None
+        origem = os.environ.get("ROTEADOR_CONTINUIDADE_ORIGEM")
+        if anterior is None and origem and origem != session_id:
+            anterior = ler_ultima_decisao(origem, so_roteadas=True)
+        d = decisao_de_continuidade(config, anterior)
+        registro = base | {"atalho": "continuidade", "jev_ms": None} | d
+        registro["injetado"] = ("delegacao+" if modo == "on" else "") + "retomada+regra"
+        return registro, contexto_de_continuidade(modo, d)
     cat = catalogo()
     marcador = re.search(r"stub-skill:([a-z0-9-]+)", texto)
     if texto.startswith("/") or marcador:

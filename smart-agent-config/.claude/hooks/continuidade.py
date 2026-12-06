@@ -341,6 +341,25 @@ def _norm(cwd: str | None) -> str | None:
     return os.path.normcase(os.path.normpath(cwd)) if cwd else None
 
 
+# Raiz do repositório (pai de `smart-agent-config/`): só sessões abertas dentro
+# dele recebem a lista de execuções ponta a ponta, que é deste projeto.
+RAIZ_REPOSITORIO = DIR_HOOKS.parent.parent.parent
+
+
+def execucoes_pendentes(cwd: str | None) -> str:
+    """Execuções ponta a ponta não concluídas (`execucao.py`), para o SessionStart."""
+    alvo = _norm(cwd)
+    raiz = _norm(str(RAIZ_REPOSITORIO))
+    if not alvo or not raiz or not (alvo == raiz or alvo.startswith(raiz + os.sep)):
+        return ""
+    try:
+        import execucao  # mesmo diretório (DIR_HOOKS já está no sys.path)
+
+        return execucao.resumo_pendentes()
+    except Exception:  # noqa: BLE001 - o gancho não pode falhar por causa disso
+        return ""
+
+
 def _sem_janela() -> dict:
     if os.name == "nt":
         return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
@@ -607,6 +626,11 @@ def ao_evento(entrada: dict) -> str:
                 registrar_log("assumida", sessao=curto(sid))
             if not origem:
                 contexto = avisos_pendentes(estado, cfg, _proj(s))
+            # Sessão nova, reinício ou retomada: lista a tarefa ponta a ponta em
+            # andamento para continuar do último passo (plano 41 §12.4).
+            pendentes = execucoes_pendentes(s.get("cwd"))
+            if pendentes:
+                contexto = f"{contexto}\n{pendentes}" if contexto else pendentes
         elif evento == "Stop":
             if s.get("situacao") in ("em_andamento", "retomando"):
                 s["situacao"] = "concluida"

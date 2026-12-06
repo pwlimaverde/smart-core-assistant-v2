@@ -134,7 +134,7 @@ abaixo), skill 38/40, continuação 4/4, Jev ~365 ms (p95 ~405 ms), partida do p
 ~80 ms (18% do total → manter em Python; portar para Rust só se passar de 30% ou 400 ms).
 
 **Comandos de skill**: `.claude/commands/<slug>.md` são gerados por
-`py -3 .claude/hooks/gerar_stubs_skills.py` a partir de `skills_manuais` na
+`python3 .claude/hooks/gerar_stubs_skills.py` (Windows: `py -3`) a partir de `skills_manuais` na
 configuração. Não editar à mão.
 
 **Plugins e skills globais** (typesafe, anthropic-skills etc.) não passam pelo seletor e
@@ -197,6 +197,41 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
 `StartWhenAvailable` roda no despertar). No fork, a conversa do Remote Control não mostra a
 continuação ao vivo, mas o aviso chega na próxima mensagem com o id da sessão nova. A
 retomada consome o limite renovado.
+
+### Estado da execução ponta a ponta e retomada da tarefa
+
+A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado da
+*tarefa* (plano 41 §12, `doc_dev/planejamento/41-plano-roteamento-skills-ferramentas-externas.md`).
+
+- **Onde**: `.claude/roteador/execucao/<slug>.json` (ignorado pelo git, local à máquina;
+  `ROTEADOR_EXECUCAO_DIR` muda o local) e o histórico em `execucao/log.jsonl`, com o texto
+  livre mascarado pela regra do roteador. Gravação atômica.
+- **Passos**: `planejado`, `branch_criada`, `implementado`, `push`, `ci_branch`, `review`,
+  `merge`, `ci_dev`, `deploy_dev`, `relatorio`. Situação: `em_andamento`, `bloqueado`
+  (mais de 3 tentativas de correção do CI), `aguardando_dono` (relatório entregue) ou
+  `concluido`.
+- **Uso**: `iniciar <slug> --pedido … --branch …`, `passo <slug> <passo> [--sha … --run-ci-branch …
+  --tentativa-ci]` logo depois de concluir cada passo, `status`, `pendentes` e
+  `verificar <slug>`. O `verificar` consulta o git e o GitHub (`ls-remote`,
+  `merge-base --is-ancestor`, `gh run list`, `git tag --contains`), avança o que já
+  aconteceu, aceita o run verde de um commit descendente quando o do nosso foi cancelado
+  (o `ci.yml` cancela o run anterior da mesma branch) e aponta divergências. Só consulta:
+  nunca faz push, merge nem rerun.
+- **Retomada**: mensagem que começa com `[continuidade]` (a instrução do verificador da
+  continuidade) não passa pelo Jev; o roteador herda a última decisão da sessão sem
+  limite de janela (ou a da sessão de origem, no `--fork-session`) e manda rodar
+  `execucao.py verificar` antes de agir. O `SessionStart` do `continuidade.py` lista as
+  execuções pendentes para sessões abertas dentro do repositório.
+
+### Validação no CI (job `agent-config`)
+
+O job `agent-config` do `.github/workflows/ci.yml` roda, a partir de `smart-agent-config/`:
+`python3 -m unittest discover -s .claude/hooks -p 'test_*.py'` (testes dos ganchos, só
+biblioteca padrão e sem rede), `python3 .claude/hooks/validar_skills.py` (frontmatter de
+uma linha, slugs e especialistas citados na configuração existem, sem cópia da biblioteca,
+payload de descrições ao Jev até 2.700 caracteres) e
+`python3 .claude/hooks/gerar_stubs_skills.py --check` (stubs de `.claude/commands/` em
+sincronia). No Windows, `py -3` no lugar de `python3`.
 
 ## Related Resources
 
