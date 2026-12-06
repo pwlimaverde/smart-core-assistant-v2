@@ -30,7 +30,7 @@
 3. **Entrada por HTTP, como hoje.** Nenhum gRPC na entrada. Status e corpo da resposta do ingress são repassados ao provedor. Assim, uma recusa (401, 429, 5xx) é reentregue pela Evolution exatamente como se o ingress tivesse sido chamado direto.
 4. **Instalação junto ao Evolution**, em `docker/evolution/compose.yml`, na `evolution_net`, sem porta publicada. A imagem é gerada no próprio workflow, a partir do mesmo `docker/server/Dockerfile` do servidor, e fixada por sha. O deploy segue `deploy-infra.yml`, com aprovação do environment `prod` (regra R-D1).
 5. **Canais novos (Instagram, Telegram)** usam o mesmo caminho: `/{ambiente}/webhook/{provedor}/...`. A parte nova fica no normalizador do `webhook_ingress` (registry, OCP). O intermediário não muda.
-6. **Tamanho do corpo:** o mesmo teto do ingress (32 MB). A Evolution manda mídia em base64 dentro do webhook. Um teto menor cortaria mensagens reais.
+6. **Tamanho do corpo:** o mesmo teto do ingress (32 MB). A Evolution manda mídia em base64 dentro do webhook. Um teto menor cortaria mensagens reais. **Revisto em 2026-12-01 (§6-B):** o teto fica, e a mídia deixa de vir embutida.
 7. **Timeout de 10 s para o destino.** Acima disso, o intermediário responde 504 e o provedor reentrega.
 
 ## 3. Consequências
@@ -112,6 +112,78 @@ Evolution Go, e o app só sabia mostrar QR. Esta seção registra a correção.
 | App (Flutter, web e Windows) | Tela de Integrações aberta pelo "Nova conexão": lista o catálogo e abre o fluxo pelo `connection_mode`; o formulário de credenciais é gerado do `config_schema`. |
 
 Guia para um provedor novo: `doc_dev/arquitetura/guia-novo-provedor-de-canal.md`.
+
+## 6-B. Teto de corpo e mídia embutida (2026-12-01)
+
+### Incidente
+
+Em 01/12, das 12:25 às 12:28, a Evolution tentou entregar à dev webhooks de
+vídeos de ~35 MB, que chegam como ~47 MB de base64. O `provider_edge` respondeu
+413 (5 vezes) ou fechou a conexão no meio (5 `broken pipe`), e a Evolution
+desistiu após as repetições (`webhook failed after maximum retries`, 2 eventos).
+O `provider_edge` não registrou nada: a recusa é do `DefaultBodyLimit` do axum,
+antes de qualquer handler.
+
+Desta vez o impacto foi nulo, porque as mensagens eram de grupo e o
+`webhook_ingress` descarta grupo de qualquer forma. Mas um vídeo de mais de
+~24 MB numa conversa individual se perderia inteiro: texto, legenda e a
+própria existência da mensagem. Na prod o caminho é direto ao `webhook_ingress`
+(`172.17.0.1:9211`), com o mesmo teto de 32 MiB.
+
+### Análise
+
+- **Ninguém usa o base64 embutido.** O `webhook_ingress` o remove na
+  normalização (`translate_go_payload`, `sub.remove("base64")`), e o worker
+  baixa a mídia pelo `DownloadWhatsappMedia` (`data_whatsapp` →
+  `POST /message/downloadmedia`), a partir dos campos da mensagem (`url`,
+  `mediaKey`, `directPath`), que vêm sempre. O caminho por referência **já
+  existe**; só o transporte do base64 sobra.
+- **Quem embute é a própria Evolution, por configuração.** Na evolution-go
+  0.7.3, a variável `WEBHOOK_FILES` (padrão `true`, `pkg/config/config.go`)
+  faz o serviço baixar toda mídia recebida e pôr o base64 no webhook
+  (`pkg/whatsmeow/service/whatsmeow.go`, `if mycli.config.WebhookFiles`); vale
+  também para mensagem enviada pela API (`send_service.go`). Com `false`, o
+  webhook leva só a mensagem, alguns KB.
+- O `data_whatsapp` recusa mídia acima de `SMARTCORE_MEDIA_MAX_BYTES` (padrão
+  20 MB). Um vídeo de 35 MB não teria arquivo de qualquer forma; com o base64
+  fora do webhook, a mensagem chega e fica registrada sem o anexo, em vez de
+  sumir.
+
+### Decisão (aplicada por `deploy-infra`, com aprovação do environment `prod`)
+
+1. **`WEBHOOK_FILES: "false"`** no serviço `evolution` de
+   `docker/evolution/compose.yml`. Motivo: remove a causa (corpo de KB, não de
+   dezenas de MB) para dev e prod de uma vez, e a Evolution deixa de baixar
+   cada mídia duas vezes (uma para o webhook, outra no `downloadmedia`).
+2. **Teto de 32 MiB mantido** no `provider_edge` e no `webhook_ingress`. Subir
+   para 64 MiB foi descartado: trata o sintoma, e o `provider_edge` tem limite
+   de memória de 128 MB e guarda o corpo inteiro antes de repassar.
+3. **`provider_edge` com log da recusa**: receber o corpo como
+   `Result<Bytes, BytesRejection>` e registrar WARN com `Content-Length`,
+   ambiente e rota no 413, como o `webhook_ingress` já faz (abaixo). Entra no
+   mesmo `deploy-infra`.
+4. A borda (Caddy) não participa: Evolution → `provider_edge` →
+   `webhook_ingress` é tráfego interno da `evolution_net`.
+
+Efeito colateral a conferir no deploy: o `evolution` é recriado e religa as
+instâncias sozinho (`CONNECT_ON_STARTUP=true`); os webhooks do intervalo são
+repetidos pela própria Evolution. Validação: o log da Evolution para de
+mostrar `Encoding to base64`, o `webhook_ingress` não registra mais
+`webhook com corpo grande` e o span `midia.pipeline` continua com
+`resultado=ok` para áudio e imagem.
+
+### Feito na dev, sem infra
+
+| Item | Situação |
+|---|---|
+| `webhook_ingress`: WARN `webhook com corpo grande` a partir de 16 MiB (metade do teto), com rota, tamanho e teto | Implementado |
+| `webhook_ingress`: WARN `webhook recusado: corpo acima do limite` no 413, com `Content-Length` e teto (antes a recusa não deixava rastro) | Implementado |
+| Worker: prazo do `DownloadWhatsappMedia` de 5 s para 90 s (o `data_whatsapp` espera a Evolution por até 60 s e ainda codifica e devolve o arquivo) | Implementado |
+| `data_storage`: trava do `PutFile` por chave exata (não mais por faixa de hash: chave alheia não espera upload de vídeo), base64 decodificado só depois da trava, e repetição de mídia `media/...` já gravada com o mesmo tamanho devolve a URI sem subir de novo | Implementado (revisão de 2026-12-02) |
+| Worker: `PutFile` de mídia com prazo pelo tamanho (15 s + 1 s/MiB, teto 120 s) e duas repetições em prazo expirado (prazo dobra, teto 240 s) ou erro `retryable` (E2, message_id 13152) | Implementado |
+| `data_storage`: `PutFile` da mesma chave em fila, para a repetição não contar o uso duas vezes nem subir em paralelo | Implementado |
+| `webhook_ingress`: o WARN de corpo grande sai só depois da autenticação; a rota da Meta também registra o 413. O WARN do 413 sai **antes** da autenticação (o corpo nem foi lido): a mensagem diz que o remetente não foi autenticado, para não ser lida como perda certa | Implementado |
+| `WEBHOOK_FILES=false` na Evolution e log de 413 no `provider_edge` (WARN com ambiente, rota, `Content-Length` e teto) | Implementado; entra na VPS pelo `deploy-infra` do merge `dev → main` (vale para dev e prod: compose único da Evolution) |
 
 ## 7. Referências
 

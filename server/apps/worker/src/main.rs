@@ -190,6 +190,29 @@ pub(crate) async fn chamar_rpc_com_prazo(
     traceparent: &str,
     prazo: Duration,
 ) -> anyhow::Result<serde_json::Value> {
+    chamar_rpc_bytes(
+        client,
+        tenant_id,
+        method,
+        serde_json::to_vec(&payload).unwrap_or_default(),
+        causation_id,
+        traceparent,
+        prazo,
+    )
+    .await
+}
+
+/// Núcleo de [`chamar_rpc_com_prazo`] com o payload já serializado — permite
+/// repetir uma chamada sem reserializar um payload grande (mídia em base64).
+async fn chamar_rpc_bytes(
+    client: &transport::MuxClient,
+    tenant_id: &str,
+    method: &str,
+    payload: Vec<u8>,
+    causation_id: &str,
+    traceparent: &str,
+    prazo: Duration,
+) -> anyhow::Result<serde_json::Value> {
     let envelope = Envelope {
         tenant_id: tenant_id.to_string(),
         schema_version: 1,
@@ -199,7 +222,7 @@ pub(crate) async fn chamar_rpc_com_prazo(
         occurred_at: chrono::Utc::now().timestamp_millis(),
         kind: MessageKind::Request as i32,
         method: method.to_string(),
-        payload: serde_json::to_vec(&payload).unwrap_or_default(),
+        payload,
         error: None,
         auth_user_id: 0,
         auth_scopes: escopos_sistema(),
@@ -210,14 +233,124 @@ pub(crate) async fn chamar_rpc_com_prazo(
 
     let resp = client.call(envelope, prazo).await?;
     if resp.kind == MessageKind::Error as i32 {
-        let err_msg = resp
+        let (mensagem, retryable) = resp
             .error
             .as_ref()
-            .map(|e| e.message.as_str())
-            .unwrap_or("Erro desconhecido");
-        anyhow::bail!("RPC {} falhou: {}", method, err_msg);
+            .map(|e| (e.message.clone(), e.retryable))
+            .unwrap_or_else(|| ("Erro desconhecido".to_string(), false));
+        return Err(ErroRpc {
+            metodo: method.to_string(),
+            mensagem,
+            retryable,
+        }
+        .into());
     }
     Ok(serde_json::from_slice(&resp.payload)?)
+}
+
+/// Erro devolvido pelo serviço chamado (envelope `Error`). O texto é o mesmo de
+/// sempre ("RPC X falhou: …"); o tipo existe para quem chama saber, por
+/// `downcast_ref`, se o serviço marcou o erro como transitório (`retryable`).
+#[derive(Debug)]
+pub(crate) struct ErroRpc {
+    metodo: String,
+    mensagem: String,
+    retryable: bool,
+}
+
+impl std::fmt::Display for ErroRpc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "RPC {} falhou: {}", self.metodo, self.mensagem)
+    }
+}
+
+impl std::error::Error for ErroRpc {}
+
+/// Se vale repetir a chamada: prazo expirado, ou erro que o próprio serviço
+/// marcou como `retryable` (ex.: `AppError::Storage`, falha do R2). Conexão
+/// caída e E/S ficam de fora: o `MuxClient` já reconecta e reenvia sozinho
+/// (com backoff), e repetir por cima multiplicaria as esperas. Validação, quota
+/// e erro de codec não mudam na repetição.
+fn erro_transitorio(e: &anyhow::Error) -> bool {
+    if let Some(t) = e.downcast_ref::<transport::error::TransportError>() {
+        return matches!(t, transport::error::TransportError::Timeout);
+    }
+    e.downcast_ref::<ErroRpc>().is_some_and(|r| r.retryable)
+}
+
+/// Prazo da próxima tentativa: depois de prazo expirado, o dobro (teto de
+/// 240 s) — a lentidão que cresce com o tamanho repetiria o mesmo estouro.
+/// Depois de outro erro transitório, o mesmo prazo.
+fn prazo_da_repeticao(prazo: Duration, e: &anyhow::Error) -> Duration {
+    let expirou = matches!(
+        e.downcast_ref::<transport::error::TransportError>(),
+        Some(transport::error::TransportError::Timeout)
+    );
+    if expirou {
+        (prazo * 2).min(Duration::from_secs(240))
+    } else {
+        prazo
+    }
+}
+
+/// Esperas entre as tentativas do `PutFile` de mídia: duas repetições, curtas.
+/// A chave do objeto é o hash do conteúdo, então repetir sobrescreve o mesmo
+/// objeto no R2 — não duplica arquivo.
+const BACKOFF_PUT_FILE_MIDIA: [Duration; 2] = [Duration::from_millis(500), Duration::from_secs(2)];
+
+/// [`chamar_rpc_com_prazo`] com repetição em erro transitório
+/// ([`erro_transitorio`]): uma tentativa inicial e uma repetição para cada
+/// espera de `backoffs`; após prazo expirado o prazo dobra
+/// ([`prazo_da_repeticao`]). Só para RPC idempotente — no `PutFile` o
+/// data_storage põe em fila as chamadas da mesma chave, então a repetição não
+/// sobe em paralelo com a anterior nem conta o uso duas vezes. O payload é
+/// serializado uma vez; cada tentativa leva uma cópia dos bytes.
+#[allow(clippy::too_many_arguments)]
+async fn chamar_rpc_com_retentativa(
+    client: &transport::MuxClient,
+    tenant_id: &str,
+    method: &str,
+    payload: serde_json::Value,
+    causation_id: &str,
+    traceparent: &str,
+    prazo: Duration,
+    backoffs: &[Duration],
+) -> anyhow::Result<serde_json::Value> {
+    let corpo = serde_json::to_vec(&payload).unwrap_or_default();
+    drop(payload);
+    let mut prazo = prazo;
+    let mut tentativa = 0usize;
+    loop {
+        let resultado = chamar_rpc_bytes(
+            client,
+            tenant_id,
+            method,
+            corpo.clone(),
+            causation_id,
+            traceparent,
+            prazo,
+        )
+        .await;
+        match resultado {
+            Err(e) if tentativa < backoffs.len() && erro_transitorio(&e) => {
+                let espera = backoffs[tentativa];
+                tentativa += 1;
+                let proximo_prazo = prazo_da_repeticao(prazo, &e);
+                tracing::warn!(
+                    metodo = method,
+                    tentativa,
+                    espera_ms = espera.as_millis() as u64,
+                    prazo_ms = prazo.as_millis() as u64,
+                    proximo_prazo_ms = proximo_prazo.as_millis() as u64,
+                    erro = %e,
+                    "RPC falhou com erro transitório; repetindo"
+                );
+                prazo = proximo_prazo;
+                tokio::time::sleep(espera).await;
+            }
+            outro => return outro,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -3564,6 +3697,24 @@ fn trace_id_de(traceparent: &str) -> &str {
     traceparent.split('-').nth(1).unwrap_or(traceparent)
 }
 
+/// Prazo do `DownloadWhatsappMedia`: o data_whatsapp espera a Evolution por até
+/// 60 s (`TIMEOUT_REQUISICAO_SEGUNDOS` em infrastructure_evolution) e devolve o
+/// arquivo inteiro em base64; o worker desistir em 5 s jogava fora downloads
+/// grandes que ainda iam terminar. O pipeline de mídia roda em task própria
+/// (`tokio::spawn`), fora do handler do evento: prazo longo aqui não aproxima o
+/// handler do limite de reprocessamento da PEL. A folga acima dos 60 s cobre o
+/// data_whatsapp codificar e devolver dezenas de MB depois que a Evolution
+/// responde perto do limite.
+const PRAZO_DOWNLOAD_MIDIA: Duration = Duration::from_secs(90);
+
+/// Prazo do `PutFile` de mídia: 15 s de base + 1 s por MiB de base64, com teto
+/// de 120 s. O data_storage decodifica o base64 e sobe ao R2 numa chamada só; o
+/// tempo cresce com o tamanho, e o prazo padrão (5 s) não cobria vídeo.
+fn prazo_put_file_midia(tamanho_base64: usize) -> Duration {
+    let mib = (tamanho_base64 / (1024 * 1024)) as u64;
+    Duration::from_secs((15 + mib).min(120))
+}
+
 /// P2a — bytes decodificados de um base64 sem decodificá-lo (o binário pode ter
 /// dezenas de MB). Vale com e sem `=` de preenchimento; espaços e quebras de linha
 /// não contam.
@@ -3674,13 +3825,14 @@ async fn processar_pipeline_midia(
     // 1. Download da mídia (data_whatsapp). Erros 401/400/500 da Evolution são
     // transitório-terminais (token/mediaKey/URL expirados): não vale retry tardio —
     // o próprio erro já vem tratado do data_whatsapp; aqui só degradamos.
-    let download = match chamar_rpc(
+    let download = match chamar_rpc_com_prazo(
         &state.whatsapp_client,
         tenant_str,
         "DownloadWhatsappMedia",
         serde_json::json!({ "id": instance_id, "message": message }),
         causation_id,
         traceparent,
+        PRAZO_DOWNLOAD_MIDIA,
     )
     .await
     {
@@ -3722,7 +3874,14 @@ async fn processar_pipeline_midia(
 
     // P2a: `content_type` vira metadado do objeto no R2 — sem ele o player recebe
     // `application/octet-stream` e não toca.
-    if let Err(e) = chamar_rpc(
+    //
+    // Prazo proporcional ao tamanho e repetição em erro transitório: com o prazo
+    // padrão (5 s) um vídeo de alguns MB expirava no worker enquanto o
+    // data_storage ainda subia para o R2 — a mensagem ficava sem arquivo e sem
+    // análise (02/12, message_id 13152). Repetir é seguro: a chave é o hash do
+    // conteúdo e o PutFile sobrescreve o mesmo objeto.
+    let prazo_put = prazo_put_file_midia(base64.len());
+    if let Err(e) = chamar_rpc_com_retentativa(
         &state.storage_client,
         tenant_str,
         "PutFile",
@@ -3733,6 +3892,8 @@ async fn processar_pipeline_midia(
         }),
         causation_id,
         traceparent,
+        prazo_put,
+        &BACKOFF_PUT_FILE_MIDIA,
     )
     .await
     {
@@ -6491,6 +6652,153 @@ mod tests {
         assert_eq!(extrair_nota_da_resposta(""), None);
         // Estrelas demais não viram nota 5 por arredondamento.
         assert_eq!(extrair_nota_da_resposta("⭐⭐⭐⭐⭐⭐⭐"), None);
+    }
+
+    /// E2 (02/12) — prazo do PutFile de mídia: base para arquivo pequeno, cresce
+    /// com o base64 e não passa do teto.
+    #[test]
+    fn prazo_put_file_midia_cresce_com_o_tamanho_e_tem_teto() {
+        assert_eq!(prazo_put_file_midia(0), Duration::from_secs(15));
+        assert_eq!(prazo_put_file_midia(4), Duration::from_secs(15));
+        // Vídeo de ~35 MB vira ~47 MB de base64.
+        assert_eq!(
+            prazo_put_file_midia(47 * 1024 * 1024),
+            Duration::from_secs(62)
+        );
+        assert_eq!(
+            prazo_put_file_midia(500 * 1024 * 1024),
+            Duration::from_secs(120)
+        );
+    }
+
+    /// Só repete o que pode dar certo na segunda vez: prazo, conexão e erro que
+    /// o serviço marcou como `retryable`.
+    #[test]
+    fn erro_transitorio_separa_prazo_e_retryable_do_resto() {
+        use transport::error::TransportError;
+        assert!(erro_transitorio(&anyhow::Error::from(
+            TransportError::Timeout
+        )));
+        // Conexão caída o MuxClient já reconecta e reenvia: não repetir por cima.
+        assert!(!erro_transitorio(&anyhow::Error::from(
+            TransportError::Closed
+        )));
+        assert!(!erro_transitorio(&anyhow::Error::from(
+            TransportError::Codec("x".into())
+        )));
+        let rpc = |retryable| {
+            anyhow::Error::from(ErroRpc {
+                metodo: "PutFile".into(),
+                mensagem: "falha".into(),
+                retryable,
+            })
+        };
+        assert!(erro_transitorio(&rpc(true)));
+        assert!(!erro_transitorio(&rpc(false)));
+        assert!(!erro_transitorio(&anyhow::anyhow!("outro")));
+        // Depois de prazo expirado a repetição ganha o dobro, até 240 s.
+        let s = Duration::from_secs;
+        let timeout = anyhow::Error::from(TransportError::Timeout);
+        assert_eq!(prazo_da_repeticao(s(40), &timeout), s(80));
+        assert_eq!(prazo_da_repeticao(s(200), &timeout), s(240));
+        assert_eq!(prazo_da_repeticao(s(40), &rpc(true)), s(40));
+        // O texto do erro continua o mesmo de antes do tipo.
+        assert_eq!(rpc(false).to_string(), "RPC PutFile falhou: falha");
+    }
+
+    /// E2 (02/12, message_id 13152) — o PutFile de mídia expirou uma vez e a
+    /// mensagem ficou sem arquivo. Agora a primeira tentativa expira, a segunda
+    /// grava; e um erro que não é transitório não é repetido.
+    #[tokio::test]
+    async fn put_file_de_midia_repete_apos_timeout_e_nao_repete_erro_definitivo() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let _guard = WORKER_TEST_MUTEX.lock().await;
+        let st_addr = "tcp://127.0.0.1:29450";
+        std::env::set_var("SMARTCORE_DATA_STORAGE_ENDPOINT", st_addr);
+
+        let chamadas_put = Arc::new(AtomicUsize::new(0));
+        let chamadas_put_c = chamadas_put.clone();
+        let chamadas_invalido = Arc::new(AtomicUsize::new(0));
+        let chamadas_invalido_c = chamadas_invalido.clone();
+        let st_server = Server::new(Endpoint::parse(st_addr).unwrap(), "flatbuffers")
+            .route("PutFile", move |env| {
+                let chamadas = chamadas_put_c.clone();
+                Box::pin(async move {
+                    // A primeira chamada demora mais que o prazo do teste.
+                    if chamadas.fetch_add(1, Ordering::SeqCst) == 0 {
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                    }
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: serde_json::to_vec(&serde_json::json!({ "uri": "r2://k" }))
+                            .unwrap(),
+                        ..env
+                    }
+                })
+            })
+            .route("PutFileInvalido", move |env| {
+                let chamadas = chamadas_invalido_c.clone();
+                Box::pin(async move {
+                    chamadas.fetch_add(1, Ordering::SeqCst);
+                    Envelope {
+                        kind: MessageKind::Error as i32,
+                        method: "PutFileInvalidoReply".to_string(),
+                        error: Some(contracts::ErrorEnvelope {
+                            code: "VALIDATION".to_string(),
+                            message: "content_base64 inválido".to_string(),
+                            retryable: false,
+                            ..Default::default()
+                        }),
+                        ..env
+                    }
+                })
+            });
+        let st_handle = tokio::spawn(async move { st_server.run().await.unwrap() });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let storage_client = transport::conectar_cliente("data_storage").await.unwrap();
+        let backoffs = [Duration::from_millis(10), Duration::from_millis(10)];
+
+        let resp = chamar_rpc_com_retentativa(
+            &storage_client,
+            &Uuid::new_v4().to_string(),
+            "PutFile",
+            serde_json::json!({ "file_name": "media/t/1/video/abc", "content_base64": "QUJD" }),
+            "causation-e2",
+            "00-trace-e2-01-01",
+            Duration::from_millis(200),
+            &backoffs,
+        )
+        .await
+        .expect("a repetição deveria gravar a mídia");
+        assert_eq!(resp["uri"].as_str(), Some("r2://k"));
+        assert_eq!(
+            chamadas_put.load(Ordering::SeqCst),
+            2,
+            "uma tentativa que expira e uma repetição que grava"
+        );
+
+        let erro = chamar_rpc_com_retentativa(
+            &storage_client,
+            &Uuid::new_v4().to_string(),
+            "PutFileInvalido",
+            serde_json::json!({ "file_name": "media/t/1/video/abc" }),
+            "causation-e2",
+            "00-trace-e2-01-01",
+            Duration::from_millis(200),
+            &backoffs,
+        )
+        .await
+        .expect_err("erro de validação não pode virar sucesso");
+        assert!(erro.to_string().contains("content_base64 inválido"));
+        assert_eq!(
+            chamadas_invalido.load(Ordering::SeqCst),
+            1,
+            "erro definitivo não é repetido"
+        );
+
+        st_handle.abort();
     }
 
     /// HAPPY PATH do pipeline de mídia (áudio): download -> storage -> ponteiro

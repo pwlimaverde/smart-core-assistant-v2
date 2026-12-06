@@ -10,8 +10,9 @@ Uma única chamada ao Jev por mensagem decide nível, especialista, skill,
 risco, continuação e se o entregável é texto. A política fica no código
 (`decidir`), com limiares em `.claude/roteador.config.json`.
 
-Modos (`.claude/roteador/modo`): `on` (delegação + skill), `skills` (só a
-skill) e `off`. Sem o arquivo, vale `modo_padrao` da configuração.
+Modos (`.claude/roteador/modo`): `on` (delegação + skill; a sessão principal
+só coordena, ver `REGRA_COORDENADOR`), `skills` (só a skill) e `off`. Sem o
+arquivo, vale `modo_padrao` da configuração.
 
 Uso fora do gancho: `roteador.py --cli on|skills|off|status`.
 """
@@ -593,6 +594,24 @@ REGRA_AUTONOMIA = (
     "nem aprovar o environment `prod`, não apagar dados de produção, não contratar recurso pago."
 )
 
+# Papel da sessão principal no modo `on`. Sem esta regra, o texto só dizia
+# "delegue", e a sessão principal respondia direto mensagens que julgava
+# simples (pergunta curta, decisão sem skill, entregável que não é código).
+# Vale só para a sessão principal: o subagente é quem executa, então a regra
+# não deve ser repassada a ele (senão ele também se recusaria a executar).
+# Não entra no modo `skills`, que por definição não delega: lá a própria
+# sessão principal lê a skill e executa.
+REGRA_COORDENADOR = (
+    "[papel da sessão principal] Esta sessão é SÓ coordenadora: não responda, não pesquise, "
+    "não leia nem edite arquivos e não execute comandos para atender à mensagem — nem quando "
+    "ela parecer simples, nem quando não houver skill, nem quando o entregável for só texto. "
+    "Toda interação, inclusive pergunta curta, vai a um subagente com o `model` indicado; aqui "
+    "você só distribui, acompanha (SendMessage) e devolve ao usuário o resultado do subagente. "
+    "Onde a regra do dono abaixo fala em pesquisar, executar, conferir e revisar, nesta sessão "
+    "isso significa exigir do subagente e checar o relatório dele, não fazer por conta própria. "
+    "Este parágrafo é só para a sessão principal: não o repasse ao subagente."
+)
+
 
 def contexto_para_claude(modo: str, d: dict, ja_indicada: bool) -> str:
     skill = d.get("skill")
@@ -619,6 +638,9 @@ def contexto_para_claude(modo: str, d: dict, ja_indicada: bool) -> str:
     ]
     if d.get("falha"):
         linhas.append(f"- o Jev falhou ({d['falha']}); decisão de segurança aplicada.")
+    # Vem antes da instrução de delegação para valer em toda decisão do modo
+    # `on`, qualquer que seja nível, skill, entregável ou continuação.
+    linhas.append(REGRA_COORDENADOR)
     linhas.append(
         f"Delegue ao subagente `{d.get('especialista')}` com `model: {d.get('modelo')}`. Passe a "
         "mensagem do usuário LITERAL (sem os atalhos `#nivel`/`$skill`) e o contexto necessário "
