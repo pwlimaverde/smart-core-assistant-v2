@@ -5,10 +5,12 @@ TODA decisão (nível, skill, entregável, continuação e falha do Jev), e de q
 o modo `skills`, que não delega, não recebe essa regra.
 
 Testa só `contexto_para_claude`, função pura: não lê nem grava
-`.claude/roteador/*`. Hoje nenhum workflow do CI roda testes de ganchos
-Python; execução manual: `python3 .claude/hooks/test_contexto_roteador.py`
-(a partir de `smart-agent-config/`; o arquivo chama `unittest.main()`). Com
-`-m unittest` e caminho, o nome do módulo começaria por `.` e o import falharia.
+`.claude/roteador/*`. Roda no CI, no job `agent-config` do `ci.yml`, com os
+demais testes dos ganchos: `python3 -m unittest discover -s .claude/hooks -p
+'test_*.py'` (a partir de `smart-agent-config/`). Avulso:
+`python3 .claude/hooks/test_contexto_roteador.py` (o arquivo chama
+`unittest.main()`); com `-m unittest` e caminho, o nome do módulo começaria por
+`.` e o import falharia.
 """
 
 from __future__ import annotations

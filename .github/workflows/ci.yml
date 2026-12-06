@@ -402,6 +402,24 @@ jobs:
           path: mcp_server/coverage.xml
           if-no-files-found: ignore
 
+  # Ferramental do agente (roteador, seletor de skills, estado da execução e
+  # continuidade): só biblioteca padrão, sem rede e sem a chave do Jev. Plano 41
+  # (doc_dev/planejamento/41-plano-roteamento-skills-ferramentas-externas.md).
+  agent-config:
+    name: Agente — roteador, skills e execução
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: smart-agent-config
+    steps:
+      - uses: actions/checkout@v5
+      - name: Testes dos ganchos (unittest)
+        run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
+      - name: Validação da biblioteca de skills
+        run: python3 .claude/hooks/validar_skills.py
+      - name: Stubs de comando em sincronia
+        run: python3 .claude/hooks/gerar_stubs_skills.py --check
+
   # Infra (Fase R2/R3/R5 do plano servidor-reestruturacao-dev-prod): o que
   # quebra o deploy sem quebrar teste nenhum — compose que não resolve, tag
   # móvel em imagem de aplicação, script de deploy com erro, workflow inválido,
