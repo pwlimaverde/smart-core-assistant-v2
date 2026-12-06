@@ -376,3 +376,160 @@ Testes puros, sem Jev:
 - Registro dos ganchos na máquina local (Windows) e se o `python3` existe lá.
 - Python do runner do GitHub: a sintaxe `str | None` exige 3.10 ou mais; confirmar no primeiro run da F0.
 - Mensagens do `decisoes.jsonl`: analisadas só em agregado.
+
+---
+
+## 12. Execução ponta a ponta e retomada
+
+> Acrescentado em 2026-12-06, por diretriz do dono: "a coordenação precisa ser
+> de ponta a ponta; o único teste que farei é após o merge na dev para aprovar
+> para prod; precisa retomar em caso de parada (ex.: limite de uso)".
+
+**Como li a diretriz:** cada feature corre do pedido até o merge na `dev`, o
+deploy da dev e o smoke, sem nenhuma validação manual no meio. A única decisão
+humana é aprovar a ida para prod. Se a sessão parar (limite de uso, erro de
+API, reinício), ela retoma do último passo concluído.
+
+Marcações usadas nesta seção:
+- **[hoje]**: já existe, conferido no código em 2026-12-06;
+- **[a implementar]**: só existe neste plano.
+
+### 12.1 O que já existe [hoje]
+
+**Continuidade da sessão** (`.claude/hooks/continuidade.py`, ver `.context/docs/tooling.md`, seção "Continuidade após limite de uso"):
+- **Detecção:** o gancho `StopFailure` com erro `rate_limit` ou `server_error` marca a sessão como parada e calcula o horário de retomada a partir do `resetsAt` ou do texto "resets …". Sem horário, usa backoff.
+- **Agendador:** o `roteador-continuidade.timer` (systemd na VPS, a cada 15 min) roda `continuidade.py --verificar`. Quando chega a hora, executa `claude -p --resume <sessão>`, com `--fork-session` se a sessão estiver viva, passando a instrução `[continuidade] … Continue a tarefa pendente de onde parou, sem refazer o que já foi concluído … confira o estado real (git status, arquivos, tarefas e subagentes); subagentes parados por limite devem ser retomados com SendMessage`.
+- **Limites:** até 6 tentativas, teto de 30 h e timeout de 4 h por retomada. Na VPS a retomada roda com `ROTEADOR_CONTINUIDADE_PERMISSAO=bypassPermissions`, ou seja, **sem humano para aprovar comandos**.
+- **Estado:** `~/.claude/roteador-continuidade/estado.json`, `log.jsonl` e `status.txt`.
+
+**O roteador** [hoje]:
+- Uma mensagem de continuação herda nível, especialista e skill da última decisão da mesma sessão, dentro de uma janela de 120 min (`janela_tarefa_anterior_min`).
+- Não trata a marca `[continuidade]` de forma especial: chama o Jev de novo.
+
+**CI e deploy** [hoje]:
+- `ci.yml` roda em push de qualquer branch, com `concurrency: cancel-in-progress: true` por ref. **Um push mais novo na mesma branch cancela o CI do commit anterior.** Isso aconteceu em 2026-12-06: o CI do merge `e7c93312` foi cancelado pelo merge seguinte, `3ef81a67`.
+- `deploy-dev.yml` roda em push na `dev`, faz o deploy e o smoke, e só então cria a tag `vX.Y.Z-beta.N`. Se o smoke reprovar, volta sozinho para o bundle anterior. Um push novo substitui a beta **pendente** anterior.
+
+**O que falta:**
+- **Estado da tarefa.** A retomada [hoje] reabre a *conversa*, mas não existe registro da *tarefa*: branch, SHA, passo concluído, run do CI, tentativas. Se a conversa for compactada, bifurcada ou perdida, o agente tem de reconstruir tudo pelo histórico.
+- **Idempotência.** Nada impede refazer um push, um merge ou uma espera de deploy que já aconteceram.
+- **Retomada no modo `on`.** A mensagem `[continuidade]` passa pelo Jev como se fosse um pedido novo. Depois da janela de 120 min, a herança se perde e o roteador pode mandar abrir **outro** subagente em vez de retomar o que existia.
+- **Guardrails.** As retomadas rodam com `bypassPermissions`, então hoje a única barreira contra uma ação de prod é o texto das regras.
+
+### 12.2 Pipeline sem paradas manuais
+
+| # | Passo | Quem executa | Verificação de idempotência antes de agir | Estado gravado depois |
+|---|---|---|---|---|
+| 0 | Pedido recebido, roteamento | gancho + Jev [hoje]; sessão principal delega [hoje] | — | `decisoes.jsonl` [hoje]; cria `execucao/<slug>.json` [a implementar] |
+| 1 | Planejamento (`feature-breakdown`; plano grande: `plan-restructuring` + `workflow-init` PREVC) | subagente | plano já existe em `.context/plans/<slug>.md`? | `passo=planejado`, fase PREVC |
+| 2 | Branch `feature/<slug>` a partir da `dev` | subagente | `git ls-remote --heads origin feature/<slug>` e `git rev-parse --verify` | `branch`, `base_sha` |
+| 3 | Implementação + commits | subagente | `git log dev..HEAD` (commits já feitos não se refazem) | `head_sha`, `passo=implementado` |
+| 4 | Push da branch | subagente | `git rev-parse origin/feature/<slug>` igual a `head_sha` | `passo=push` |
+| 5 | CI da branch (aguardar) | subagente | `gh run list --branch feature/<slug> --workflow ci.yml --commit <sha>`; se `cancelled`, procurar run de commit descendente; se não houver, `gh run rerun` | `run_ci`, conclusão |
+| 5a | CI vermelho: correção automática | subagente (`bug-investigation`) | conta `tentativas_ci` | `tentativas_ci+1`; **no máximo 3**, depois para em `bloqueado` |
+| 6 | Code-review (`.context/skills/code-review/SKILL.md`) e correção dos achados verificados (volta ao 4 e 5) | subagente | review do `head_sha` atual já registrado? | `review={sha, achados_abertos}` |
+| 7 | Merge `--no-ff` na `dev` e push | subagente | `git merge-base --is-ancestor <head_sha> origin/dev` (já mesclado: pula) | `merge_sha`, `passo=merge` |
+| 8 | CI da `dev` | subagente | run do `merge_sha`; se `cancelled`, aceitar o run verde de um commit descendente (`git merge-base --is-ancestor merge_sha <sha_do_run>`) | `run_ci_dev` |
+| 9 | Deploy dev + smoke + tag beta | GitHub Actions; subagente só observa | `gh run list --workflow deploy-dev.yml` do `merge_sha` ou de um descendente; `git tag --contains <merge_sha> 'v*-beta.*'` | `run_deploy_dev`, `beta_tag` |
+| 10 | Relatório final com a **única pergunta**: aprovar para prod? | sessão principal (repassa o relatório do subagente) | `passo=relatorio` já gravado? | `passo=relatorio`, `situacao=aguardando_dono` |
+
+**Pronto para aprovar prod** exige as quatro condições ao mesmo tempo:
+1. CI verde na `dev` para o `merge_sha` ou um descendente dele;
+2. `Deploy → DEV` verde (deploy e smoke) para o mesmo commit;
+3. tag `vX.Y.Z-beta.N` que contém o `merge_sha`;
+4. code-review do último `head_sha` sem achados verificados abertos.
+
+O relatório traz: o que mudou, os SHAs, os links dos runs, a beta, os riscos e o que o dono deve testar na dev. A criação da tag `vX.Y.Z` continua sendo exclusiva do dono.
+
+**Divisão de papéis:**
+- A **sessão principal** só coordena: delega, acompanha por `SendMessage` e entrega o relatório.
+- O **subagente** executa do passo 1 ao 9.
+- Etapas longas (esperar o CI e o deploy) rodam em background (`gh run watch` com `run_in_background`), para não segurar o turno.
+
+### 12.3 Estado persistente da tarefa [a implementar]
+
+**Onde:** `smart-agent-config/.claude/roteador/execucao/<slug>.json`.
+- A pasta já é ignorada pelo git, como o resto de `.claude/roteador/`.
+- É local à máquina, que é a mesma onde a retomada roda (`--resume`).
+- A versão do plano continua em `.context/plans/` e no PREVC (`status.yaml`), que é o artefato versionado.
+- **Não** gravar campos próprios no `status.yaml`: ele pertence ao MCP dotcontext, que reescreve o arquivo.
+
+**Formato** (JSON, gravação atômica: arquivo temporário + `os.replace`):
+
+```json
+{
+  "slug": "provider-edge-metrica-recusas",
+  "pedido": "<mascarado, até 400 caracteres>",
+  "session_id": "…",
+  "subagente": {"tipo": "Backend Specialist", "id": "…", "modelo": "opus"},
+  "fase_prevc": "E",
+  "branch": "feature/provider-edge-metrica-recusas",
+  "base_sha": "…", "head_sha": "…", "merge_sha": null,
+  "passo_concluido": "push",
+  "proximo_passo": "ci_branch",
+  "tentativas_ci": 1,
+  "runs": {"ci_branch": 0, "ci_dev": 0, "deploy_dev": 0},
+  "beta_tag": null,
+  "review": {"sha": null, "achados_abertos": null},
+  "pendencias": ["…"],
+  "situacao": "em_andamento",
+  "atualizado_em": "2026-12-06T21:30:00+00:00"
+}
+```
+
+Valores de `situacao`: `em_andamento`, `bloqueado`, `aguardando_dono` e `concluido`.
+
+**Quem grava:** um CLI só com biblioteca padrão, `.claude/hooks/execucao.py`:
+- `iniciar <slug>`;
+- `passo <slug> <passo> [--sha … --run …]`;
+- `status [<slug>]`;
+- `pendentes`;
+- `verificar <slug>`, que confere o estado contra o git e o GitHub e corrige o arquivo se ele estiver atrasado.
+
+O subagente chama o CLI **logo depois de concluir cada passo e antes de começar o próximo**. O log de cada mudança vai para `execucao/log.jsonl`, mascarado com o `mascarar()` do roteador.
+
+**Fonte da verdade:** o git e o GitHub. O arquivo é um índice para retomar rápido; se divergir, o `verificar` reconcilia pela fonte externa.
+
+### 12.4 Procedimento de retomada [a implementar sobre o que existe hoje]
+
+1. **Disparo.**
+   - [hoje] O timer reabre a sessão com `[continuidade]`.
+   - [a implementar] Sessão nova ou reinício: o `SessionStart` do `continuidade.py`, que já injeta avisos, passa a listar também as execuções `em_andamento` (`execucao.py pendentes`).
+2. **Roteador.** [a implementar] Uma mensagem que começa com `[continuidade]` **não chama o Jev**. O roteador recupera a última decisão da sessão sem limite de janela e injeta "é retomada: continue o subagente existente com SendMessage; leia `execucao/<slug>.json` e rode `execucao.py verificar <slug>` antes de agir".
+   - Só a janela de 120 min **não basta**, porque um limite de uso costuma durar horas.
+3. **Reconstrução.** O coordenador lê o estado. O subagente roda `verificar`, que consulta:
+   - `git fetch`;
+   - a existência da branch remota;
+   - `git merge-base --is-ancestor`;
+   - `gh run list`;
+   - `git tag --contains`.
+   Com isso ajusta `passo_concluido`.
+4. **Continuação.** Segue do `proximo_passo`. Nenhum passo com efeito externo (push, merge, rerun, criação de branch) roda sem a verificação da tabela 12.2.
+5. **Subagente perdido.** Se o subagente original não responde ao `SendMessage`, o coordenador abre um novo com o mesmo especialista e modelo, passando o arquivo de estado. O passo seguinte é idempotente, então não há duplicação.
+
+**`send_later` / tarefa agendada:** **não adotado.** O timer do systemd [hoje] já sobrevive ao fim da sessão, não gasta API para verificar e tem trava contra execução dupla. Um segundo mecanismo de retomada criaria dois retomadores na mesma conversa, e duas escritas no mesmo transcript perdem mensagens (ver `tooling.md`). O caminho é reforçar o que existe.
+
+### 12.5 Proteções que continuam valendo
+
+- **Proibido, mesmo na execução contínua:** deploy de prod, aprovação do environment `prod`, criação de tag `vX.Y.Z`, apagar dados de produção e contratar recurso pago.
+- **Os guardrails (F2) são pré-requisito do modo contínuo.** As retomadas já rodam sem humano e com `bypassPermissions`, então só texto não basta. O guardrail nega o comando antes de executar, de forma determinística.
+- **Limite de 3 tentativas de correção de CI** por feature. Na quarta falha:
+  - `situacao=bloqueado`;
+  - relatório ao dono com `gh run view <id> --log-failed` resumido (as últimas linhas relevantes, mascaradas), o que foi tentado e a hipótese atual;
+  - **nunca** desabilitar teste, marcar `#[ignore]`, baixar a cobertura nem pular passo do CI para ficar verde.
+- **Run cancelado não é falha.** Aplicar a regra do descendente (12.2, passos 5 e 8); não conta como tentativa.
+- **Smoke da dev reprovado:** o deploy já faz rollback sozinho. A correção segue numa `fix/<slug>` pelo mesmo pipeline (conta como tentativa).
+- **Validação só pelo CI:** nada de `cargo` nem `flutter` local como ciclo de feedback.
+
+### 12.6 Ordem mínima de implementação
+
+Esta ordem **substitui a ordem da seção 5** para chegar ao modo contínuo. As fases de conteúdo (F3 a F8) seguem depois.
+
+| Fase | Entrega | Tipo | Validação sem compilar |
+|---|---|---|---|
+| **E1 — Estado e retomada** | F0 completa (validador + job `agent-config` no CI); `.claude/hooks/execucao.py` + `test_execucao.py`; tratamento de `[continuidade]` no `roteador.py` (sem Jev, herança sem janela) + teste; `continuidade.py` listando execuções pendentes no `SessionStart` + teste | código + CI | job `agent-config` (unittest, biblioteca padrão; o `gh` e o git simulados com `unittest.mock`) |
+| **E2 — Guardrails (F2)** | `guardrails.py` + `test_guardrails.py` + registro no `.claude/settings.json` do projeto | código + configuração | CI + `echo '<json>' \| python3 guardrails.py` (não executa nada) |
+| **E3 — Ciclo automático** | skill `entrega-continua` (o pipeline 12.2, o limite de 3 tentativas, a regra do descendente, o relatório final), fora do Jev (prefixo `entrega-` em `skills_fora_do_jev_prefixos`); o roteador acrescenta o caminho dela quando o entregável **não** é texto; a F1 (correções de coordenação) vem junto | código + conteúdo + configuração | CI + **uma feature real pequena** passando pelo pipeline até o relatório |
+
+- **Mudança na ordem sugerida** (estado → CI → guardrails): os guardrails passaram para antes do ciclo automático. Motivo: as retomadas já rodam hoje com `bypassPermissions`, e o ciclo automático aumenta o tempo sem humano.
+- **Critério de ativação do modo contínuo:** E1 e E2 no ar, mais uma feature real concluída pelo pipeline com o relatório "pronto para aprovar prod".
