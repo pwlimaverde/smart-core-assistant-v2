@@ -958,7 +958,10 @@ def main() -> int:
         registro["gancho_ms"] = int((time.perf_counter() - _INICIO) * 1000)
         registro["maquina"] = MACHINE_PREFIX
         registrar(config, registro)
-        gravar_status(texto_status(config, registro, registro.get("modo", "skills")))
+        # Retorno de subagente/notificação não é decisão: a linha de status
+        # continua mostrando a última decisão de verdade (antes virava "? → None").
+        if registro.get("atalho") != "retorno_interno":
+            gravar_status(texto_status(config, registro, registro.get("modo", "skills")))
         if contexto:
             saida = {
                 "hookSpecificOutput": {

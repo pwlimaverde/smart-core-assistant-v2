@@ -193,6 +193,21 @@ class Verificar(ComDiretorio):
         self.assertIs(estado["deploy_implantou"], False)
         self.assertTrue(any("sem implantar" in o for o in obs), obs)
 
+    def test_prefere_run_do_proprio_commit_e_depois_o_descendente_mais_antigo(self):
+        outro = "d" * 40
+        lista = [  # mais novo primeiro, como o gh run list
+            {"databaseId": 30, "headSha": outro, "status": "completed", "conclusion": "success"},
+            {"databaseId": 20, "headSha": DEV_NOVO, "status": "completed", "conclusion": "success"},
+            {"databaseId": 10, "headSha": MERGE, "status": "completed", "conclusion": "cancelled"},
+        ]
+        ex = Executor({
+            ("git", "merge-base", "--is-ancestor", MERGE, outro): (0, ""),
+            ("git", "merge-base", "--is-ancestor", MERGE, DEV_NOVO): (0, ""),
+        })
+        self.assertEqual(e._run_verde_que_contem(ex, Path("/repo"), lista, MERGE)["databaseId"], 20)
+        lista.append({"databaseId": 5, "headSha": MERGE, "status": "completed", "conclusion": "success"})
+        self.assertEqual(e._run_verde_que_contem(ex, Path("/repo"), lista, MERGE)["databaseId"], 5)
+
     def test_push_e_ci_da_branch(self):
         self.preparar(passo_concluido="implementado", head_sha=HEAD)
         ex = Executor({

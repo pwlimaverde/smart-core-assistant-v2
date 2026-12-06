@@ -284,11 +284,14 @@ def _run_verde_que_contem(rodar, cwd: Path, runs: list[dict], sha: str) -> dict 
     na mesma branch cancela/substitui o run anterior; vale o run verde de um
     commit descendente, que contém o nosso.
     """
-    for run in runs:
-        if run.get("status") != "completed" or run.get("conclusion") != "success":
-            continue
-        cabeca = run.get("headSha") or ""
-        if cabeca == sha or _ancestral(rodar, cwd, sha, cabeca):
+    verdes = [r for r in runs if r.get("status") == "completed" and r.get("conclusion") == "success"]
+    exato = next((r for r in verdes if r.get("headSha") == sha), None)
+    if exato:
+        return exato
+    # O `gh run list` vem do mais novo para o mais antigo; o descendente mais
+    # antigo é o mais próximo do nosso commit (o mais novo pode ser de outra tarefa).
+    for run in reversed(verdes):
+        if _ancestral(rodar, cwd, sha, run.get("headSha") or ""):
             return run
     return None
 
