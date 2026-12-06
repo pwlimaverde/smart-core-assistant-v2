@@ -135,6 +135,15 @@ class Continuidade(ComEstadoTemporario):
         self.assertIn("retomada [continuidade]", texto)
         self.assertIn("Backend Specialist", texto)
 
+    def test_retorno_interno_nao_sobrescreve_status(self):
+        r.ARQ_STATUS.write_text("[VPS]   roteador: difícil → Bug Fixer (Opus)\n", encoding="utf-8")
+        entrada = json.dumps({"prompt": "<task-notification>x</task-notification>", "session_id": "s1"})
+        with mock.patch.object(sys, "stdin") as stdin, mock.patch.object(sys, "argv", ["roteador.py"]), \
+                mock.patch.object(sys, "stdout"):
+            stdin.buffer.read.return_value = entrada.encode()
+            self.assertEqual(r.main(), 0)
+        self.assertIn("Bug Fixer", r.ARQ_STATUS.read_text(encoding="utf-8"))
+
     def test_marca_igual_a_do_continuidade(self):
         import continuidade
 
