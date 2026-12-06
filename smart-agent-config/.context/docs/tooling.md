@@ -223,6 +223,22 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   `execucao.py verificar` antes de agir. O `SessionStart` do `continuidade.py` lista as
   execuções pendentes para sessões abertas dentro do repositório.
 
+### Guardrails de produção (PreToolUse)
+
+`.claude/hooks/guardrails.py`, registrado no `.claude/settings.json` do projeto
+(`PreToolUse`, matcher `Bash|mcp__dotcontext__sync|mcp__github__.*`). Não roteia: nega,
+com o motivo, o que o dono reservou para si, inclusive nas retomadas sem humano
+(`bypassPermissions`). Nega: criar/apagar/enviar a tag de produção `vX.Y.Z` (inclusive
+`git push --tags/--follow-tags`, `gh release create`, `gh api` em `refs/tags/vX.Y.Z`);
+`gh workflow run deploy-prod|rollback-prod|deploy-infra`; aprovar `pending_deployments`;
+`git push --force`/`+refspec`/`--delete` em `main`/`dev` ou com destino implícito;
+`docker compose … down -v` e `docker volume rm|prune` da prod; `DROP DATABASE`/`dropdb`
+contra a prod; `sync exportContext|exportAgents` sem `skipSkills: true`. Permite push
+comum, tags `-beta`/`-rc` e `docker system prune`. Analisa `bash -c`, `ssh host '…'`,
+`sudo`, `eval` e várias linhas. Falha aberta; negações em
+`.claude/roteador/guardrails.jsonl` (mascaradas). Só vale para sessões cujo projeto é
+`smart-agent-config/` (é onde o `settings.json` é lido).
+
 ### Validação no CI (job `agent-config`)
 
 O job `agent-config` do `.github/workflows/ci.yml` roda, a partir de `smart-agent-config/`:
