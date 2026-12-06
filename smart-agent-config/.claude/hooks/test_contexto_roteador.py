@@ -6,8 +6,9 @@ o modo `skills`, que não delega, não recebe essa regra.
 
 Testa só `contexto_para_claude`, função pura: não lê nem grava
 `.claude/roteador/*`. Hoje nenhum workflow do CI roda testes de ganchos
-Python; execução manual: `python3 -m unittest .claude/hooks/test_contexto_roteador.py`
-(a partir de `smart-agent-config/`).
+Python; execução manual: `python3 .claude/hooks/test_contexto_roteador.py`
+(a partir de `smart-agent-config/`; o arquivo chama `unittest.main()`). Com
+`-m unittest` e caminho, o nome do módulo começaria por `.` e o import falharia.
 """
 
 from __future__ import annotations

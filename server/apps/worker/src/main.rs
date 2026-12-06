@@ -3715,6 +3715,18 @@ fn prazo_put_file_midia(tamanho_base64: usize) -> Duration {
     Duration::from_secs((15 + mib).min(120))
 }
 
+/// Pipelines de mídia na etapa download + upload ao mesmo tempo. Cada um segura
+/// o base64 inteiro (dezenas de MB por vídeo) por minutos quando o R2 está lento
+/// (prazo do download + até três `PutFile`); sem teto, uma rajada de vídeos
+/// estourava a memória do worker. Os demais esperam a vez — a URL da CDN vale
+/// ~1h, folga de sobra para a fila.
+const MIDIAS_EM_TRANSFERENCIA: usize = 4;
+
+fn semaforo_transferencia_midia() -> &'static tokio::sync::Semaphore {
+    static SEMAFORO: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEMAFORO.get_or_init(|| tokio::sync::Semaphore::new(MIDIAS_EM_TRANSFERENCIA))
+}
+
 /// P2a — bytes decodificados de um base64 sem decodificá-lo (o binário pode ter
 /// dezenas de MB). Vale com e sem `=` de preenchimento; espaços e quebras de linha
 /// não contam.
@@ -3822,10 +3834,15 @@ async fn processar_pipeline_midia(
         }
     };
 
+    // Vaga na etapa que segura o binário (download + upload); solta logo depois
+    // do upload, antes da IA. O semáforo nunca é fechado: `acquire` só falharia
+    // se fosse.
+    let vaga = semaforo_transferencia_midia().acquire().await.ok();
+
     // 1. Download da mídia (data_whatsapp). Erros 401/400/500 da Evolution são
     // transitório-terminais (token/mediaKey/URL expirados): não vale retry tardio —
     // o próprio erro já vem tratado do data_whatsapp; aqui só degradamos.
-    let download = match chamar_rpc_com_prazo(
+    let mut download = match chamar_rpc_com_prazo(
         &state.whatsapp_client,
         tenant_str,
         "DownloadWhatsappMedia",
@@ -3844,11 +3861,12 @@ async fn processar_pipeline_midia(
         }
     };
 
-    let base64 = download
-        .get("base64")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string();
+    // Tira o base64 da resposta em vez de copiar: a resposta vive até o fim da
+    // função e não deve segurar uma segunda cópia do binário.
+    let base64 = match download.get_mut("base64").map(serde_json::Value::take) {
+        Some(serde_json::Value::String(s)) => s,
+        _ => String::new(),
+    };
     if base64.is_empty() {
         span.record("error_code", "midia_vazia");
         tracing::warn!("download de mídia retornou base64 vazio; análise ausente");
@@ -3881,13 +3899,15 @@ async fn processar_pipeline_midia(
     // análise (02/12, message_id 13152). Repetir é seguro: a chave é o hash do
     // conteúdo e o PutFile sobrescreve o mesmo objeto.
     let prazo_put = prazo_put_file_midia(base64.len());
+    // `Value::String(base64)` move a string para o payload; o `json!` só a
+    // emprestaria e clonaria, deixando duas cópias vivas durante o upload.
     if let Err(e) = chamar_rpc_com_retentativa(
         &state.storage_client,
         tenant_str,
         "PutFile",
         serde_json::json!({
             "file_name": file_key,
-            "content_base64": base64,
+            "content_base64": serde_json::Value::String(base64),
             "content_type": (!mime.is_empty()).then_some(mime.as_str()),
         }),
         causation_id,
@@ -3901,9 +3921,9 @@ async fn processar_pipeline_midia(
         tracing::warn!(erro = %e, "falha ao gravar mídia no storage; análise ausente");
         return;
     }
-    // O binário já está no R2: o base64 (até dezenas de MB) não precisa viver
-    // até o fim da IA.
-    drop(base64);
+    // O binário já está no R2 (o base64 foi consumido pelo payload): a vaga da
+    // transferência fica livre antes da IA.
+    drop(vaga);
 
     // 2b. P2a — ponteiro + metadados na mensagem ANTES da IA, e aviso ao realtime:
     // a bolha mostra o anexo assim que ele existe. Se esta gravação falhar, a
