@@ -61,7 +61,7 @@ pub(crate) fn registrar_recusa_do_corpo(
             rota,
             content_length = ?tamanho_declarado(headers),
             limite_bytes = LIMITE_DO_WEBHOOK,
-            "webhook recusado: corpo acima do limite; o evento se perde"
+            "webhook recusado: corpo acima do limite (remetente não autenticado); se for o provedor, o evento se perde"
         );
     } else {
         tracing::warn!(rota, status = status.as_u16(), erro = %rejeicao, "falha ao ler o corpo do webhook");

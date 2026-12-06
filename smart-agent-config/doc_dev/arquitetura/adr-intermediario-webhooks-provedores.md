@@ -149,7 +149,7 @@ própria existência da mensagem. Na prod o caminho é direto ao `webhook_ingres
   fora do webhook, a mensagem chega e fica registrada sem o anexo, em vez de
   sumir.
 
-### Proposta (exige `deploy-infra` com aprovação do environment `prod`)
+### Decisão (aplicada por `deploy-infra`, com aprovação do environment `prod`)
 
 1. **`WEBHOOK_FILES: "false"`** no serviço `evolution` de
    `docker/evolution/compose.yml`. Motivo: remove a causa (corpo de KB, não de
@@ -178,11 +178,12 @@ mostrar `Encoding to base64`, o `webhook_ingress` não registra mais
 |---|---|
 | `webhook_ingress`: WARN `webhook com corpo grande` a partir de 16 MiB (metade do teto), com rota, tamanho e teto | Implementado |
 | `webhook_ingress`: WARN `webhook recusado: corpo acima do limite` no 413, com `Content-Length` e teto (antes a recusa não deixava rastro) | Implementado |
-| Worker: prazo do `DownloadWhatsappMedia` de 5 s para 65 s (o `data_whatsapp` espera a Evolution por até 60 s) | Implementado |
+| Worker: prazo do `DownloadWhatsappMedia` de 5 s para 90 s (o `data_whatsapp` espera a Evolution por até 60 s e ainda codifica e devolve o arquivo) | Implementado |
+| `data_storage`: trava do `PutFile` por chave exata (não mais por faixa de hash: chave alheia não espera upload de vídeo), base64 decodificado só depois da trava, e repetição de mídia `media/...` já gravada com o mesmo tamanho devolve a URI sem subir de novo | Implementado (revisão de 2026-12-02) |
 | Worker: `PutFile` de mídia com prazo pelo tamanho (15 s + 1 s/MiB, teto 120 s) e duas repetições em prazo expirado (prazo dobra, teto 240 s) ou erro `retryable` (E2, message_id 13152) | Implementado |
-| `data_storage`: `PutFile` da mesma chave em fila (64 travas por faixa de hash), para a repetição não contar o uso duas vezes nem subir em paralelo | Implementado |
-| `webhook_ingress`: o WARN de corpo grande sai só depois da autenticação; a rota da Meta também registra o 413 | Implementado |
-| `WEBHOOK_FILES=false` na Evolution e log de 413 no `provider_edge` | **Proposta**, aguardando `deploy-infra` |
+| `data_storage`: `PutFile` da mesma chave em fila, para a repetição não contar o uso duas vezes nem subir em paralelo | Implementado |
+| `webhook_ingress`: o WARN de corpo grande sai só depois da autenticação; a rota da Meta também registra o 413. O WARN do 413 sai **antes** da autenticação (o corpo nem foi lido): a mensagem diz que o remetente não foi autenticado, para não ser lida como perda certa | Implementado |
+| `WEBHOOK_FILES=false` na Evolution e log de 413 no `provider_edge` (WARN com ambiente, rota, `Content-Length` e teto) | Implementado; entra na VPS pelo `deploy-infra` do merge `dev → main` (vale para dev e prod: compose único da Evolution) |
 
 ## 7. Referências
 

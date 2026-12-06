@@ -17,15 +17,19 @@ use std::time::{Duration, Instant};
 
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
-    http::{header::CONTENT_TYPE, HeaderMap, Method, StatusCode, Uri},
+    extract::{rejection::BytesRejection, DefaultBodyLimit, State},
+    http::{
+        header::{CONTENT_LENGTH, CONTENT_TYPE},
+        HeaderMap, Method, StatusCode, Uri,
+    },
     response::{IntoResponse, Response},
     routing::{get, post},
     Router,
 };
 
-/// Mesmo teto do `webhook_ingress`: a Evolution manda mídia em base64 dentro do
-/// webhook (até ~17 MB codificado). Um teto menor cortaria mensagens reais.
+/// Mesmo teto do `webhook_ingress`. Com `WEBHOOK_FILES=false` na Evolution o
+/// webhook leva só a mensagem (KB); o teto fica para provedor que ainda embuta
+/// mídia em base64 (até ~17 MB codificado) e para a janela do deploy.
 const LIMITE_DO_CORPO: usize = 32 * 1024 * 1024;
 /// Tempo máximo para o ingress responder. Acima disso o provedor reentrega.
 const TIMEOUT_DO_DESTINO: Duration = Duration::from_secs(10);
@@ -95,7 +99,7 @@ async fn encaminhar(
     metodo: Method,
     uri: Uri,
     cabecalhos: HeaderMap,
-    corpo: Bytes,
+    corpo: Result<Bytes, BytesRejection>,
 ) -> Response {
     let Some((ambiente, resto)) = separar_caminho(uri.path()) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -104,6 +108,16 @@ async fn encaminhar(
         // Ambiente fora da lista: não repassa nada. O nome é do caminho, não é segredo.
         tracing::warn!(ambiente, "ambiente desconhecido no provider_edge");
         return StatusCode::NOT_FOUND.into_response();
+    };
+    // O corpo vem como `Result` para a recusa deixar rastro: sem isto o axum
+    // devolvia 413 sozinho e o evento se perdia após as repetições do provedor
+    // sem uma linha no log deste serviço.
+    let corpo = match corpo {
+        Ok(corpo) => corpo,
+        Err(rejeicao) => {
+            return registrar_recusa_do_corpo(ambiente, resto, &cabecalhos, &rejeicao)
+                .into_response()
+        }
     };
 
     let mut url = format!("{base}{resto}");
@@ -161,6 +175,51 @@ async fn encaminhar(
             status.into_response()
         }
     }
+}
+
+/// Registra a recusa do corpo (WARN) e devolve o status que o axum daria. Vai o
+/// ambiente, o prefixo da rota (sem tenant e instância) e o `Content-Length`
+/// declarado; o corpo nunca (dado do cliente).
+fn registrar_recusa_do_corpo(
+    ambiente: &str,
+    resto: &str,
+    cabecalhos: &HeaderMap,
+    rejeicao: &BytesRejection,
+) -> StatusCode {
+    let rota = prefixo_da_rota(resto);
+    let status = rejeicao.status();
+    let content_length: Option<u64> = cabecalhos
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        tracing::warn!(
+            ambiente,
+            rota,
+            content_length = ?content_length,
+            limite_bytes = LIMITE_DO_CORPO,
+            "webhook recusado no provider_edge: corpo acima do limite (remetente não autenticado); se for o provedor, o evento se perde"
+        );
+    } else {
+        tracing::warn!(
+            ambiente,
+            rota,
+            status = status.as_u16(),
+            erro = %rejeicao,
+            "falha ao ler o corpo do webhook no provider_edge"
+        );
+    }
+    status
+}
+
+/// Os dois primeiros segmentos do caminho repassado (`/webhook/evolution`): o
+/// tipo da rota, sem tenant nem instância, como os outros logs deste serviço.
+fn prefixo_da_rota(resto: &str) -> &str {
+    let fim = resto
+        .match_indices('/')
+        .nth(2)
+        .map_or(resto.len(), |(i, _)| i);
+    &resto[..fim]
 }
 
 /// Lê `nome=url,nome=url` (ex.: `dev=http://webhook_ingress:9200,prod=http://172.17.0.1:9211`).
@@ -270,6 +329,17 @@ mod tests {
         assert_eq!(separar_caminho("/dev"), None, "sem resto");
         assert_eq!(separar_caminho("/"), None, "raiz");
         assert_eq!(separar_caminho("//webhook"), None, "ambiente vazio");
+    }
+
+    #[test]
+    fn prefixo_da_rota_tira_tenant_e_instancia() {
+        assert_eq!(
+            prefixo_da_rota("/webhook/evolution/t-1/181"),
+            "/webhook/evolution"
+        );
+        assert_eq!(prefixo_da_rota("/webhook/meta/dev"), "/webhook/meta");
+        assert_eq!(prefixo_da_rota("/webhook"), "/webhook");
+        assert_eq!(prefixo_da_rota("/"), "/");
     }
 
     #[test]
@@ -449,6 +519,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resposta.status(), StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    /// Corpo acima do teto: 413 (o provedor reentrega e desiste), sem repassar.
+    /// O destino não responde: se o corpo fosse repassado, o status seria 502.
+    #[tokio::test]
+    async fn corpo_acima_do_limite_responde_413_sem_repassar() {
+        let corpo = vec![b'x'; LIMITE_DO_CORPO + 1];
+        let resposta = construir_app(estado_de_teste())
+            .oneshot(
+                Request::post("/dev/webhook/evolution/t/1")
+                    .header(CONTENT_LENGTH, corpo.len())
+                    .body(Body::from(corpo))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resposta.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]
