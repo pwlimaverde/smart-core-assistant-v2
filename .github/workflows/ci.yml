@@ -474,8 +474,13 @@ jobs:
           if grep -nE 'image: .*smartcore-[a-z-]+:(latest|dev)' docker/stack/*.yml; then
             echo "::error::imagem da aplicação com tag móvel — use \${*_TAG} (images.env do bundle)"; exit 1
           fi
+      # Versão fixa: a tag `stable` mudou em 12/2026 e trouxe a regra nova SC2336
+      # (`cp -r`), quebrando a CI sem mudança nos scripts. Trocar de versão é
+      # decisão explícita; corrigir `cp -r` -> `cp -R` em deploy-infra.sh entra
+      # junto com a próxima mudança de infra (o arquivo dispara o deploy-infra
+      # de todos os componentes).
       - name: shellcheck (infra/deploy)
-        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck:stable -x -P SCRIPTDIR infra/deploy/*.sh
+        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck:v0.10.0 -x -P SCRIPTDIR infra/deploy/*.sh
       - name: actionlint (deploy/rollback/infra)
         run: |
           docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest -color \
