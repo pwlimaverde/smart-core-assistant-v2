@@ -475,7 +475,9 @@ jobs:
             echo "::error::imagem da aplicação com tag móvel — use \${*_TAG} (images.env do bundle)"; exit 1
           fi
       - name: shellcheck (infra/deploy)
-        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck:stable -x -P SCRIPTDIR infra/deploy/*.sh
+        # Versão FIXA: a tag `stable` mudou e passou a reprovar código que não tinha
+        # mudado (SC2336, 2026-12-06). Atualizar = trocar a tag e corrigir os achados.
+        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck:v0.12.0 -x -P SCRIPTDIR infra/deploy/*.sh
       - name: actionlint (deploy/rollback/infra)
         run: |
           docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest -color \
