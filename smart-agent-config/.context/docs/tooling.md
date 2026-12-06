@@ -75,7 +75,7 @@ padrão) faz **uma** chamada ao Jev por mensagem e decide em código:
 | Modo (`/roteador <modo>`) | O que faz |
 |---|---|
 | `skills` (padrão) | Só o seletor: injeta o caminho da skill escolhida; o Claude a lê. Não repete a instrução na mesma sessão. |
-| `on` | Seletor + delegação: a sessão principal (no Haiku, `/model haiku`) delega ao especialista com `model:` do nível, passando o caminho da skill ao subagente. |
+| `on` | Seletor + delegação: a sessão principal (no Haiku, `/model haiku`) é **só coordenadora** e delega ao especialista com `model:` do nível, passando o caminho da skill ao subagente. |
 | `off` | Nada. |
 
 `/roteador status` mostra o modo, se a chave chega ao gancho e a última decisão.
@@ -88,6 +88,16 @@ opção mais robusta, com o motivo registrado em uma linha) e conclusão só dep
 executar tudo, conferir e revisar. As proibições de produção e de gasto continuam
 valendo. A regra não muda a decisão do roteador. Vale para a sessão local e para a do
 servidor (o gancho é o mesmo arquivo versionado).
+
+**Papel do coordenador** (`REGRA_COORDENADOR` em `roteador.py`, só no modo `on`): em
+toda decisão — qualquer nível, com ou sem skill, entregável texto ou não, continuação
+ou não — a sessão principal não responde, não pesquisa, não edita e não executa nada
+para atender à mensagem; toda interação, inclusive pergunta curta, vai a um subagente
+com o `model` indicado, e a sessão principal só distribui, acompanha (SendMessage) e
+devolve o resultado. Pesquisar, executar, conferir e revisar (da regra do dono) são
+exigidos do subagente. Esse parágrafo não é repassado ao subagente. No modo `skills`
+ele não entra, porque esse modo não delega. A exceção continua sendo o atalho `>>`,
+pedido explícito do dono para a sessão principal responder direto.
 
 **Atalhos** (no início da mensagem): `>>` passa direto; `#rapido`, `#padrao`,
 `#profundo` forçam o nível; `$<slug>` força a skill; `/slug` (stub de comando) usa a
