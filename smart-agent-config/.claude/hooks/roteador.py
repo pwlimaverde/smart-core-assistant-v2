@@ -712,6 +712,16 @@ def contexto_para_claude(modo: str, d: dict, ja_indicada: bool) -> str:
 # por limite de uso (mesmo valor de `continuidade.MARCA`).
 MARCA_CONTINUIDADE = "[continuidade]"
 
+# Início do "prompt" que o Claude Code entrega sem ser pedido do usuário: retorno de
+# subagente, notificação de tarefa e mensagem de outra sessão (o relatório de uma
+# retomada em fork chega à sessão original assim). Usado também pelo `continuidade.py`.
+PREFIXOS_RETORNO_INTERNO = (
+    "<agent-message",
+    "<task-notification",
+    "[Subagent hand-back]",
+    "<cross-session-message",
+)
+
 INSTRUCAO_RETOMADA = (
     "[retomada] Esta mensagem é a retomada automática depois de um limite de uso, não um "
     "pedido novo. Continue a tarefa da decisão acima: retome o subagente existente com "
@@ -812,7 +822,7 @@ def processar(entrada: dict, config: dict, *, seco: bool = False) -> tuple[dict,
     # texto como "prompt", mas não é pedido do usuário — nem chama o Jev, nem
     # conta como `anterior` para continuação (ver `ler_ultima_decisao`).
     texto_bruto = prompt.strip()
-    if texto_bruto.startswith(("<agent-message", "<task-notification", "[Subagent hand-back]")):
+    if texto_bruto.startswith(PREFIXOS_RETORNO_INTERNO):
         return base | {"atalho": "retorno_interno"}, ""
 
     if modo == "off":

@@ -44,9 +44,15 @@ from pathlib import Path
 DIR_HOOKS = Path(__file__).resolve().parent
 sys.path.insert(0, str(DIR_HOOKS))
 try:
-    from roteador import MACHINE_PREFIX, mascarar
+    from roteador import MACHINE_PREFIX, PREFIXOS_RETORNO_INTERNO, mascarar
 except Exception:  # noqa: BLE001 - sem o roteador, segue com máscara mínima
     MACHINE_PREFIX = os.getenv("ROTEADOR_MACHINE") or "LOCAL"
+    PREFIXOS_RETORNO_INTERNO = (
+        "<agent-message",
+        "<task-notification",
+        "[Subagent hand-back]",
+        "<cross-session-message",
+    )
 
     def mascarar(texto: str) -> str:
         return re.sub(r"\b[A-Za-z0-9_\-]{32,}\b", "<valor-longo>", texto)
@@ -614,7 +620,11 @@ def ao_evento(entrada: dict) -> str:
             else:
                 s.update(situacao="em_andamento", tentativas=0, limite=None, primeira_deteccao=None)
                 # "ok", "continue", "sim": não apagam o pedido que descreve a tarefa.
-                if len(prompt.strip()) >= 20 or not s.get("pedido"):
+                # Retorno de subagente/notificação de tarefa também não: o Claude Code o
+                # entrega como prompt, mas não é pedido do dono (em 07/12 um
+                # `<task-notification>` de falha virou o "último pedido" da retomada).
+                interno = prompt.lstrip().startswith(PREFIXOS_RETORNO_INTERNO)
+                if not interno and (len(prompt.strip()) >= 20 or not s.get("pedido")):
                     s.update(pedido=resumo(prompt), pedido_em=iso(agora()))
             if not origem:
                 contexto = avisos_pendentes(estado, cfg, _proj(s))
@@ -671,16 +681,35 @@ def sessao_viva(sid: str) -> dict | None:
     return None
 
 
-def instrucao(s: dict, cfg: dict) -> str:
+def instrucao(s: dict, cfg: dict, *, origem: str | None = None, nome: str | None = None) -> str:
+    """Mensagem da retomada. Com `origem`, a retomada roda em fork da sessão `origem`, viva."""
     limite = s.get("limite") or {}
-    return (
+    texto = (
         f"{MARCA} Retomada automática: esta sessão parou por {limite.get('erro', 'limite')} em "
         f"{hora_local(de_iso(limite.get('detectado_em')))} e o horário de retomada chegou "
         f"(tentativa {s.get('tentativas', 0)} de {cfg['max_tentativas']}). Continue a tarefa pendente "
         "de onde parou, sem refazer o que já foi concluído. Último pedido do usuário: "
         f'"{s.get("pedido") or "não registrado; use o histórico desta conversa"}". Antes de agir, confira o '
-        "estado real (git status, arquivos, tarefas e subagentes); subagentes parados por limite "
-        "devem ser retomados com SendMessage. Ao terminar, entregue o relatório final normalmente."
+        "estado real (git status, arquivos, tarefas e subagentes). "
+    )
+    if not origem:
+        return texto + (
+            "Subagentes parados por limite devem ser retomados com SendMessage. "
+            "Ao terminar, entregue o relatório final normalmente."
+        )
+    # Fork: o dono acompanha a sessão original (Remote Control), não esta. Sem o
+    # envio abaixo, o resultado fica numa sessão que ele não vê e a retomada parece
+    # não ter acontecido (caso de 07/12: fork 3045479b, original df41a785).
+    apelido = f' (nome "{nome}")' if nome else ""
+    subagentes = Path(s["transcript"]).with_suffix("") / "subagents" if s.get("transcript") else None
+    return texto + (
+        f"Esta é uma sessão nova (fork) da sessão {origem}{apelido}, que segue aberta e é onde o dono "
+        "acompanha o trabalho. Os subagentes abertos lá não são retomáveis daqui com SendMessage: "
+        "abra um novo com o mesmo especialista e modelo e passe o contexto"
+        + (f" (o transcript deles fica em {subagentes})" if subagentes else "")
+        + ". Ao terminar, entregue o relatório final normalmente e envie-o também à sessão original "
+        f'com SendMessage (to: "{origem}"), com a primeira linha dizendo que é o resultado da retomada '
+        "automática, para o dono vê-lo lá."
     )
 
 
@@ -703,7 +732,7 @@ def localizar_claude(cfg: dict) -> str | None:
     return None
 
 
-def executar_retomada(sid: str, s: dict, cfg: dict, fork: bool) -> dict:
+def executar_retomada(sid: str, s: dict, cfg: dict, fork: bool, nome: str | None = None) -> dict:
     claude = localizar_claude(cfg)
     if not claude:
         return {"ok": False, "motivo": "claude_nao_encontrado"}
@@ -714,7 +743,7 @@ def executar_retomada(sid: str, s: dict, cfg: dict, fork: bool) -> dict:
         comando.append("--fork-session")
     if cfg.get("permissao"):
         comando += ["--permission-mode", cfg["permissao"]]
-    comando.append(instrucao(s, cfg))
+    comando.append(instrucao(s, cfg, origem=sid if fork else None, nome=nome))
     ambiente = dict(os.environ)
     ambiente[ENV_ORIGEM] = sid
     try:
@@ -858,8 +887,9 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
             f"tentativa {s['tentativas']}/{cfg['max_tentativas']}).",
         )
         copia = dict(s)
+        nome = str(viva.get("name") or "")[:80] if viva else ""
 
-    resultado = executar_retomada(sid, copia, cfg, fork)
+    resultado = executar_retomada(sid, copia, cfg, fork, nome or None)
 
     with estado_travado() as estado:
         s = estado["sessoes"].get(sid) or copia

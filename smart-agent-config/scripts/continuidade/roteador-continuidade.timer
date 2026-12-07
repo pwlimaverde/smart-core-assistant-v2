@@ -1,11 +1,12 @@
-# A cada 15 min: a verificação é local (lê um JSON, sem chamada de API), então
+# A cada 5 min: a verificação é local (lê um JSON, sem chamada de API), então
 # um intervalo curto reduz o tempo parado depois do reset sem custo de limite.
+# Com 15 min, um reset às 22:20 só era tratado às 22:30 (caso de 06/12).
 [Unit]
 Description=Agenda o verificador da continuidade do Claude Code
 
 [Timer]
 OnBootSec=3min
-OnCalendar=*:0/15
+OnCalendar=*:0/5
 Persistent=true
 AccuracySec=30s
 

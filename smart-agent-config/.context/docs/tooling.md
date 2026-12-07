@@ -154,12 +154,18 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
   pedido (mascarado, 400 caracteres), e `Stop` marca a tarefa como concluída.
 - **Agendador do sistema** (sobrevive ao fim da sessão, ao contrário de
   `CronCreate`/`ScheduleWakeup`/`/loop`, que só disparam com a sessão aberta): systemd
-  timer `roteador-continuidade.timer` no VPS e a tarefa `\SmartCore\RoteadorContinuidade`
-  no Windows, **a cada 15 min**. A verificação é local, lê um JSON e não chama a API.
+  timer `roteador-continuidade.timer` no VPS (**a cada 5 min**) e a tarefa
+  `\SmartCore\RoteadorContinuidade` no Windows (**a cada 15 min**). A verificação é local, lê um JSON e não chama a API.
   Vencido o horário, roda `claude -p --resume <sessão> --output-format json "<[continuidade] …>"`:
   - **no lugar**, se nenhum processo segura a sessão;
   - com **`--fork-session`**, se a sessão está viva. É o caso do Remote Control, que
     roda `--print --sdk-url`. Duas escritas no mesmo transcript perdem mensagens.
+    O dono acompanha a sessão original, não o fork: a instrução manda o fork abrir
+    subagente novo (os da original não são retomáveis de lá) e, ao terminar, enviar o
+    relatório à sessão original com `SendMessage` (cross-session). Se a original estiver
+    em outro modo de permissão, a mensagem fica para aprovação do dono, mas aparece lá.
+    Retorno de subagente, notificação de tarefa e mensagem de outra sessão não
+    substituem o "último pedido" registrado.
   - **Sessão interativa viva** (`entrypoint` `cli`): primeiro uma carência de 20 min
     para o auto-continue nativo. A notificação `quota_auto_resume_fired` ou o
     transcript andando cancelam a nossa retomada.
