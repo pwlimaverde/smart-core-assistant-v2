@@ -410,8 +410,19 @@ pub async fn handle_webhook(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    let Ok(corpo) = serde_json::from_slice::<serde_json::Value>(&body) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    // A assinatura confere, então o corpo veio da Meta: recusar sem registro
+    // perdia o evento (a Meta desiste depois das repetições) sem rastro.
+    let corpo = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(c) => c,
+        Err(erro) => {
+            tracing::warn!(
+                app,
+                tamanho_bytes = body.len(),
+                erro = %erro,
+                "webhook da Meta assinado, mas o corpo não é JSON; evento recusado (400)"
+            );
+            return StatusCode::BAD_REQUEST.into_response();
+        }
     };
 
     let mut falhou = false;
