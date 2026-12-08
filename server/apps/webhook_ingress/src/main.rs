@@ -69,6 +69,22 @@ pub(crate) fn registrar_recusa_do_corpo(
     status
 }
 
+/// Registra o corpo que não é JSON (WARN) e devolve 400.
+///
+/// O parse vem antes da validação do token, então qualquer remetente chega aqui:
+/// é erro de quem enviou, não do serviço. Em ERROR, sonda e varredura sujavam o
+/// sinal de erro — o gate de cutover do `infra/deploy/deploy.sh` manda de
+/// propósito um corpo inválido e deixava um ERROR a cada deploy da dev.
+pub(crate) fn registrar_corpo_invalido(tamanho: usize, erro: &serde_json::Error) -> StatusCode {
+    tracing::warn!(
+        rota = "/webhook/{provider}/{tenant_id}/{instance_id}",
+        tamanho_bytes = tamanho,
+        erro = %erro,
+        "webhook recusado: corpo não é JSON (remetente não autenticado)"
+    );
+    StatusCode::BAD_REQUEST
+}
+
 /// WARN para corpo aceito mas grande. Provedor, tenant e instância já estão no
 /// span do handler; aqui vão a rota, o tamanho e o teto.
 fn avisar_corpo_grande(tamanho: usize) -> bool {
@@ -450,10 +466,8 @@ async fn handle_webhook(
     };
     let tamanho_do_corpo = body.len();
 
-    let raw: serde_json::Value = serde_json::from_slice(&body).map_err(|e| {
-        tracing::error!("Falha ao parsear body do webhook: {:?}", e);
-        StatusCode::BAD_REQUEST
-    })?;
+    let raw: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|e| registrar_corpo_invalido(tamanho_do_corpo, &e))?;
 
     let event_type = raw.get("event").and_then(|e| e.as_str()).unwrap_or("");
     tracing::Span::current().record("event_type", event_type);
@@ -1557,6 +1571,38 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Subscriber mínimo que guarda o nível de cada evento emitido.
+    struct Niveis(Arc<std::sync::Mutex<Vec<tracing::Level>>>);
+
+    impl tracing::Subscriber for Niveis {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, evento: &tracing::Event<'_>) {
+            self.0.lock().unwrap().push(*evento.metadata().level());
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    /// Corpo que não é JSON (o do gate de cutover do deploy, por exemplo) é 400
+    /// e vai para o log em WARN, nunca em ERROR: é erro de quem enviou.
+    #[test]
+    fn corpo_que_nao_e_json_e_400_em_warn() {
+        let niveis = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let erro = serde_json::from_slice::<serde_json::Value>(b"gate-de-cutover").unwrap_err();
+        let status = tracing::subscriber::with_default(Niveis(niveis.clone()), || {
+            registrar_corpo_invalido(15, &erro)
+        });
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(*niveis.lock().unwrap(), vec![tracing::Level::WARN]);
     }
 
     /// O pedido de bloqueio só é reconhecido (para o aviso do boot) com `"true"`;
