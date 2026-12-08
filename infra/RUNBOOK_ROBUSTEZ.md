@@ -208,7 +208,7 @@ fallback para uma instância só em ambientes de teste.
 
 **Incidente (achado em 08/12/2026).** Um `apt` de 01/11/2026 00:38 foi
 interrompido no meio do `configure` (o host reiniciou). Desde então o dpkg ficou
-com 17 pacotes em `unpacked`/`half-configured` — entre eles o `docker-ce` — e o
+com 26 pacotes em `unpacked`/`half-configured` — entre eles o `docker-ce` — e o
 `unattended-upgrades` não instalou mais nada: 37 dias sem patch de segurança, 75
 pacotes pendentes, sem alerta nenhum. O sintoma só aparece se alguém olhar.
 
@@ -231,7 +231,8 @@ apt-mark showhold             # pacotes segurados de propósito
    com `exit 101`, removido ao fim (o `trap` remove mesmo em erro), e
    `NEEDRESTART_SUSPEND=1`.
 3. `dpkg --configure -a`, depois `apt-get -s upgrade` (simulação) e
-   `unattended-upgrade -v` (só origens de segurança da allowlist).
+   `unattended-upgrade -v` (só origens de segurança da allowlist): 101 pacotes
+   instalados; ficaram 23 de `-updates` (não segurança), fora da allowlist.
 4. `apt-mark hold docker-ce docker-ce-cli containerd.io docker-compose-plugin`:
    atualizar o Docker é decisão separada, com janela própria.
 5. Validação: `dpkg --audit` vazio, `apt-get check` = 0, 50 containers, nenhum
