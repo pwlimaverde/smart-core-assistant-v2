@@ -43,7 +43,7 @@ trap 'rm -rf "$TMP"' EXIT
 cp "$REPO/docker/stack/docker-compose.base.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.override.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.vars" "$TMP/"
-cp -r "$REPO/docker/backup" "$REPO/docker/init-scripts" "$TMP/"
+cp -R "$REPO/docker/backup" "$REPO/docker/init-scripts" "$TMP/"
 cp "$IMAGENS" "$TMP/images.env"
 # Lista de migrações desta versão: o rollback compara com a do bundle em uso
 # para recusar voltar para uma versão que não conhece o schema atual.

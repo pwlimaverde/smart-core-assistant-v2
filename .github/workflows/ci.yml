@@ -477,9 +477,8 @@ jobs:
       # Imagem fixa por digest: a `stable` que passou até 02/12/2026. A tag
       # `stable` mudou e trouxe a regra nova SC2336 (`cp -r`), quebrando a CI sem
       # mudança nos scripts (a v0.10.0 é antiga demais: acusa SC2015). Trocar de
-      # versão é decisão explícita; corrigir `cp -r` -> `cp -R` (deploy-infra.sh e
-      # bundle.sh) entra junto com a próxima mudança de infra (deploy-infra.sh
-      # dispara o deploy-infra de todos os componentes).
+      # versão é decisão explícita. Os `cp -r` de deploy-infra.sh e bundle.sh já
+      # viraram `cp -R` (fix/shellcheck-infra), então a troca não reprova mais por isso.
       - name: shellcheck (infra/deploy)
         run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh
       - name: actionlint (deploy/rollback/infra)
