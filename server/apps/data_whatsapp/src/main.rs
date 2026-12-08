@@ -2495,6 +2495,20 @@ async fn handler_download_whatsapp_media(state: AppState, env: Envelope) -> Enve
         }
     };
 
+    // Tamanho declarado acima do teto: recusa antes de consultar a instância e de
+    // pedir o arquivo à Evolution (antes baixava inteiro para só depois medir).
+    // Limite de tamanho (env, default 20 MB — abaixo do teto de 25 MB das APIs
+    // de transcrição). Acima do limite é erro tratável, nunca pânico.
+    let max_bytes = limite_midia_bytes();
+    if let Some(declarado) = excede_limite_declarado(&payload, message, max_bytes) {
+        return erro(
+            error_core::AppError::Validation(format!(
+                "mídia excede o limite de {max_bytes} bytes (declarado {declarado})"
+            )),
+            &env,
+        );
+    }
+
     let instance = match chamar_data_postgres(
         "GetWhatsappInstance",
         &env.tenant_id,
@@ -2553,9 +2567,8 @@ async fn handler_download_whatsapp_media(state: AppState, env: Envelope) -> Enve
 
     match downloader.download_media(name, &api_key_sec, message).await {
         Ok(res) => {
-            // Limite de tamanho (env, default 20 MB — abaixo do teto de 25 MB das APIs
-            // de transcrição). Acima do limite é erro tratável, nunca pânico.
-            let max_bytes = limite_midia_bytes();
+            // Checagem pós-download continua: `fileLength` ausente, errado ou de
+            // um pedido antigo não pode deixar passar mídia acima do teto.
             let bytes_estimados = bytes_estimados_base64(res.base64.len());
             if bytes_estimados > max_bytes {
                 return erro(
@@ -3205,6 +3218,41 @@ fn limite_midia_bytes() -> u64 {
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(20 * 1024 * 1024)
+}
+
+/// Inteiro não negativo vindo como número ou string (`"123"`); o resto é `None`.
+fn como_tamanho(v: &serde_json::Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+}
+
+/// Tamanho declarado da mídia: `file_length` do pedido (worker novo) ou, sem ele
+/// (`null`/ausente — worker antigo), o `fileLength` do sub-objeto da mensagem
+/// (`imageMessage`, `videoMessage`…). Sem nenhum dos dois, `None`.
+fn tamanho_declarado_midia(
+    payload: &serde_json::Value,
+    message: &serde_json::Value,
+) -> Option<u64> {
+    if let Some(n) = payload.get("file_length").and_then(como_tamanho) {
+        return Some(n);
+    }
+    for sub in message.as_object()?.values() {
+        if let Some(n) = sub.get("fileLength").and_then(como_tamanho) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// `Some(tamanho)` quando o tamanho declarado passa do teto (recusa antes do
+/// download). No limite exato ou sem tamanho declarado, segue para o download.
+fn excede_limite_declarado(
+    payload: &serde_json::Value,
+    message: &serde_json::Value,
+    max_bytes: u64,
+) -> Option<u64> {
+    tamanho_declarado_midia(payload, message)
+        .filter(|n| *n > max_bytes)
 }
 
 /// Estima os bytes decodificados a partir do comprimento de uma string base64
@@ -4347,6 +4395,32 @@ mod tests {
 
         pg_handle_fake.abort();
         pg_handle.abort();
+    }
+
+    /// C4 (08/12): recusa antes do download por `file_length` do pedido ou pelo
+    /// `fileLength` da mensagem; número, string, ausente e limite exato.
+    #[test]
+    fn excede_limite_declarado_recusa_antes_do_download() {
+        fn recusa(p: &serde_json::Value, m: &serde_json::Value) -> Option<u64> {
+            excede_limite_declarado(p, m, 1000)
+        }
+        let msg_sem = serde_json::json!({ "videoMessage": { "mimetype": "video/mp4" } });
+        let msg_grande = serde_json::json!({ "videoMessage": { "fileLength": "1001" } });
+        // `file_length` do pedido, como número e como string.
+        let pedido_num = serde_json::json!({ "id": 1, "file_length": 1001 });
+        let pedido_str = serde_json::json!({ "id": 1, "file_length": "1001" });
+        assert_eq!(recusa(&pedido_num, &msg_sem), Some(1001));
+        assert_eq!(recusa(&pedido_str, &msg_sem), Some(1001));
+        // Limite exato passa.
+        let exato = serde_json::json!({ "id": 1, "file_length": 1000 });
+        assert_eq!(recusa(&exato, &msg_grande), None);
+        // Pedido antigo (sem o campo) ou `null`: vale o `fileLength` da mensagem.
+        let antigo = serde_json::json!({ "id": 1 });
+        let nulo = serde_json::json!({ "id": 1, "file_length": null });
+        assert_eq!(recusa(&antigo, &msg_grande), Some(1001));
+        assert_eq!(recusa(&nulo, &msg_grande), Some(1001));
+        // Nada declarado: segue para o download (checagem pós-download vale).
+        assert_eq!(recusa(&antigo, &msg_sem), None);
     }
 
     #[test]

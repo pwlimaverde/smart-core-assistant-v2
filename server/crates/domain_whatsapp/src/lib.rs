@@ -96,6 +96,17 @@ fn extrair_meta_midia(sub: &serde_json::Value) -> (Option<String>, Option<i64>) 
     (mime, size)
 }
 
+/// Tamanho declarado (`fileLength`) do sub-objeto de mídia, em bytes.
+///
+/// O WhatsApp manda como string (`"123"`) ou número; ausente, vazio, negativo ou
+/// não numérico vira `None` — quem decide trata como desconhecido e baixa, com a
+/// checagem depois do download valendo como antes.
+pub fn file_length_declarado(sub: &serde_json::Value) -> Option<u64> {
+    let v = sub.get("fileLength")?;
+    v.as_u64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+}
+
 /// O JID da conversa, com o telefone no lugar do LID quando o provedor o manda.
 ///
 /// Conversas endereçadas por LID (`…@lid`) trazem no `remoteJid` um identificador
@@ -492,6 +503,27 @@ impl NormalizedMessage {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn fl(v: serde_json::Value) -> Option<u64> {
+        file_length_declarado(&v)
+    }
+
+    #[test]
+    fn file_length_declarado_aceita_numero_e_string() {
+        assert_eq!(fl(json!({ "fileLength": 1234 })), Some(1234));
+        assert_eq!(fl(json!({ "fileLength": "1234" })), Some(1234));
+        assert_eq!(fl(json!({ "fileLength": " 77 " })), Some(77));
+    }
+
+    #[test]
+    fn file_length_declarado_ausente_ou_invalido_e_none() {
+        assert_eq!(fl(json!({ "mimetype": "video/mp4" })), None);
+        assert_eq!(fl(json!({ "fileLength": null })), None);
+        assert_eq!(fl(json!({ "fileLength": "" })), None);
+        assert_eq!(fl(json!({ "fileLength": "abc" })), None);
+        assert_eq!(fl(json!({ "fileLength": -5 })), None);
+        assert_eq!(fl(serde_json::Value::Null), None);
+    }
 
     #[test]
     fn test_parse_text_message() {
