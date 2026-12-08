@@ -213,12 +213,23 @@ def skill_ja_indicada(session_id: str, skill: str) -> bool:
     return False
 
 
+def _abrir_log_privado(caminho: Path):
+    """Abre o log para acréscimo com modo 600: ele cita pedidos e comandos do dono."""
+    fd = os.open(caminho, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    if hasattr(os, "fchmod"):  # arquivo antigo, criado com 644 antes desta regra
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
 def registrar(config: dict, decisao: dict) -> None:
     try:
         DIR_ESTADO.mkdir(parents=True, exist_ok=True)
         if ARQ_LOG.exists() and ARQ_LOG.stat().st_size > config.get("log_max_bytes", 5242880):
             ARQ_LOG.replace(ARQ_LOG.with_suffix(".jsonl.1"))
-        with ARQ_LOG.open("a", encoding="utf-8") as arq:
+        with _abrir_log_privado(ARQ_LOG) as arq:
             arq.write(json.dumps(decisao, ensure_ascii=False) + "\n")
     except OSError:
         pass

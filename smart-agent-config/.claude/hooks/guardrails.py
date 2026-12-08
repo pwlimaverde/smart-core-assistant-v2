@@ -27,6 +27,14 @@ Nega:
 
 Permite push comum, tags `-beta.N` e `-rc.N` e `docker system prune`.
 
+Texto não é execução (lista de permitidos, nada além dela): antes de casar os
+padrões, saem do comando a mensagem de `git commit -m/-F` e o corpo de heredoc
+passado a `git commit -F -`, `cat > arquivo`, `tee arquivo`, `$(cat <<…)` de
+`git commit -m`/`gh pr|issue … --body` e a script Python que o `ast` prova sem
+rede, processo nem execução dinâmica. Heredoc de `bash`, `sh`, `psql`, `node`,
+Python com rede ou qualquer outro consumidor continua analisado; heredoc sem
+aspas com `$(…)`/crase no corpo também (o shell expande antes de entregar).
+
 Contrato: stdin com o JSON do Claude Code (`tool_name`, `tool_input`); stdout
 com `hookSpecificOutput.permissionDecision = "deny"` e o motivo, ou nada.
 Falha aberta: qualquer erro interno deixa a ferramenta seguir (as regras acima
@@ -36,6 +44,7 @@ para `.claude/roteador/guardrails.jsonl`, com o comando mascarado.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -79,6 +88,25 @@ OPCOES_COM_VALOR = {"-u", "-g", "-U", "-C", "-D", "-h", "-p", "-r", "-t", "-n", 
 PREFIXOS_IGNORADOS = {"sudo", "command", "exec", "time", "nice", "nohup", "env", "timeout"}
 LISTAGEM_TAG = {"-l", "--list", "-n", "--contains", "--no-contains", "--points-at",
                 "--merged", "--no-merged", "-v", "--verify"}
+# Operador de heredoc (`<<EOF`, `<<-EOF`, `<<'EOF'`, `<< "EOF"`); `<<<` é here-string.
+# Substituição de comando (`$(…)` sem aninhamento, crase): analisada como comando aninhado.
+RE_SUBSTITUICAO = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+RE_HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?!<)")
+# `$(cat <<EOF …)` cujo texto vira mensagem de commit ou corpo de PR/issue.
+RE_CAT_DE_MENSAGEM = re.compile(
+    r"(?:\bgit\b.*\bcommit\b.*(?:\s-[A-Za-z]*m|--message)|\bgh\s+(?:pr|issue)\s+(?:create|edit|comment)\b.*"
+    r"(?:\s-b|--body))[\s=]*\"?\$\(\s*cat\s*$"
+)
+# Python provado sem rede: só estes módulos e nenhuma porta de execução dinâmica.
+MODULOS_PY_PERMITIDOS = {
+    "__future__", "pathlib", "json", "re", "sys", "textwrap", "collections", "itertools", "functools",
+    "datetime", "typing", "dataclasses", "string", "difflib", "math", "csv", "hashlib", "glob",
+    "fnmatch", "tomllib", "unicodedata", "pprint", "operator", "enum",
+}
+NOMES_PY_PROIBIDOS = {"__import__", "eval", "exec", "compile", "__builtins__", "globals", "locals", "vars",
+                      "getattr", "setattr", "breakpoint", "__loader__", "__spec__"}
+ATRIBUTOS_PY_PROIBIDOS = {"__globals__", "__subclasses__", "__builtins__", "__import__", "__dict__",
+                          "__loader__", "__spec__", "modules", "__code__"}
 
 
 # ----------------------------------------------------------- utilidades
@@ -275,7 +303,13 @@ def _regra_api_github(segmentos: list[list[str]], comando: str) -> str | None:
         motivo = _classificar_workflow(alvo)
         if motivo:
             return f"dispatch pela API: {motivo}"
-    if RE_PENDING.search(comando) and any(escrita for _, escrita in chamadas):
+    # Interpretador lendo a script de um heredoc: o código está nos segmentos
+    # seguintes, então a escrita é procurada no comando inteiro.
+    heredoc_de_interpretador = any(
+        t and RE_INTERPRETADOR.match(Path(t[0]).name) and any("<<" in a for a in t[1:]) for t in segmentos
+    )
+    escrita = any(e for _, e in chamadas) or (heredoc_de_interpretador and bool(RE_ESCRITA_SCRIPT.search(comando)))
+    if RE_PENDING.search(comando) and escrita:
         return "aprovar ou rejeitar deploy pendente (environment prod) é exclusivo do dono"
     return None
 
@@ -390,6 +424,138 @@ def _prod_no_ambiente(cwd: str | None) -> bool:
     return any(RE_PROD.search(os.environ.get(v) or "") for v in ("COMPOSE_PROJECT_NAME", "COMPOSE_FILE"))
 
 
+# ------------------------------------------------- texto que não é execução
+def _python_sem_rede(codigo: str) -> bool:
+    """A script Python só importa módulos da lista e não tem porta de execução dinâmica.
+
+    Não parseia (ou é outra linguagem) = não provada = continua analisada.
+    """
+    try:
+        arvore = ast.parse(codigo)
+    except (SyntaxError, ValueError):
+        return False
+    for no in ast.walk(arvore):
+        if isinstance(no, ast.Import):
+            modulos = [a.name for a in no.names]
+        elif isinstance(no, ast.ImportFrom):
+            modulos = [no.module or ""] if not no.level else [""]
+        else:
+            modulos = []
+        if any(m.split(".")[0] not in MODULOS_PY_PERMITIDOS for m in modulos):
+            return False
+        if isinstance(no, ast.Name) and no.id in NOMES_PY_PROIBIDOS:
+            return False
+        if isinstance(no, ast.Attribute) and no.attr in ATRIBUTOS_PY_PROIBIDOS:
+            return False
+    return True
+
+
+def _alvo_de_redirecao(tokens: list[str]) -> str | None:
+    """Arquivo de `> f`, `>> f`, `>f`; `None` sem redirecionamento de saída."""
+    for i, t in enumerate(tokens):
+        if t in (">", ">>", "1>", "1>>"):
+            return tokens[i + 1] if i + 1 < len(tokens) else None
+        m = re.match(r"^1?>>?(?!&)(.+)$", t)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _heredoc_so_texto(antes: str, depois: str, aspas: bool, corpo: str, restante: str) -> bool:
+    """O corpo do heredoc é só texto (ou Python provado sem rede) para o consumidor da lista.
+
+    `antes`/`depois`: a linha do operador, sem ele; `restante`: o comando depois do corpo.
+    """
+    if not aspas and re.search(r"\$\(|`", corpo):
+        return False  # heredoc sem aspas: o shell executa `$(…)` do corpo antes de entregar
+    if RE_CAT_DE_MENSAGEM.search(antes):
+        return True
+    # Consumidor = comando simples onde está o operador; pipe depois dele leva o corpo adiante.
+    seg_antes = SEPARADORES.split(antes)[-1]
+    sep_depois = SEPARADORES.search(depois)
+    if sep_depois and sep_depois.group(0) == "|":
+        return False
+    seg_depois = depois[: sep_depois.start()] if sep_depois else depois
+    tokens = _sem_prefixos(_tokens(f"{seg_antes} {seg_depois}"))
+    if not tokens:
+        return False
+    programa, args = Path(tokens[0]).name, tokens[1:]
+    if programa == "git":
+        sub, resto = _subcomando_git(args)
+        if sub != "commit":
+            return False
+        return any(
+            (re.fullmatch(r"-[A-Za-z]*F|--file", a) and i + 1 < len(resto) and resto[i + 1] == "-")
+            or a == "--file=-"
+            for i, a in enumerate(resto)
+        )
+    if programa in ("cat", "tee"):
+        arquivos = [_alvo_de_redirecao(args)] if programa == "cat" else [a for a in args if not a.startswith("-")]
+        arquivos = [a for a in arquivos if a]
+        # Sem arquivo o texto vai para a saída; arquivo usado depois pode ser executado.
+        return bool(arquivos) and not any(Path(a).name in restante for a in arquivos)
+    if re.fullmatch(r"python[\d.]*", programa):
+        # Só a script do próprio heredoc (`python3 -`, `python3 -u`); com arquivo ou -c, o corpo é dado de outro programa.
+        if any(a not in ("-", "-u", "-I", "-B", "-E", "-s", "-S") for a in args):
+            return False
+        return _python_sem_rede(corpo)
+    return False
+
+
+def _sem_corpos_de_texto(comando: str) -> str:
+    """Tira o corpo dos heredocs que `_heredoc_so_texto` prova serem texto; o resto fica."""
+    if "<<" not in comando:
+        return comando
+    linhas = comando.split("\n")
+    saida: list[str] = []
+    i = 0
+    while i < len(linhas):
+        linha = linhas[i]
+        saida.append(linha)
+        i += 1
+        for m in RE_HEREDOC.finditer(linha):
+            tira_tab, aspas, delim = m.group(1) == "-", bool(m.group(2)), m.group(3)
+            corpo, fechou = [], False
+            while i < len(linhas):
+                atual = linhas[i]
+                i += 1
+                if (atual.lstrip("\t") if tira_tab else atual) == delim:
+                    fechou = True
+                    break
+                corpo.append(atual)
+            texto = "\n".join(corpo)
+            restante = "\n".join(linhas[i:])
+            if fechou and _heredoc_so_texto(linha[: m.start()], linha[m.end():], aspas, texto, restante):
+                saida.append(delim)
+            else:
+                saida.extend(corpo)
+                if fechou:
+                    saida.append(delim)
+    return "\n".join(saida)
+
+
+def _sem_mensagem_de_commit(tokens: list[str]) -> list[str]:
+    """`git commit` sem o valor de `-m/--message/-F/--file` (texto, não execução)."""
+    if not tokens or Path(tokens[0]).name != "git":
+        return tokens
+    sub, resto = _subcomando_git(tokens[1:])
+    if sub != "commit":
+        return tokens
+    inicio = len(tokens) - len(resto)
+    saida, i = tokens[:inicio], 0
+    while i < len(resto):
+        a = resto[i]
+        if a in ("--message", "--file") or re.fullmatch(r"-[A-Za-z]*[mF]", a):
+            i += 2
+            continue
+        if a.startswith(("--message=", "--file=")) or re.fullmatch(r"-[A-Za-z]*[mF].+", a):
+            i += 1
+            continue
+        saida.append(a)
+        i += 1
+    return saida
+
+
 def analisar_bash(comando: str, profundidade: int = 0, cwd: str | None = None,
                   prod_externo: bool = False) -> str | None:
     """Motivo da negação, ou None.
@@ -399,7 +565,11 @@ def analisar_bash(comando: str, profundidade: int = 0, cwd: str | None = None,
     """
     if not comando or profundidade > 3:
         return None
-    segmentos = [_sem_prefixos(t) for t in _segmentos(comando)]
+    # Texto não é execução: corpo de heredoc provado texto e mensagem de commit saem
+    # antes de qualquer padrão (lista de permitidos em `_heredoc_so_texto`).
+    brutos = [_sem_mensagem_de_commit(t) for t in _segmentos(_sem_corpos_de_texto(comando))]
+    comando = "\n".join(" ".join(t) for t in brutos)
+    segmentos = [_sem_prefixos(t) for t in brutos]
     # Projeto/caminho de prod em QUALQUER parte do comando (inclusive `VAR=…` que
     # `_sem_prefixos` tira e `cd` encadeado), no cwd ou herdado do comando externo.
     prod_contexto = prod_externo or bool(RE_PROD.search(comando)) or (profundidade == 0 and _prod_no_ambiente(cwd))
@@ -407,6 +577,10 @@ def analisar_bash(comando: str, profundidade: int = 0, cwd: str | None = None,
     motivo = motivo or _regra_api_github(segmentos, comando)
     if motivo:
         return motivo
+    for par in RE_SUBSTITUICAO.findall(comando):
+        motivo = analisar_bash(par[0] or par[1], profundidade + 1, prod_externo=prod_contexto)
+        if motivo:
+            return motivo
     for bruto in segmentos:
         tokens = bruto
         if not tokens:
@@ -467,6 +641,17 @@ def decidir(entrada: dict) -> str | None:
 
 
 # ------------------------------------------------------------------ saída
+def abrir_log_privado(caminho: Path):
+    """Abre o log para acréscimo com modo 600: ele cita comandos e pode conter segredo."""
+    fd = os.open(caminho, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    if hasattr(os, "fchmod"):  # arquivo antigo, criado com 644 antes desta regra
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
 def registrar(entrada: dict, motivo: str) -> None:
     try:
         sys.path.insert(0, str(DIR_HOOKS))
@@ -487,7 +672,7 @@ def registrar(entrada: dict, motivo: str) -> None:
         ARQ_LOG.parent.mkdir(parents=True, exist_ok=True)
         if ARQ_LOG.exists() and ARQ_LOG.stat().st_size > LOG_MAX_BYTES:
             ARQ_LOG.replace(ARQ_LOG.with_suffix(".jsonl.1"))
-        with ARQ_LOG.open("a", encoding="utf-8") as arq:
+        with abrir_log_privado(ARQ_LOG) as arq:
             arq.write(json.dumps(linha, ensure_ascii=False) + "\n")
     except Exception:  # noqa: BLE001 - log nunca derruba a decisão
         pass

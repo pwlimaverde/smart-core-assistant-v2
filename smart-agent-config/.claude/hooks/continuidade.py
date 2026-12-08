@@ -72,6 +72,8 @@ DIR_SESSOES = DIR_CLAUDE_USUARIO / "sessions"
 MARCA = "[continuidade]"
 # Presente no ambiente do `claude -p` que o verificador dispara.
 ENV_ORIGEM = "ROTEADOR_CONTINUIDADE_ORIGEM"
+# Mesmo limite (sessão, reset) relatado de novo dentro desta janela não vira outro aviso.
+JANELA_DEDUP_AVISO_S = 60
 
 PADRAO = {
     "intervalo_min": 15,  # período do timer; base do backoff sem horário de reset
@@ -250,7 +252,9 @@ def ler_estado() -> dict:
 def gravar_estado(estado: dict) -> None:
     DIR_ESTADO.mkdir(parents=True, exist_ok=True)
     tmp = ARQ_ESTADO.with_name(f"estado.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(estado, ensure_ascii=False, indent=1), encoding="utf-8")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as arq:
+        arq.write(json.dumps(estado, ensure_ascii=False, indent=1))
     for tentativa in range(20):
         try:
             os.replace(tmp, ARQ_ESTADO)
@@ -289,6 +293,17 @@ def podar(estado: dict) -> None:
     estado["avisos"] = estado["avisos"][-30:]
 
 
+def _abrir_log_privado(caminho: Path):
+    """Abre o log para acréscimo com modo 600: ele cita pedidos e comandos do dono."""
+    fd = os.open(caminho, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    if hasattr(os, "fchmod"):  # arquivo antigo, criado com 644 antes desta regra
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
 def registrar_log(evento: str, **dados) -> None:
     DIR_ESTADO.mkdir(parents=True, exist_ok=True)
     try:
@@ -297,7 +312,7 @@ def registrar_log(evento: str, **dados) -> None:
     except OSError:
         pass
     linha = {"em": iso(agora()), "maquina": MACHINE_PREFIX, "evento": evento} | dados
-    with ARQ_LOG.open("a", encoding="utf-8") as arq:
+    with _abrir_log_privado(ARQ_LOG) as arq:
         arq.write(json.dumps(linha, ensure_ascii=False) + "\n")
 
 
@@ -541,6 +556,18 @@ def registrar_limite(estado: dict, s: dict, cfg: dict, erro: str, texto: str | N
     s["carencia_aplicada"] = False
     s["proxima_verificacao"] = iso(calcular_proxima(s, cfg))
     s["historico"].append({"em": iso(detectado), "evento": "limite", "erro": erro, "reset_em": iso(reset)})
+    # Dois ganchos (Stop e StopFailure, ou a notificação da tarefa) relatam o mesmo
+    # limite no mesmo segundo: um aviso por (sessão, reset) a cada JANELA_DEDUP_AVISO_S.
+    ultimo = s.get("ultimo_aviso_limite") or {}
+    avisado_em = de_iso(ultimo.get("em"))
+    if (
+        ultimo.get("reset_em") == iso(reset)
+        and avisado_em
+        and timedelta(0) <= detectado - avisado_em < timedelta(seconds=JANELA_DEDUP_AVISO_S)
+    ):
+        registrar_log("aviso_repetido_suprimido", sid=s["sid"], reset_em=iso(reset))
+        return
+    s["ultimo_aviso_limite"] = {"reset_em": iso(reset), "em": iso(detectado)}
     previsao = hora_local(de_iso(s["proxima_verificacao"]))
     avisar(
         estado,
