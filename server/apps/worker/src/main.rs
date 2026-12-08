@@ -3707,6 +3707,22 @@ fn trace_id_de(traceparent: &str) -> &str {
 /// responde perto do limite.
 const PRAZO_DOWNLOAD_MIDIA: Duration = Duration::from_secs(90);
 
+/// Teto da mídia baixada, em bytes: o mesmo `SMARTCORE_MEDIA_MAX_BYTES` (padrão
+/// 20 MiB) que o data_whatsapp aplica; valor ausente ou inválido cai no padrão.
+fn limite_midia_bytes() -> u64 {
+    std::env::var("SMARTCORE_MEDIA_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(20 * 1024 * 1024)
+}
+
+/// `Some(tamanho)` quando o `fileLength` declarado passa do teto e a mídia deve
+/// ser recusada antes do download. No limite exato ou sem tamanho declarado,
+/// segue (a checagem depois do download no data_whatsapp continua valendo).
+fn excede_limite_declarado(tamanho_declarado: Option<u64>, max_bytes: u64) -> Option<u64> {
+    tamanho_declarado.filter(|n| *n > max_bytes)
+}
+
 /// Prazo do `PutFile` de mídia: 15 s de base + 1 s por MiB de base64, com teto
 /// de 120 s. O data_storage decodifica o base64 e sobe ao R2 numa chamada só; o
 /// tempo cresce com o tamanho, e o prazo padrão (5 s) não cobria vídeo.
@@ -3834,6 +3850,22 @@ async fn processar_pipeline_midia(
         }
     };
 
+    // 0. Mídia declarada acima do teto: recusa antes do download. Baixar para só
+    // depois medir trazia o arquivo inteiro em base64 para a memória (e segurava
+    // uma vaga de transferência) para o data_whatsapp recusar do mesmo jeito.
+    let max_bytes = limite_midia_bytes();
+    let tamanho_declarado = domain_whatsapp::file_length_declarado(&media_payload);
+    if let Some(declarado) = excede_limite_declarado(tamanho_declarado, max_bytes) {
+        span.record("error_code", "download_falhou");
+        tracing::warn!(
+            motivo = "excede_limite",
+            tamanho_declarado = declarado,
+            limite_bytes = max_bytes,
+            "download de mídia recusado antes do RPC: acima do limite; análise ausente"
+        );
+        return;
+    }
+
     // Vaga na etapa que segura o binário (download + upload); solta logo depois
     // do upload, antes da IA. O semáforo nunca é fechado: `acquire` só falharia
     // se fosse.
@@ -3842,11 +3874,17 @@ async fn processar_pipeline_midia(
     // 1. Download da mídia (data_whatsapp). Erros 401/400/500 da Evolution são
     // transitório-terminais (token/mediaKey/URL expirados): não vale retry tardio —
     // o próprio erro já vem tratado do data_whatsapp; aqui só degradamos.
+    // `file_length` (opcional; `null` quando não declarado) deixa o data_whatsapp
+    // recusar antes de pedir o arquivo à Evolution.
     let mut download = match chamar_rpc_com_prazo(
         &state.whatsapp_client,
         tenant_str,
         "DownloadWhatsappMedia",
-        serde_json::json!({ "id": instance_id, "message": message }),
+        serde_json::json!({
+            "id": instance_id,
+            "message": message,
+            "file_length": tamanho_declarado,
+        }),
         causation_id,
         traceparent,
         PRAZO_DOWNLOAD_MIDIA,
@@ -5508,6 +5546,24 @@ async fn enviar_midia_outbound(
 
 #[cfg(test)]
 mod tests {
+    /// C4 (08/12): `fileLength` acima do teto recusa antes do RPC; número,
+    /// string, ausente e limite exato.
+    #[test]
+    fn midia_acima_do_limite_declarado_e_recusada_antes_do_download() {
+        const MAX: u64 = 20 * 1024 * 1024;
+        fn recusa(v: &serde_json::Value) -> Option<u64> {
+            super::excede_limite_declarado(domain_whatsapp::file_length_declarado(v), MAX)
+        }
+        let numero = serde_json::json!({ "fileLength": MAX + 1 });
+        let string = serde_json::json!({ "fileLength": (MAX + 1).to_string() });
+        let ausente = serde_json::json!({ "mimetype": "video/mp4" });
+        let exato = serde_json::json!({ "fileLength": MAX.to_string() });
+        assert_eq!(recusa(&numero), Some(MAX + 1));
+        assert_eq!(recusa(&string), Some(MAX + 1));
+        assert_eq!(recusa(&ausente), None);
+        assert_eq!(recusa(&exato), None);
+    }
+
     #[test]
     fn status_do_recibo_cobre_todos_os_ids() {
         let data = serde_json::json!({ "status": "read", "key": { "id": "A" }, "ids": ["A", "B"] });
