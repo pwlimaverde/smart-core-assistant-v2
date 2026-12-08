@@ -114,12 +114,23 @@ def gravar(estado: dict) -> None:
         raise
 
 
+def _abrir_log_privado(caminho: Path):
+    """Abre o log para acréscimo com modo 600: ele cita pedidos e comandos do dono."""
+    fd = os.open(caminho, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    if hasattr(os, "fchmod"):  # arquivo antigo, criado com 644 antes desta regra
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+    return os.fdopen(fd, "a", encoding="utf-8")
+
+
 def registrar_log(evento: str, slug: str, **dados) -> None:
     try:
         DIR_EXECUCAO.mkdir(parents=True, exist_ok=True)
         linha = {"em": agora(), "evento": evento, "slug": slug}
         linha.update({k: mascarar(v) if isinstance(v, str) else v for k, v in dados.items()})
-        with (DIR_EXECUCAO / "log.jsonl").open("a", encoding="utf-8") as arq:
+        with _abrir_log_privado(DIR_EXECUCAO / "log.jsonl") as arq:
             arq.write(json.dumps(linha, ensure_ascii=False) + "\n")
     except OSError:
         pass
