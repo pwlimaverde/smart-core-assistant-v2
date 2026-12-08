@@ -12,6 +12,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -135,9 +136,14 @@ class TratarPassaForkENome(_ComEstadoTemporario):
         c.ARQ_ESTADO.write_text(json.dumps(estado), encoding="utf-8")
         viva = {"sessionId": "df41", "entrypoint": "sdk-cli", "name": "Smart vps"}
         retorno = {"ok": True, "codigo": 0, "subtype": "success", "sessao": None, "texto": "feito"}
+        # Relógio congelado na hora da retomada de 07/12: com o relógio real o teto
+        # de 30 h passava em 08/12 06:14 UTC e o teste virava "abandonar".
+        relogio = datetime(2026, 12, 7, 3, 30, tzinfo=timezone.utc)
         with mock.patch.object(c, "sessao_viva", return_value=viva), mock.patch.object(
             c, "executar_retomada", return_value=retorno
-        ) as executar, mock.patch.object(c, "escrever"), mock.patch.object(c, "notificar"):
+        ) as executar, mock.patch.object(c, "escrever"), mock.patch.object(c, "notificar"), mock.patch.object(
+            c, "agora", return_value=relogio
+        ):
             c._tratar("df41", c.carregar_config(), seco=False)
         args, _ = executar.call_args
         self.assertEqual(args[0], "df41")
