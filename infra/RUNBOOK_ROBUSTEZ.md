@@ -131,8 +131,10 @@ recria o schema `public`.
 ### O que ainda falta
 
 O backup é **local ao host**. Ele cobre erro de aplicação, migration ruim e
-exclusão acidental — não cobre perda do servidor inteiro. Cópia off-site
-(R2/S3) é o próximo passo e não está implementada.
+exclusão acidental — não cobre perda do servidor inteiro. A cópia off-site (R2)
+está implementada e **desligada** (`pg_backup_remoto`, `docker/backup/enviar_remoto.sh`):
+ligar depende de bucket e credencial próprios do backup, decisão do dono; o
+passo a passo está no cabeçalho do script.
 
 ## Alertas
 
@@ -202,9 +204,57 @@ fallback para uma instância só em ambientes de teste.
 > preventiva. Se apontava para instâncias distintas, o bot não respondia e o
 > painel não atualizava — e isso passa a funcionar agora.
 
+## dpkg interrompido / unattended-upgrades parado
+
+**Incidente (achado em 08/12/2026).** Um `apt` de 01/11/2026 00:38 foi
+interrompido no meio do `configure` (o host reiniciou). Desde então o dpkg ficou
+com 17 pacotes em `unpacked`/`half-configured` — entre eles o `docker-ce` — e o
+`unattended-upgrades` não instalou mais nada: 37 dias sem patch de segurança, 75
+pacotes pendentes, sem alerta nenhum. O sintoma só aparece se alguém olhar.
+
+**Diagnóstico (rodar como root, só leitura):**
+
+```bash
+dpkg --audit                  # vazio = ok; lista de pacotes = dpkg interrompido
+apt-get check; echo $?        # 0 = ok; 100 = dependência quebrada/pendente
+grep -E 'status (unpacked|half-configured)' /var/log/dpkg.log | tail   # quando parou
+ls /var/run/reboot-required*  # reboot pendente (kernel/libc)
+apt-mark showhold             # pacotes segurados de propósito
+```
+
+**Correção aplicada em 08/12/2026 (sem reboot e sem reiniciar o Docker):**
+
+1. `pg_dump` da prod verificado com `pg_restore --list`
+   (`/opt/smartcore/prod/backups/pre-dpkg-configure-<ts>.dump`).
+2. Bloqueio temporário de reinício de serviços, para o postinst do `docker-ce`
+   não reiniciar o daemon (já rodava a mesma versão 29.9.2): `/usr/sbin/policy-rc.d`
+   com `exit 101`, removido ao fim (o `trap` remove mesmo em erro), e
+   `NEEDRESTART_SUSPEND=1`.
+3. `dpkg --configure -a`, depois `apt-get -s upgrade` (simulação) e
+   `unattended-upgrade -v` (só origens de segurança da allowlist).
+4. `apt-mark hold docker-ce docker-ce-cli containerd.io docker-compose-plugin`:
+   atualizar o Docker é decisão separada, com janela própria.
+5. Validação: `dpkg --audit` vazio, `apt-get check` = 0, 50 containers, nenhum
+   unhealthy, `docker.service` com o mesmo `ActiveEnterTimestamp`, prod e dev 200.
+
+**Pendente depois da correção:** reboot do host (kernel 6.8.0-155 e libc6
+instalados; quase todos os serviços com biblioteca antiga em memória — ver
+`needrestart -b -r l`). Reboot é decisão do dono, em janela de baixo tráfego.
+
+**Verificação mensal (alerta):** no primeiro dia útil do mês, rodar o bloco de
+diagnóstico acima. Qualquer saída em `dpkg --audit`, `apt-get check` diferente de
+0 ou `/var/log/unattended-upgrades/unattended-upgrades.log` sem execução nos
+últimos 7 dias é incidente: repetir a correção (com backup antes). Enquanto não
+houver `node_exporter` com o textfile collector, a verificação é manual.
+
+**Reverter:** pacote específico na versão anterior (`/var/log/dpkg.log` mostra
+a versão de antes) com `apt-get install <pacote>=<versão>`; se o Docker ficar
+instável, `systemctl restart docker` (com `live-restore: true` os containers
+seguem no ar) e `docker compose up -d` pelos bundles `current`.
+
 ## O que continua em aberto
 
-- **Backup off-site.** O dump vive no mesmo host do banco.
+- **Backup off-site.** Implementado e desligado; até ligar, o dump vive no mesmo host do banco.
 - **Métricas de host.** Sem `node_exporter`/`cAdvisor`: CPU, RAM e **espaço em
   disco** não são observados. Disco cheio é a causa mais comum de queda em VPS e
   hoje só é percebido pelo efeito.
