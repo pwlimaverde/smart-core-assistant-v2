@@ -9,25 +9,35 @@ Nega:
 - criar, apagar ou enviar a tag de produção `vX.Y.Z` (sem sufixo): `git tag`,
   `git push` da tag, `git push --tags/--follow-tags`, `gh release create`,
   `gh api` em `refs/tags/vX.Y.Z`;
-- `gh workflow run` de `deploy-prod`, `rollback-prod` ou `deploy-infra`;
-- aprovar (ou rejeitar) `pending_deployments` do environment `prod`;
+- disparar `deploy-prod`, `rollback-prod` ou `deploy-infra` em qualquer forma:
+  `gh workflow run` (arquivo, caminho, nome de exibição ou ID numérico) e
+  `POST …/actions/workflows/<alvo>/dispatches` por `gh api`, `curl`, `wget` ou
+  interpretador (python, node…); ID numérico não classificável também é negado;
+- aprovar (ou rejeitar) `pending_deployments` do environment `prod` por `gh api`,
+  `curl`, `wget` ou interpretador, com ou sem o campo `state`, sempre que houver
+  escrita (POST/PUT/PATCH ou corpo);
 - `git push --force` (ou `+refspec`, `--delete`) em `main` ou `dev`, ou com
   destino implícito;
 - `docker compose … down -v` e `docker volume rm|prune` da prod;
-- `DROP DATABASE` e `dropdb` contra a prod;
+- `DROP DATABASE` e `dropdb` contra a prod.
+  "Da prod" vale quando o projeto ou o caminho de prod aparece em QUALQUER parte
+  do comando (`COMPOSE_PROJECT_NAME=…`, `export`, `cd` encadeado, `--env-file`),
+  no diretório de trabalho da ferramenta (`cwd`) ou no ambiente do gancho;
 - `sync exportContext|exportAgents` do dotcontext sem `skipSkills: true`.
 
 Permite push comum, tags `-beta.N` e `-rc.N` e `docker system prune`.
 
 Contrato: stdin com o JSON do Claude Code (`tool_name`, `tool_input`); stdout
 com `hookSpecificOutput.permissionDecision = "deny"` e o motivo, ou nada.
-Falha aberta: qualquer erro interno deixa a ferramenta seguir. Cada negação vai
+Falha aberta: qualquer erro interno deixa a ferramenta seguir (as regras acima
+são avaliadas antes e não dependem de rede). Cada negação vai
 para `.claude/roteador/guardrails.jsonl`, com o comando mascarado.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import sys
@@ -49,7 +59,19 @@ RE_DROP_DB = re.compile(r"drop\s+database", re.I)
 RE_EXPORT_DOTCONTEXT = re.compile(r"export[-_]?context|exportcontext|export[-_]?agents|exportagents", re.I)
 RE_SKIP_SKILLS = re.compile(r"skip[-_]?skills", re.I)
 WORKFLOWS_PROTEGIDOS = {"deploy-prod", "rollback-prod", "deploy-infra"}
-NOMES_PROTEGIDOS = ("deploy → prod", "rollback → prod", "deploy → infra")
+# Nomes de exibição (`name:` dos YAMLs), comparados em minúsculas.
+NOMES_PROTEGIDOS = ("deploy → prod", "rollback → prod", "deploy → infra", "deploy → infra compartilhada")
+# IDs dos workflows protegidos no GitHub (`gh api repos/…/actions/workflows`), só
+# para a mensagem: qualquer ID numérico é negado, conhecido ou não.
+IDS_PROTEGIDOS = {"290948487": "deploy-prod", "426913371": "rollback-prod", "426913367": "deploy-infra"}
+RE_DISPATCH = re.compile(r"actions/workflows/([^/\s'\"?#]+)/dispatches", re.I)
+# Aprovação pela REST (`pending_deployments`) ou pela GraphQL (`approveDeployments`/`rejectDeployments`).
+RE_PENDING = re.compile(r"pending_deployments|approveDeployments|rejectDeployments", re.I)
+# Interpretadores que podem fazer a chamada HTTP por conta própria.
+RE_INTERPRETADOR = re.compile(r"^(?:python[\d.]*|node|nodejs|deno|bun|ruby|perl|php|pwsh|powershell)$")
+CLIENTES_HTTPIE = {"http", "https", "xh", "xhs", "httpie"}
+# Indícios de escrita no código de um interpretador (requests.post, method: 'POST', data=…).
+RE_ESCRITA_SCRIPT = re.compile(r"\b(?:post|put|patch)\b|approved|rejected|data\s*=|body\s*[:=]", re.I)
 RAMOS_PROTEGIDOS = {"main", "dev"}
 SEPARADORES = re.compile(r"\|\||&&|[;|\n&]")
 # Opções dos prefixos (`sudo`, `nice`, `timeout`, `env`) que consomem o próximo token.
@@ -142,31 +164,143 @@ def _regra_git(args: list[str]) -> str | None:
     return None
 
 
+def _classificar_workflow(alvo: str) -> str | None:
+    """Motivo se o alvo (arquivo, caminho, nome de exibição ou ID) é protegido."""
+    limpo = alvo.strip()
+    nome = Path(limpo).name.lower().removesuffix(".yml").removesuffix(".yaml")
+    if nome in WORKFLOWS_PROTEGIDOS or limpo.lower() in NOMES_PROTEGIDOS:
+        return f"disparar `{alvo}` aciona prod/infra compartilhada; só o dono dispara (com aprovação)"
+    if limpo.isdigit():
+        if limpo in IDS_PROTEGIDOS:
+            return f"o workflow {limpo} é o `{IDS_PROTEGIDOS[limpo]}` (prod/infra compartilhada); só o dono dispara"
+        return (f"workflow pelo ID numérico {limpo} não pode ser classificado sem rede (pode ser deploy-prod, "
+                "rollback-prod ou deploy-infra); dispare pelo nome do arquivo, ex.: `deploy-dev.yml`")
+    return None
+
+
+def _primeiro_posicional(args: list[str], com_valor: set[str]) -> str | None:
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in com_valor:
+            i += 2
+        elif a.startswith("-"):
+            i += 1
+        else:
+            return a
+    return None
+
+
+def _metodo(args: list[str], curtas: tuple[str, ...], longas: tuple[str, ...]) -> str | None:
+    """Método HTTP explícito: `-X POST`, `-XPOST`, `--request POST`, `--method=POST`."""
+    for i, a in enumerate(args):
+        if a in curtas + longas:
+            return args[i + 1] if i + 1 < len(args) else None
+        for opcao in longas:
+            if a.startswith(opcao + "="):
+                return a.split("=", 1)[1]
+        for opcao in curtas:
+            if a.startswith(opcao) and len(a) > len(opcao):
+                return a[len(opcao):]
+    return None
+
+
+def _gh_api_escrita(args: list[str]) -> bool:
+    """`gh api` com corpo (`-f/-F/--input` fazem POST) ou método diferente de GET."""
+    corpo = any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("-f", "-F", "--field=",
+                "--raw-field=", "--input=")) for a in args)
+    metodo = _metodo(args, ("-X",), ("--method",))
+    return corpo or bool(metodo and metodo.upper() not in ("GET", "HEAD"))
+
+
+def _curl_escrita(args: list[str]) -> bool:
+    longas = ("--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii", "--json",
+              "--form", "--form-string", "--upload-file")
+    for a in args:
+        if a.startswith("--"):
+            if a.split("=", 1)[0] in longas:
+                return True
+        elif re.match(r"^-[A-Za-z]+", a):
+            # Agrupadas (`-sSd`, `-sSX`): -d, -F e -T levam corpo.
+            letras = re.match(r"^-([A-Za-z]+)", a).group(1)
+            if set(letras.split("X")[0]) & {"d", "F", "T"}:
+                return True
+    metodo = _metodo(args, ("-X",), ("--request",))
+    if metodo is None:
+        for i, a in enumerate(args):
+            m = re.match(r"^-[a-zA-WYZ]*X(.*)$", a)
+            if m and not a.startswith("--"):
+                metodo = m.group(1) or (args[i + 1] if i + 1 < len(args) else None)
+                break
+    return bool(metodo and metodo.upper() not in ("GET", "HEAD"))
+
+
+def _wget_escrita(args: list[str]) -> bool:
+    if any(a.split("=", 1)[0] in ("--post-data", "--post-file", "--body-data", "--body-file") for a in args):
+        return True
+    metodo = _metodo(args, (), ("--method",))
+    return bool(metodo and metodo.upper() not in ("GET", "HEAD"))
+
+
+def _chamada_http(tokens: list[str]) -> tuple[bool, bool]:
+    """(faz chamada HTTP, com escrita) para um comando simples."""
+    programa = Path(tokens[0]).name
+    args = tokens[1:]
+    if programa == "gh":
+        if args[:1] == ["api"]:
+            return True, _gh_api_escrita(args[1:])
+        return False, False
+    if programa == "curl":
+        return True, _curl_escrita(args)
+    if programa == "wget":
+        return True, _wget_escrita(args)
+    if programa in CLIENTES_HTTPIE:
+        return True, True
+    if RE_INTERPRETADOR.match(programa):
+        return True, bool(RE_ESCRITA_SCRIPT.search(" ".join(args)))
+    return False, False
+
+
+def _regra_api_github(segmentos: list[list[str]], comando: str) -> str | None:
+    """Dispatch de workflow protegido e aprovação de deploy pendente pela API REST.
+
+    Olha o comando inteiro (a URL pode estar numa variável de outro segmento), mas
+    só nega se algum segmento é cliente HTTP: `git commit -m` ou `grep` que citam a
+    rota não são execução.
+    """
+    chamadas = [_chamada_http(t) for t in segmentos if t]
+    if not any(http for http, _ in chamadas):
+        return None
+    for alvo in RE_DISPATCH.findall(comando):
+        motivo = _classificar_workflow(alvo)
+        if motivo:
+            return f"dispatch pela API: {motivo}"
+    if RE_PENDING.search(comando) and any(escrita for _, escrita in chamadas):
+        return "aprovar ou rejeitar deploy pendente (environment prod) é exclusivo do dono"
+    return None
+
+
 def _regra_gh(args: list[str]) -> str | None:
-    if args[:2] == ["workflow", "run"] and len(args) > 2:
-        alvo = args[2]
-        nome = Path(alvo).name.removesuffix(".yml").removesuffix(".yaml")
-        if nome in WORKFLOWS_PROTEGIDOS or alvo.strip().lower() in NOMES_PROTEGIDOS:
-            return f"`gh workflow run {alvo}` aciona prod/infra compartilhada; só o dono dispara (com aprovação)"
+    if args[:2] == ["workflow", "run"]:
+        alvo = _primeiro_posicional(args[2:], {"-r", "--ref", "-f", "--raw-field", "-F", "--field", "-R", "--repo"})
+        motivo = _classificar_workflow(alvo) if alvo else None
+        if motivo:
+            return f"`gh workflow run {alvo}`: {motivo}"
     if args[:2] == ["release", "create"] and len(args) > 2 and RE_TAG_PROD.match(args[2]):
         return "`gh release create vX.Y.Z` cria a tag de produção; é exclusivo do dono"
     if args[:1] == ["api"]:
         texto = " ".join(args)
-        escrita = any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("-f", "-F")) for a in args)
-        metodo = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-X", "--method")), None)
-        metodo = metodo or next((a.split("=", 1)[1] for a in args if a.startswith("--method=")), None)
-        if "pending_deployments" in texto and (escrita or (metodo and metodo.upper() != "GET")):
-            return "aprovar ou rejeitar deploy pendente (environment prod) é exclusivo do dono"
+        escrita = _gh_api_escrita(args[1:])
         if RE_TAG_PROD_TEXTO.search(texto) or (
             "git/refs" in texto and re.search(r"ref=refs/tags/v\d+\.\d+\.\d+(?![\w.-])", texto)
         ):
-            if escrita or (metodo and metodo.upper() != "GET"):
+            if escrita:
                 return "criar/alterar a tag de produção vX.Y.Z pela API é exclusivo do dono"
     return None
 
 
-def _regra_docker(tokens: list[str], segmento: str) -> str | None:
-    prod = bool(RE_PROD.search(segmento))
+def _regra_docker(tokens: list[str], segmento: str, prod_contexto: bool = False) -> str | None:
+    prod = prod_contexto or bool(RE_PROD.search(segmento))
     compose = tokens[:2] == ["docker", "compose"] or tokens[:1] == ["docker-compose"]
     if compose and "down" in tokens and ({"-v", "--volumes"} & set(tokens)) and prod:
         return "`docker compose down -v` na prod apaga os volumes (banco) de produção"
@@ -181,13 +315,13 @@ def _cliente_postgres(tokens: list[str]) -> bool:
     return bool(nomes & {"psql", "dropdb"})
 
 
-def _regra_banco(segmentos: list[list[str]], comando_inteiro: str) -> str | None:
+def _regra_banco(segmentos: list[list[str]], comando_inteiro: str, prod_contexto: bool = False) -> str | None:
     """`dropdb` ou `DROP DATABASE` enviado a um cliente Postgres, com a prod no comando.
 
     Só conta quando há `psql`/`dropdb` no comando: texto de commit ou de grep que
     cite "DROP DATABASE" não é execução.
     """
-    if not RE_PROD.search(comando_inteiro):
+    if not (prod_contexto or RE_PROD.search(comando_inteiro)):
         return None
     for tokens in segmentos:
         nomes = {Path(t).name for t in tokens}
@@ -249,12 +383,28 @@ def _aninhado(programa: str, args: list[str]) -> str | None:
     return None
 
 
-def analisar_bash(comando: str, profundidade: int = 0) -> str | None:
-    """Motivo da negação, ou None."""
+def _prod_no_ambiente(cwd: str | None) -> bool:
+    """A prod é o alvo implícito: `cwd` da ferramenta ou variáveis do compose no ambiente."""
+    if cwd and RE_PROD.search(cwd):
+        return True
+    return any(RE_PROD.search(os.environ.get(v) or "") for v in ("COMPOSE_PROJECT_NAME", "COMPOSE_FILE"))
+
+
+def analisar_bash(comando: str, profundidade: int = 0, cwd: str | None = None,
+                  prod_externo: bool = False) -> str | None:
+    """Motivo da negação, ou None.
+
+    `prod_externo` carrega para o comando aninhado (`bash -c`, `ssh`) o fato de a prod
+    já ter aparecido fora dele (ex.: `cd /opt/smartcore/prod && bash -c '…'`).
+    """
     if not comando or profundidade > 3:
         return None
     segmentos = [_sem_prefixos(t) for t in _segmentos(comando)]
-    motivo = _regra_banco([t for t in segmentos if t], comando)
+    # Projeto/caminho de prod em QUALQUER parte do comando (inclusive `VAR=…` que
+    # `_sem_prefixos` tira e `cd` encadeado), no cwd ou herdado do comando externo.
+    prod_contexto = prod_externo or bool(RE_PROD.search(comando)) or (profundidade == 0 and _prod_no_ambiente(cwd))
+    motivo = _regra_banco([t for t in segmentos if t], comando, prod_contexto)
+    motivo = motivo or _regra_api_github(segmentos, comando)
     if motivo:
         return motivo
     for bruto in segmentos:
@@ -269,13 +419,13 @@ def analisar_bash(comando: str, profundidade: int = 0) -> str | None:
         elif programa == "gh":
             motivo = _regra_gh(tokens[1:])
         elif programa in ("docker", "docker-compose"):
-            motivo = _regra_docker([programa] + tokens[1:], segmento)
+            motivo = _regra_docker([programa] + tokens[1:], segmento, prod_contexto)
         motivo = motivo or _regra_dotcontext_cli(tokens, segmento)
         if motivo:
             return motivo
         interno = _aninhado(programa, tokens[1:])
         if interno:
-            motivo = analisar_bash(interno, profundidade + 1)
+            motivo = analisar_bash(interno, profundidade + 1, prod_externo=prod_contexto)
             if motivo:
                 return motivo
     return None
@@ -288,7 +438,15 @@ def analisar_mcp(nome: str, entrada: dict) -> str | None:
             return "sync exportContext/exportAgents sem `skipSkills: true` destrói a fonte `.context/` (ver CLAUDE.md do projeto)"
     if nome.startswith("mcp__github__"):
         texto = json.dumps(entrada, ensure_ascii=False)
-        if "pending_deployments" in texto:
+        # Ferramentas de Actions do MCP que disparam (run_workflow, actions_run_trigger…) com
+        # alvo protegido ou numérico. Leituras (list_workflow_runs, get_workflow_run) passam.
+        if re.search(r"run_workflow|run_trigger|dispatch", nome) or entrada.get("method") == "run_workflow":
+            for chave in ("workflow_id", "workflow", "workflow_file"):
+                valor = entrada.get(chave)
+                motivo = _classificar_workflow(str(valor)) if valor is not None else None
+                if motivo:
+                    return motivo
+        if RE_PENDING.search(texto):
             return "aprovar ou rejeitar deploy pendente (environment prod) é exclusivo do dono"
         if RE_TAG_PROD_TEXTO.search(texto):
             return "criar/alterar a tag de produção vX.Y.Z é exclusivo do dono"
@@ -301,7 +459,8 @@ def decidir(entrada: dict) -> str | None:
     if not isinstance(dados, dict):
         return None
     if nome == "Bash":
-        return analisar_bash(str(dados.get("command") or ""))
+        cwd = entrada.get("cwd")
+        return analisar_bash(str(dados.get("command") or ""), cwd=cwd if isinstance(cwd, str) else None)
     if nome.startswith("mcp__"):
         return analisar_mcp(nome, dados)
     return None

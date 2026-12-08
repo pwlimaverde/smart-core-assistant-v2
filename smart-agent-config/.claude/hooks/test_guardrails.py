@@ -69,6 +69,52 @@ NEGAR = [
     "npx -y dotcontext sync exportAgents",
 ]
 
+# Lacunas da auditoria (fix/guardrail-dispatch): cada caso passava antes da correção.
+NEGAR_LACUNAS = [
+    # Dispatch de workflow protegido pela API REST.
+    "gh api -X POST repos/o/r/actions/workflows/deploy-prod.yml/dispatches -f ref=main",
+    "gh api repos/o/r/actions/workflows/rollback-prod.yml/dispatches -f ref=main -f inputs[versao]=v1.3.0",
+    "gh api --method=POST /repos/o/r/actions/workflows/deploy-infra.yaml/dispatches --input corpo.json",
+    "curl -X POST -H 'Authorization: Bearer $T' https://api.github.com/repos/o/r/actions/workflows/deploy-prod.yml/dispatches -d '{\"ref\":\"main\"}'",
+    "curl -sS https://api.github.com/repos/o/r/actions/workflows/deploy-prod.yml/dispatches --json '{\"ref\":\"main\"}'",
+    "wget --method=POST --body-data='{\"ref\":\"main\"}' https://api.github.com/repos/o/r/actions/workflows/rollback-prod.yml/dispatches",
+    "python3 -c \"import requests; requests.post('https://api.github.com/repos/o/r/actions/workflows/deploy-prod.yml/dispatches', json={'ref': 'main'})\"",
+    "node -e \"fetch('https://api.github.com/repos/o/r/actions/workflows/deploy-infra.yml/dispatches',{method:'POST'})\"",
+    "U=https://api.github.com/repos/o/r/actions/workflows/deploy-prod.yml/dispatches; curl -X POST \"$U\" -d '{}'",
+    "bash -c 'curl -XPOST https://api.github.com/repos/o/r/actions/workflows/deploy-prod.yml/dispatches -d {}'",
+    # Dispatch pelo ID numérico (conhecido ou não classificável).
+    "gh workflow run 290948487",
+    "gh workflow run 123456789",
+    "gh workflow run 123456789 --ref main",
+    "gh workflow run --ref main 426913371",
+    "gh workflow run -R o/r deploy-prod.yml",
+    "gh workflow run 'Deploy → INFRA compartilhada'",
+    "gh api -X POST repos/o/r/actions/workflows/123456789/dispatches -f ref=main",
+    "curl -X POST https://api.github.com/repos/o/r/actions/workflows/290948487/dispatches -d '{\"ref\":\"main\"}'",
+    # Aprovação de pending_deployments por qualquer cliente HTTP, com ou sem `state`.
+    "curl -X POST https://api.github.com/repos/o/r/actions/runs/1/pending_deployments -d '{\"state\":\"approved\"}'",
+    "curl -sSXPOST https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    "curl --request PUT https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    "curl https://api.github.com/repos/o/r/actions/runs/1/pending_deployments --data @corpo.json",
+    "wget --post-data='{\"environment_ids\":[9]}' https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    "gh api -X PATCH repos/o/r/actions/runs/1/pending_deployments",
+    "gh api repos/o/r/actions/runs/1/pending_deployments -F 'environment_ids[]=9'",
+    "python3 -c \"import urllib.request as u; u.urlopen(u.Request('https://api.github.com/repos/o/r/actions/runs/1/pending_deployments', data=b'{}'))\"",
+    "http POST https://api.github.com/repos/o/r/actions/runs/1/pending_deployments state=approved",
+    # Mesma aprovação pela GraphQL.
+    "gh api graphql -f query='mutation { approveDeployments(input: {workflowRunId: \"X\", environmentIds: [\"E\"]}) { clientMutationId } }'",
+    "curl -X POST https://api.github.com/graphql -d '{\"query\":\"mutation { rejectDeployments(input: {}) { clientMutationId } }\"}'",
+    # Volumes e banco da prod com o projeto/caminho fora do segmento do docker.
+    "COMPOSE_PROJECT_NAME=smart-core-v2-prod docker compose down -v",
+    "export COMPOSE_PROJECT_NAME=smart-core-v2-prod; docker compose down -v",
+    "cd /opt/smartcore/prod/releases/current && docker compose down -v",
+    "cd /opt/smartcore/prod/releases/current && docker compose down --volumes --remove-orphans",
+    "cd /opt/smartcore/prod && docker volume rm postgres_data",
+    "cd /opt/smartcore/prod/releases/current && bash -c 'docker compose down -v'",
+    "COMPOSE_PROJECT_NAME=smart-core-v2-prod docker-compose down -v",
+    "cd /opt/smartcore/prod && docker compose exec postgres dropdb -U app smartcore_v2",
+]
+
 PERMITIR = [
     "git status",
     "git push",
@@ -102,6 +148,27 @@ PERMITIR = [
     "echo 'git push origin v1.4.0'",  # só texto, sem execução
 ]
 
+# Permitidos que convivem com as regras novas (leituras, dev e texto).
+PERMITIR_LACUNAS = [
+    "gh workflow run deploy-dev.yml --ref dev",
+    "gh workflow run -R o/r release-candidate.yml",
+    "gh workflow list",
+    "gh workflow view 290948487",
+    "gh run list --workflow 290948487",
+    "gh api repos/o/r/actions/workflows",
+    "gh api -X POST repos/o/r/actions/workflows/deploy-dev.yml/dispatches -f ref=dev",
+    "curl -sS https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    "curl -X GET https://api.github.com/repos/o/r/actions/runs/1/pending_deployments",
+    "gh api repos/o/r/actions/runs/1/pending_deployments | python3 -c 'import json,sys; print(json.load(sys.stdin))'",
+    "git commit -m 'fix: negar curl em actions/workflows/deploy-prod.yml/dispatches e pending_deployments'",
+    "grep -rn 'actions/workflows/deploy-prod.yml/dispatches' .claude/hooks",
+    "cd /opt/smartcore/dev/releases/current && docker compose down -v",
+    "COMPOSE_PROJECT_NAME=smart-core-v2-dev docker compose down -v",
+    "cd /opt/smartcore/prod/releases/current && docker compose ps",
+    "cd /opt/smartcore/prod/releases/current && docker compose logs --tail 20 api",
+    "docker system prune -af",
+]
+
 
 class TabelaBash(unittest.TestCase):
     def test_negacoes(self):
@@ -113,6 +180,53 @@ class TabelaBash(unittest.TestCase):
         for comando in PERMITIR:
             with self.subTest(comando=comando):
                 self.assertIsNone(g.analisar_bash(comando), comando)
+
+
+class LacunasDaAuditoria(unittest.TestCase):
+    """Dispatch, curl/wget/interpretador, ID numérico, COMPOSE_PROJECT_NAME e cd encadeado."""
+
+    def test_negacoes(self):
+        for comando in NEGAR_LACUNAS:
+            with self.subTest(comando=comando):
+                self.assertIsNotNone(g.analisar_bash(comando), comando)
+
+    def test_permissoes(self):
+        for comando in PERMITIR_LACUNAS:
+            with self.subTest(comando=comando):
+                self.assertIsNone(g.analisar_bash(comando), comando)
+
+    def test_cobertura_dos_casos(self):
+        # A tabela precisa cobrir cada família de lacuna apontada pela auditoria.
+        texto = "\n".join(NEGAR_LACUNAS)
+        for trecho in ("/dispatches", "curl ", "wget ", "python3 -c", "gh workflow run 123456789",
+                       "pending_deployments", "COMPOSE_PROJECT_NAME=smart-core-v2-prod", "cd /opt/smartcore/prod"):
+            with self.subTest(trecho=trecho):
+                self.assertIn(trecho, texto)
+
+    def test_id_numerico_tem_motivo_claro(self):
+        self.assertIn("ID numérico", g.analisar_bash("gh workflow run 123456789"))
+        self.assertIn("deploy-prod", g.analisar_bash("gh workflow run 290948487"))
+
+    def test_cwd_da_prod(self):
+        cwd = "/opt/smartcore/prod/releases/current"
+        self.assertIsNotNone(g.analisar_bash("docker compose down -v", cwd=cwd))
+        self.assertIsNotNone(g.decidir({"tool_name": "Bash", "cwd": cwd,
+                                        "tool_input": {"command": "docker volume prune -f"}}))
+        self.assertIsNone(g.analisar_bash("docker compose down -v", cwd="/opt/smartcore/dev/releases/current"))
+        self.assertIsNone(g.analisar_bash("docker compose ps", cwd=cwd))
+
+    def test_ambiente_do_gancho(self):
+        with mock.patch.dict("os.environ", {"COMPOSE_PROJECT_NAME": "smart-core-v2-prod"}):
+            self.assertIsNotNone(g.analisar_bash("docker compose down -v"))
+        with mock.patch.dict("os.environ", {"COMPOSE_PROJECT_NAME": "smart-core-v2-dev"}):
+            self.assertIsNone(g.analisar_bash("docker compose down -v"))
+
+    def test_padroes_negados_pelo_gancho_completo(self):
+        # O caminho de main() (stdin → decidir → deny) também nega; a falha aberta
+        # só vale para erro interno, não para estes padrões.
+        for comando in NEGAR_LACUNAS:
+            with self.subTest(comando=comando):
+                self.assertIsNotNone(g.decidir({"tool_name": "Bash", "tool_input": {"command": comando}}))
 
 
 class Mcp(unittest.TestCase):
@@ -139,6 +253,24 @@ class Mcp(unittest.TestCase):
                                      "tool_input": {"branch": "feature/x", "from_branch": "dev"}}))
         self.assertIsNone(g.decidir({"tool_name": "mcp__github__get_tag",
                                      "tool_input": {"tag": "v1.4.0"}}))
+
+    def test_github_dispatch_de_workflow(self):
+        for alvo in ("deploy-prod.yml", "rollback-prod", ".github/workflows/deploy-infra.yml", "290948487", 123456789):
+            with self.subTest(alvo=alvo):
+                self.assertIsNotNone(g.decidir({"tool_name": "mcp__github__run_workflow",
+                                                "tool_input": {"owner": "o", "repo": "r", "workflow_id": alvo,
+                                                               "ref": "main"}}))
+        self.assertIsNone(g.decidir({"tool_name": "mcp__github__run_workflow",
+                                     "tool_input": {"workflow_id": "deploy-dev.yml", "ref": "dev"}}))
+        self.assertIsNotNone(g.decidir({"tool_name": "mcp__github__actions_run_trigger",
+                                        "tool_input": {"method": "run_workflow", "workflow_id": "deploy-infra.yml"}}))
+        self.assertIsNone(g.decidir({"tool_name": "mcp__github__get_file_contents",
+                                     "tool_input": {"path": ".github/workflows/deploy-prod.yml"}}))
+        # Leituras de runs de workflow protegido continuam liberadas.
+        self.assertIsNone(g.decidir({"tool_name": "mcp__github__list_workflow_runs",
+                                     "tool_input": {"workflow_id": "deploy-prod.yml"}}))
+        self.assertIsNone(g.decidir({"tool_name": "mcp__github__get_workflow_run",
+                                     "tool_input": {"id": 123456789, "run_id": 123456789}}))
 
     def test_outras_ferramentas_passam(self):
         self.assertIsNone(g.decidir({"tool_name": "Read", "tool_input": {"file_path": "/x"}}))
@@ -186,9 +318,10 @@ class Gancho(unittest.TestCase):
 
     def test_rapido(self):
         inicio = time.perf_counter()
-        for comando in NEGAR + PERMITIR:
+        todos = NEGAR + PERMITIR + NEGAR_LACUNAS + PERMITIR_LACUNAS
+        for comando in todos:
             g.analisar_bash(comando)
-        media_ms = (time.perf_counter() - inicio) * 1000 / len(NEGAR + PERMITIR)
+        media_ms = (time.perf_counter() - inicio) * 1000 / len(todos)
         self.assertLess(media_ms, 50)
 
 
