@@ -44,7 +44,9 @@ dci() {
   local b="$1"; shift
   docker compose -p "$PROJ" --project-directory "$b" -f "$b/compose.yml" --env-file "$b/.env" "$@"
 }
-anterior() { [ -L "$DIR_REL/current" ] && basename "$(readlink "$DIR_REL/current")" || true; }
+anterior() {
+  if [ -L "$DIR_REL/current" ]; then basename "$(readlink "$DIR_REL/current")"; fi
+}
 marca() {
   printf 'ts=%s event=deploy-infra componente=%s version=%s sha=%s run=%s status=%s duracao_s=%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$COMP" "$ID" "${GITHUB_SHA:-manual}" "${GITHUB_RUN_ID:-manual}" \
@@ -55,7 +57,9 @@ marca() {
 mkdir -p "$(dirname "$ARQ_ENV")"
 if [ -n "$B64" ]; then
   ( umask 077; tmp="$(mktemp "$ARQ_ENV.XXXXXX")"
-    printf '%s' "$B64" | base64 -d > "$tmp" 2>/dev/null && [ -s "$tmp" ] || { rm -f "$tmp"; erro "secret de env do $COMP inválido"; }
+    if ! { printf '%s' "$B64" | base64 -d > "$tmp" 2>/dev/null && [ -s "$tmp" ]; }; then
+      rm -f "$tmp"; erro "secret de env do $COMP inválido"
+    fi
     mv -f "$tmp" "$ARQ_ENV" )
   info "env do $COMP materializado ($(grep -cE '^[A-Z0-9_]+=' "$ARQ_ENV") chaves)"
 fi
@@ -81,7 +85,7 @@ if [ "$COMP" = evolution ]; then
   if ! diff -rq "$REPO/docker/evolution/init-scripts" "$INIT_ESTAVEL" >/dev/null 2>&1; then
     mkdir -p "$INIT_ESTAVEL"
     find "$INIT_ESTAVEL" -mindepth 1 -delete
-    cp -r "$REPO/docker/evolution/init-scripts/." "$INIT_ESTAVEL/"
+    cp -R "$REPO/docker/evolution/init-scripts/." "$INIT_ESTAVEL/"
     info "init-scripts do Evolution atualizados em $INIT_ESTAVEL"
   fi
   chmod -R u+rwX,go+rX,go-w "$INIT_ESTAVEL"
@@ -97,7 +101,7 @@ fi
 [ "$(anterior)" != "$ID" ] || erro "$ID já é o current de $COMP"
 mkdir -p "$DIR_REL"
 TMP="$(mktemp -d "$DIR_REL/.montando-XXXXXX")"
-cp -r "$REPO/docker/$COMP/." "$TMP/"
+cp -R "$REPO/docker/$COMP/." "$TMP/"
 rm -f "$TMP/.env"
 ln -s "$ARQ_ENV" "$TMP/.env"
 chmod -R u+rwX,go+rX,go-w "$TMP"; chmod 755 "$TMP"

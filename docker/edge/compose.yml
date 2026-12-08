@@ -26,6 +26,10 @@ services:
     volumes:
       - caddy_data:/data       # certificados Let's Encrypt (PERSISTIR)
       - caddy_config:/config
+    # Teto de memória (decisão D1). memory.peak medido em 08/12/2026: 23 MiB
+    # (7 dias no ar). oom_score_adj 0: a borda roteia prod, dev e o site inteiro.
+    mem_limit: 256m
+    oom_score_adj: 0
 
 # Sem `networks`: a borda alcanca TUDO por porta publicada no host
 # (host.docker.internal). Havia aqui uma ligacao a `shared_network`, a rede da
