@@ -38,6 +38,10 @@ const LIMITE_DO_WEBHOOK: usize = 32 * 1024 * 1024;
 /// de mídia embutida aparecer no log antes de virar 413.
 const CORPO_GRANDE: usize = LIMITE_DO_WEBHOOK / 2;
 
+/// Rota do webhook por token. Uma fonte só para o roteador e o campo `rota` dos
+/// logs: renomear a rota sem isto deixava o log com o caminho antigo.
+const ROTA_WEBHOOK: &str = "/webhook/{provider}/{tenant_id}/{instance_id}";
+
 /// `Content-Length` declarado no pedido (`None` quando ausente ou inválido,
 /// ex.: envio em partes — não confundir com corpo vazio).
 fn tamanho_declarado(headers: &axum::http::HeaderMap) -> Option<u64> {
@@ -77,7 +81,7 @@ pub(crate) fn registrar_recusa_do_corpo(
 /// propósito um corpo inválido e deixava um ERROR a cada deploy da dev.
 pub(crate) fn registrar_corpo_invalido(tamanho: usize, erro: &serde_json::Error) -> StatusCode {
     tracing::warn!(
-        rota = "/webhook/{provider}/{tenant_id}/{instance_id}",
+        rota = ROTA_WEBHOOK,
         tamanho_bytes = tamanho,
         erro = %erro,
         "webhook recusado: corpo não é JSON (remetente não autenticado)"
@@ -91,7 +95,7 @@ fn avisar_corpo_grande(tamanho: usize) -> bool {
     let grande = tamanho >= CORPO_GRANDE;
     if grande {
         tracing::warn!(
-            rota = "/webhook/{provider}/{tenant_id}/{instance_id}",
+            rota = ROTA_WEBHOOK,
             tamanho_bytes = tamanho,
             limite_bytes = LIMITE_DO_WEBHOOK,
             "webhook com corpo grande (mídia embutida em base64); perto do teto"
@@ -179,10 +183,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         // axum 0.8 sintaxe: chaves {param}
-        .route(
-            "/webhook/{provider}/{tenant_id}/{instance_id}",
-            post(handle_webhook),
-        )
+        .route(ROTA_WEBHOOK, post(handle_webhook))
         // Cloud API da Meta: um app por ambiente, sem tenant no caminho. GET é
         // o aperto de mão da assinatura do webhook; POST, os eventos.
         .route(
@@ -456,13 +457,7 @@ async fn handle_webhook(
     // desiste após as repetições) sem uma linha no log deste serviço.
     let body = match body {
         Ok(b) => b,
-        Err(rejeicao) => {
-            return Err(registrar_recusa_do_corpo(
-                "/webhook/{provider}/{tenant_id}/{instance_id}",
-                &headers,
-                &rejeicao,
-            ))
-        }
+        Err(rejeicao) => return Err(registrar_recusa_do_corpo(ROTA_WEBHOOK, &headers, &rejeicao)),
     };
     let tamanho_do_corpo = body.len();
 
@@ -1472,10 +1467,7 @@ mod tests {
         };
 
         Router::new()
-            .route(
-                "/webhook/{provider}/{tenant_id}/{instance_id}",
-                post(handle_webhook),
-            )
+            .route(ROTA_WEBHOOK, post(handle_webhook))
             .route(
                 "/webhook/meta/{app}",
                 axum::routing::get(meta::handle_verificacao).post(meta::handle_webhook),
