@@ -3251,8 +3251,7 @@ fn excede_limite_declarado(
     message: &serde_json::Value,
     max_bytes: u64,
 ) -> Option<u64> {
-    tamanho_declarado_midia(payload, message)
-        .filter(|n| *n > max_bytes)
+    tamanho_declarado_midia(payload, message).filter(|n| *n > max_bytes)
 }
 
 /// Estima os bytes decodificados a partir do comprimento de uma string base64
