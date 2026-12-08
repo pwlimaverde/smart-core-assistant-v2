@@ -45,6 +45,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # Teto de memória (decisão D1). memory.peak medido em 08/12/2026: 165 MiB
+    # (12 dias no ar). oom_score_adj 0: serve a prod; sob pressão o kernel mata
+    # antes a dev (900) e a observabilidade (300).
+    mem_limit: 256m
+    oom_score_adj: 0
     restart: unless-stopped
 
   evolution:
@@ -97,6 +102,9 @@ services:
       DATABASE_SAVE_MESSAGES: "false"
       WADEBUG: "ERROR"
       LOGTYPE: console
+      # Gin em modo release: em debug ele imprime cada rota no boot e o aviso
+      # "Running in debug mode" (101 linhas por boot em 08/12/2026).
+      GIN_MODE: release
     # Só no loopback: a v2 fala com a evolution pela rede Docker
     # (`smartcore-evolution:8080`), e a borda não a publica. A porta no host
     # existe para administração local (curl, manager). Em 0.0.0.0 a API inteira
@@ -112,6 +120,19 @@ services:
     depends_on:
       postgres_evolution:
         condition: service_healthy
+    # `/server/ok` responde 200 sem a chave global (as rotas de instância pedem
+    # auth e dariam 401). A imagem é alpine: wget do busybox, sem curl.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "4", "http://127.0.0.1:8080/server/ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Teto de memória (decisão D1). memory.peak medido em 08/12/2026: 445 MiB em
+    # 14 h (download de mídia em base64 infla o pico). 768m deixa ~70% de folga;
+    # 512m (ponto de partida do plano) ficaria a 15% do pico já observado.
+    mem_limit: 768m
+    oom_score_adj: 0
     restart: unless-stopped
 
   # Intermediário de webhooks de provedores (ADR adr-intermediario-webhooks-provedores.md).
@@ -141,6 +162,7 @@ services:
       retries: 3
       start_period: 10s
     mem_limit: 128m
+    oom_score_adj: 0
     restart: unless-stopped
 
 volumes:
