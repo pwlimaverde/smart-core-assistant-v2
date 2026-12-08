@@ -24,7 +24,12 @@ services:
     # a porta ficava aberta para a internet sem TLS e sem os cabeçalhos da borda.
     ports:
       - "${HOST_BRIDGE_IP:-172.17.0.1}:${SITE_HOST_PORT:-8085}:80"
-    mem_limit: 64m
+    # memory.peak medido em 08/12/2026: 55 MiB (5 semanas no ar, container ainda
+    # sem teto). 64m deixava 15% de folga; 128m dá margem para pico de tráfego.
+    # Este projeto não é implantado pelo deploy-infra: o teto vale no próximo
+    # `docker compose -p smart-core-site up -d --build`.
+    mem_limit: 128m
+    oom_score_adj: 0
     logging:
       driver: json-file
       options:
