@@ -9,8 +9,8 @@
 | Lib / API | Stack | Doc local | Estado | Motivo |
 |---|---|---|---|---|
 | `flutter_local_notifications` 22.3.1 (+ `flutter_local_notifications_windows` 3.1.1) | flutter | `doc_dev/libs/flutter/flutter_local_notifications.md` (✅, verificada em 2026-09-19) | **USAR LOCAL** + leitura do código-fonte do plugin no pub cache | Versão bate com o `pubspec.lock`; verificação com 80 dias. O doc local não descreve a ativação COM, que foi lida direto no fonte. |
-| Flutter (embedder Windows, `MethodChannel` C++) | flutter | `doc_dev/libs/flutter/flutter.md` (3.44.2, verificada em 2026-06-13) | **ATUALIZAR** (pendente) | Versão divergente (CI usa 3.47.9), verificação vencida e o doc não cobre o embedder Windows. O Context7 exige autenticação nesta sessão: coleta feita por WebFetch nas fontes oficiais. O doc local **não** foi alterado (escopo desta tarefa restrito a `.context/plans`); fica como pendência. |
-| `velopack` (crate Rust 1.2.0, via plugin vendorizado `clients/plugins/velopack_flutter`) | rust | inexistente | **CRIAR** (pendente) | Coleta por WebFetch no fonte oficial (`velopack/velopack`, `src/lib-rust`) e em docs.velopack.io. Doc local não criado pelo mesmo motivo acima. |
+| Flutter (embedder Windows, `MethodChannel` C++) | flutter | `doc_dev/libs/flutter/flutter.md` (3.44.2, verificada em 2026-06-13) | **ATUALIZADA** em 2026-12-09 | Versão divergente (CI usa 3.47.9), verificação vencida e o doc não cobre o embedder Windows. O Context7 exige autenticação nesta sessão: coleta feita por WebFetch nas fontes oficiais. O doc local **não** foi alterado (escopo desta tarefa restrito a `.context/plans`); fica como pendência. |
+| `velopack` (crate Rust 1.2.0, via plugin vendorizado `clients/plugins/velopack_flutter`) | rust | inexistente | **CRIADA** em 2026-12-09 (`doc_dev/libs/rust/velopack.md`) | Coleta por WebFetch no fonte oficial (`velopack/velopack`, `src/lib-rust`) e em docs.velopack.io. Doc local não criado pelo mesmo motivo acima. |
 | Win32 (Shell, User32, Kernel32) | C++ do runner | não se aplica (API do SO) | Serviço externo | Microsoft Learn. |
 
 ---
@@ -298,3 +298,4 @@ Fonte: learn.microsoft.com, `nf-winuser-setforegroundwindow` (2025-10-07).
 4. **Pendências da central de libs:** atualizar `doc_dev/libs/flutter/flutter.md` (3.47.9, seção
    "Embedder Windows: lifecycle e MethodChannel C++") e criar `doc_dev/libs/rust/velopack.md`, com o
    conteúdo acima, quando o Context7 estiver autenticado ou em tarefa que permita editar `doc_dev/`.
+   **Feito em 2026-12-09** (branch `feature/fechamento-app-windows-bandeja`).
