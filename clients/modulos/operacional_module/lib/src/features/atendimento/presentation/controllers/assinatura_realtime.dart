@@ -18,6 +18,9 @@ import 'chat_state.dart';
 ///   aberta não avisa erro nem fim). Servidor sem batimento nunca arma o vigia.
 /// - Depois de uma queda, a primeira notícia do servidor chama [aoReconectar]:
 ///   o que aconteceu durante a queda não veio pelo stream.
+/// - Retomada do computador (aviso em `retomadas`, ver `VigiaDeRetomada`):
+///   reabre na hora, com o backoff zerado, sem esperar o vigia de silêncio. A
+///   abertura passa pelo interceptor, que renova o access vencido antes.
 ///
 /// Logs só com tentativa/tipo, NUNCA o payload (pode carregar mensagem/PII).
 final class AssinaturaRealtime {
@@ -28,6 +31,10 @@ final class AssinaturaRealtime {
   final String _nomeDoLog;
   final Random _random;
 
+  /// Avisos de retomada do computador; `null` onde ninguém vigia (testes, app
+  /// que não registrou o `VigiaDeRetomada`).
+  final Stream<void>? _retomadas;
+
   /// Private named parameters (Dart 3.12), como no `ChatController`: o
   /// chamador usa `fonte`/`aoReceber`/..., os campos ficam privados.
   AssinaturaRealtime({
@@ -36,6 +43,7 @@ final class AssinaturaRealtime {
     this._aoMudarStatus,
     this._aoReconectar,
     this._nomeDoLog = 'operacional_module.realtime',
+    this._retomadas,
     Random? random,
   }) : _random = random ?? Random();
 
@@ -48,6 +56,7 @@ final class AssinaturaRealtime {
   StreamSubscription<AtendimentoEvento>? _subscription;
   Timer? _reconnectTimer;
   Timer? _vigia;
+  StreamSubscription<void>? _retomadaSub;
   int _tentativa = 0;
   bool _encerrada = true;
 
@@ -60,17 +69,37 @@ final class AssinaturaRealtime {
     _tentativa = 0;
     _houveQueda = false;
     _reconnectTimer?.cancel();
+    _retomadaSub ??= _retomadas?.listen((_) => _aoRetomar());
     _conectar();
   }
 
-  /// Encerra de vez: sem reconexão pendente nem vigia.
+  /// Encerra de vez: sem reconexão pendente, vigia nem escuta de retomada.
   void encerrar() {
     _encerrada = true;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _desarmarVigia();
+    _retomadaSub?.cancel();
+    _retomadaSub = null;
     _subscription?.cancel();
     _subscription = null;
+  }
+
+  /// O computador voltou da suspensão: a conexão quase certamente morreu sem
+  /// avisar, e o que chegou nesse meio-tempo não veio pelo stream. Reabre já,
+  /// como primeira tentativa (backoff zerado), e marca a queda para a primeira
+  /// notícia do servidor recarregar a tela.
+  void _aoRetomar() {
+    if (_encerrada) return;
+    developer.log(
+      'retomada do computador; reabrindo o stream de atendimentos',
+      name: _nomeDoLog,
+    );
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _tentativa = 0;
+    _houveQueda = true;
+    _conectar();
   }
 
   void _conectar() {

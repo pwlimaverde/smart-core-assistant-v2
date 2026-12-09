@@ -13,6 +13,27 @@ final class AuthTokenInterceptor implements ClientInterceptor {
 
   AuthTokenInterceptor(this._readAccessToken);
 
+  /// RPCs públicas do `AuthService`: o servidor não lê `authorization` nelas.
+  ///
+  /// Ficam fora do provider de token por uma razão concreta, não por
+  /// economia: o provider pede o token ao `AuthService` do app, que **renova**
+  /// quando o access está vencendo. Para o próprio `Refresh` isso é um ciclo —
+  /// a chamada de refresh esperava o single-flight do refresh, que esperava
+  /// ela. Travava até o prazo de 10 s do datasource, o app dava a renovação por
+  /// "inesperada" (sem limpar a sessão) e o pedido saía DEPOIS, com o refresh
+  /// antigo: o servidor rotacionava sem ninguém guardar o token novo, e a
+  /// tentativa seguinte era tratada como reuso, revogando a família inteira.
+  /// Depois de uma suspensão do Windows o access sempre está vencido, então o
+  /// app ficava sem sessão válida e sem ir para o login.
+  ///
+  /// `Logout` não entra: o servidor usa o bearer para bloquear o access.
+  static const metodosSemToken = <String>{
+    '/smartcore.contracts.queries.AuthService/Login',
+    '/smartcore.contracts.queries.AuthService/Refresh',
+    '/smartcore.contracts.queries.AuthService/SolicitarRedefinicaoSenha',
+    '/smartcore.contracts.queries.AuthService/RedefinirSenha',
+  };
+
   @override
   ResponseFuture<R> interceptUnary<Q, R>(
     ClientMethod<Q, R> method,
@@ -20,6 +41,9 @@ final class AuthTokenInterceptor implements ClientInterceptor {
     CallOptions options,
     ClientUnaryInvoker<Q, R> invoker,
   ) {
+    if (metodosSemToken.contains(method.path)) {
+      return invoker(method, request, options);
+    }
     return invoker(method, request, _comToken(options));
   }
 

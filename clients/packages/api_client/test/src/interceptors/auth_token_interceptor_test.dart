@@ -42,6 +42,9 @@ void main() {
       mockInvoker = MockClientUnaryInvoker<String, String>();
       fakeResponse = FakeResponseFuture<String>();
 
+      when(() => mockMethod.path).thenReturn(
+        '/smartcore.contracts.queries.AdminService/ListAtendimentos',
+      );
       when(
         () => mockInvoker.call(any(), any(), any()),
       ).thenAnswer((_) => fakeResponse);
@@ -154,5 +157,99 @@ void main() {
 
       expect(metadata['authorization'], 'Bearer token_do_stream');
     });
+
+    test('Refresh não consulta o token: pedir o token renovaria e travaria o '
+        'próprio refresh', () async {
+      // Regressão: o provider chamava o `AuthService`, que renovava porque o
+      // access estava vencendo, e o refresh esperava a si mesmo até o prazo.
+      var consultas = 0;
+      final interceptor = AuthTokenInterceptor(() async {
+        consultas++;
+        return 'token_vencendo';
+      });
+      when(
+        () => mockMethod.path,
+      ).thenReturn('/smartcore.contracts.queries.AuthService/Refresh');
+
+      interceptor.interceptUnary<String, String>(
+        mockMethod,
+        'requisicao',
+        CallOptions(),
+        mockInvoker.call,
+      );
+
+      final captured =
+          verify(
+                () => mockInvoker.call(mockMethod, 'requisicao', captureAny()),
+              ).captured.single
+              as CallOptions;
+
+      final metadata = <String, String>{};
+      for (final provider in captured.metadataProviders) {
+        await provider(metadata, 'some_uri');
+      }
+
+      expect(consultas, 0);
+      expect(metadata.containsKey('authorization'), isFalse);
+    });
+
+    test('Login também sai sem consultar o token', () async {
+      var consultas = 0;
+      final interceptor = AuthTokenInterceptor(() async {
+        consultas++;
+        return 'qualquer';
+      });
+      when(
+        () => mockMethod.path,
+      ).thenReturn('/smartcore.contracts.queries.AuthService/Login');
+
+      interceptor.interceptUnary<String, String>(
+        mockMethod,
+        'requisicao',
+        CallOptions(),
+        mockInvoker.call,
+      );
+
+      final captured =
+          verify(
+                () => mockInvoker.call(mockMethod, 'requisicao', captureAny()),
+              ).captured.single
+              as CallOptions;
+      for (final provider in captured.metadataProviders) {
+        await provider(<String, String>{}, 'some_uri');
+      }
+
+      expect(consultas, 0);
+    });
+
+    test(
+      'Logout continua levando o token (o servidor bloqueia o access)',
+      () async {
+        final interceptor = AuthTokenInterceptor(() async => 'token_atual');
+        when(
+          () => mockMethod.path,
+        ).thenReturn('/smartcore.contracts.queries.AuthService/Logout');
+
+        interceptor.interceptUnary<String, String>(
+          mockMethod,
+          'requisicao',
+          CallOptions(),
+          mockInvoker.call,
+        );
+
+        final captured =
+            verify(
+                  () =>
+                      mockInvoker.call(mockMethod, 'requisicao', captureAny()),
+                ).captured.single
+                as CallOptions;
+        final metadata = <String, String>{};
+        for (final provider in captured.metadataProviders) {
+          await provider(metadata, 'some_uri');
+        }
+
+        expect(metadata['authorization'], 'Bearer token_atual');
+      },
+    );
   });
 }
