@@ -9,8 +9,9 @@ name: sqlx prepare
 # por consulta sem checagem em tempo de compilação.
 #
 # Dispara com `[sqlx-prepare]` na mensagem do commit, fora de `main` e `dev`, ou
-# por `gh workflow run sqlx-prepare.yml --ref <branch>` (o arquivo já está na
-# main, então o dispatch funciona em qualquer branch que o tenha).
+# por `gh workflow run sqlx-prepare.yml --ref <branch>` em branch que já tenha
+# esta versão do arquivo (o botão na interface só aparece quando ela chegar à
+# main).
 # O commit que este job faz usa o GITHUB_TOKEN e por isso não dispara outro CI —
 # o próximo push da branch valida tudo com o cache novo.
 #
