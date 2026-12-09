@@ -4,6 +4,7 @@ import '../../domain/model/contato_para_atendimento.dart';
 import '../../domain/streams/atendimento_evento_stream.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
 import '../controllers/kanban_controller.dart';
+import '../controllers/vigia_de_retomada.dart';
 import '../pages/kanban_page.dart';
 
 /// Rota '/atendimentos' — o quadro de atendimento.
@@ -53,6 +54,8 @@ final class KanbanRoute extends GetItModule {
         statusUsecase: inject<SetAtendimentoStatusUsecase>(),
         eventos: inject<AtendimentoEventoStream>(),
         usuarioAtual: usuarioAtual,
+        // Só o app registra o vigia: nos testes de tela não há timer correndo.
+        retomadas: _seRegistrado<VigiaDeRetomada>()?.retomadas,
         // P4 — as ações do supervisor. Opcionais na rota pelo mesmo motivo do
         // controller: um app que não registrou o módulo inteiro ainda abre o
         // quadro, só sem o menu completo.

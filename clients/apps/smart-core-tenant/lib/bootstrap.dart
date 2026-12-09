@@ -96,6 +96,10 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
     installModules(modules);
     // Disponibiliza a lista de módulos ao splash (InitialLoadingRoute).
     GetIt.instance.registerSingleton<List<AppModule>>(modules);
+    // Volta da suspensão do Windows: o quadro e a conversa reabrem o stream (e
+    // o token é renovado na abertura) sem esperar o vigia de silêncio nem um
+    // clique. O timer só roda enquanto há stream aberto.
+    GetIt.instance.registerLazySingleton<VigiaDeRetomada>(VigiaDeRetomada.new);
 
     return SmartCoreTenantApp(modules: modules);
   }

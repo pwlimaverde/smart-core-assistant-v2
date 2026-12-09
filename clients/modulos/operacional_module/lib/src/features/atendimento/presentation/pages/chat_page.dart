@@ -23,6 +23,7 @@ import '../controllers/chat_controller.dart';
 import '../controllers/chat_state.dart';
 import '../colagem/leitor_de_imagem_colada.dart';
 import '../controllers/ficha_controller.dart';
+import '../controllers/vigia_de_retomada.dart';
 import '../gravacao/gravador_de_audio.dart';
 import '../widgets/atendimento_no_quadro.dart';
 import '../widgets/avatar_do_contato.dart';
@@ -175,6 +176,10 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
       // e a conversa tem de abrir assim mesmo.
       presencaUsecase: GetIt.instance.isRegistered<EnviarPresencaUsecase>()
           ? inject<EnviarPresencaUsecase>()
+          : null,
+      // Retomada da suspensão: só o app registra o vigia.
+      retomadas: GetIt.instance.isRegistered<VigiaDeRetomada>()
+          ? inject<VigiaDeRetomada>().retomadas
           : null,
     );
     // Controller próprio: a ficha pode falhar sem derrubar a conversa, e um

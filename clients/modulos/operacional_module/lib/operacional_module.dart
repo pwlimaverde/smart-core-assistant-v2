@@ -11,6 +11,9 @@ export 'src/features/atendimento/domain/model/atendimento_resumo.dart';
 export 'src/features/atendimento/domain/model/mensagem_thread.dart';
 export 'src/features/atendimento/domain/streams/atendimento_evento_stream.dart';
 export 'src/features/atendimento/presentation/routes/kanban_route.dart';
+// O app registra o vigia; o quadro e a conversa reabrem o stream na retomada.
+export 'src/features/atendimento/presentation/controllers/vigia_de_retomada.dart'
+    show VigiaDeRetomada;
 export 'src/operacional_module.dart';
 // C3: o app do tenant fornece a busca de clientes ao quadro; para isso precisa
 // enxergar o formato reduzido que o diálogo consome.

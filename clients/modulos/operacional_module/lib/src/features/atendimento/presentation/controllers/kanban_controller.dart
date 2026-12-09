@@ -58,6 +58,10 @@ final class KanbanController extends BaseController<KanbanViewModel> {
   /// este módulo não conhece.
   final int? Function()? usuarioAtual;
 
+  /// Avisos de retomada do computador (`VigiaDeRetomada`): o quadro reabre o
+  /// stream e recarrega na volta da suspensão, sem esperar o vigia de silêncio.
+  final Stream<void>? retomadas;
+
   final _atribuicoes = StreamController<AtribuicaoRecebida>.broadcast();
 
   /// P6 — o relógio que marca quando cada URL de foto foi obtida. Entra por
@@ -105,6 +109,7 @@ final class KanbanController extends BaseController<KanbanViewModel> {
   KanbanController({
     this.eventos,
     this.usuarioAtual,
+    this.retomadas,
     required ListAtendimentosUsecase listUsecase,
     required MoveAtendimentoEtapaUsecase moveUsecase,
     required ListFluxosUsecase fluxosUsecase,
@@ -146,6 +151,7 @@ final class KanbanController extends BaseController<KanbanViewModel> {
       // O que mudou durante a queda não veio pelo stream.
       aoReconectar: _agendarRecargaAposEvento,
       nomeDoLog: 'operacional_module.kanban',
+      retomadas: retomadas,
     );
     _realtime = realtime;
     realtime.abrir();

@@ -38,6 +38,9 @@ final class ChatController extends BaseController<ChatViewModel> {
   /// apenas não vê o "digitando...".
   final EnviarPresencaUsecase? _presenca;
 
+  /// Avisos de retomada do computador (`VigiaDeRetomada`); opcional.
+  final Stream<void>? _retomadas;
+
   /// Dependências como private named parameters (Dart 3.12): o chamador usa
   /// `getThreadUsecase`/`sendUsecase`/`eventos`, os campos ficam privados.
   ChatController({
@@ -46,8 +49,10 @@ final class ChatController extends BaseController<ChatViewModel> {
     required this._eventos,
     MarcarAtendimentoLidoUsecase? marcarLidoUsecase,
     EnviarPresencaUsecase? presencaUsecase,
+    Stream<void>? retomadas,
   }) : _marcarLido = marcarLidoUsecase,
-       _presenca = presencaUsecase;
+       _presenca = presencaUsecase,
+       _retomadas = retomadas;
 
   /// Depois de uma queda, o que chegou durante ela não veio pelo stream: a
   /// conversa é recarregada na primeira notícia do servidor.
@@ -57,6 +62,7 @@ final class ChatController extends BaseController<ChatViewModel> {
     aoMudarStatus: _atualizarStatus,
     aoReconectar: () => _agendarRecarga('reconexao'),
     nomeDoLog: 'operacional_module.chat',
+    retomadas: _retomadas,
   );
 
   bool _encerrado = false;
