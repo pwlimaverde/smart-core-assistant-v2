@@ -48,10 +48,11 @@ class _VelopackFlutterGateway implements VelopackGateway {
     await _janela('removerIcone');
     try {
       await velopack.updateAndRestart();
-    } catch (_) {
-      // A atualização falhou e o app segue aberto: o ícone volta.
+    } finally {
+      // Chegar aqui é sinal de que o processo não saiu: o feed não tinha mais
+      // a versão (o plugin volta sem erro) ou a atualização falhou. O app
+      // segue aberto e o ícone volta.
       await _janela('adicionarIcone');
-      rethrow;
     }
   }
 }

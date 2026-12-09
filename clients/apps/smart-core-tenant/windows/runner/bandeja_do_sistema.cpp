@@ -40,7 +40,7 @@ NOTIFYICONDATAW BandejaDoSistema::Dados() const {
 }
 
 bool BandejaDoSistema::Adicionar(HWND janela) {
-  if (adicionado_) {
+  if (visivel_) {
     return true;
   }
   janela_ = janela;
@@ -58,22 +58,24 @@ bool BandejaDoSistema::Adicionar(HWND janela) {
     // Explorer ainda não subiu (início de sessão) ou ícone já existe. O
     // "TaskbarCreated" chama ReRegistrar quando a barra aparecer.
     ::OutputDebugStringW(L"bandeja: Shell_NotifyIconW(NIM_ADD) falhou\n");
-    adicionado_ = true;
+    desejado_ = true;
     return false;
   }
   // A versão vale por NIM_ADD: precisa ser repetida a cada (re)registro.
   dados.uVersion = NOTIFYICON_VERSION_4;
   ::Shell_NotifyIconW(NIM_SETVERSION, &dados);
-  adicionado_ = true;
+  desejado_ = true;
+  visivel_ = true;
   return true;
 }
 
 void BandejaDoSistema::Remover() {
-  if (adicionado_ && janela_) {
+  if (visivel_ && janela_) {
     NOTIFYICONDATAW dados = Dados();
     ::Shell_NotifyIconW(NIM_DELETE, &dados);
   }
-  adicionado_ = false;
+  desejado_ = false;
+  visivel_ = false;
   if (icone_) {
     ::DestroyIcon(icone_);
     icone_ = nullptr;
@@ -81,11 +83,17 @@ void BandejaDoSistema::Remover() {
 }
 
 void BandejaDoSistema::ReRegistrar() {
-  if (!adicionado_ || !janela_) {
+  if (!desejado_ || !janela_) {
     // O ícone foi retirado de propósito (saída, atualização): não volta.
     return;
   }
-  adicionado_ = false;
+  // O Explorer também recria a barra quando a escala da tela muda: o ícone é
+  // recarregado no DPI atual para não ficar borrado.
+  visivel_ = false;
+  if (icone_) {
+    ::DestroyIcon(icone_);
+    icone_ = nullptr;
+  }
   Adicionar(janela_);
 }
 
@@ -118,7 +126,7 @@ UINT BandejaDoSistema::MostrarMenu(POINT ponto) {
   ::PostMessageW(janela_, WM_NULL, 0, 0);
   ::DestroyMenu(menu);
 
-  if (comando == 0 && adicionado_) {
+  if (comando == 0 && visivel_) {
     // Menu cancelado (Esc): o foco do teclado volta para o ícone.
     NOTIFYICONDATAW dados = Dados();
     ::Shell_NotifyIconW(NIM_SETFOCUS, &dados);

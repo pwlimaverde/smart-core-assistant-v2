@@ -3,4 +3,5 @@
 // (`--wasm`). Na Web cai no no-op.
 export 'auto_update_native.dart'
     if (dart.library.js_interop) 'auto_update_web.dart';
+export 'checagem_na_bandeja.dart';
 export 'update_checker.dart';

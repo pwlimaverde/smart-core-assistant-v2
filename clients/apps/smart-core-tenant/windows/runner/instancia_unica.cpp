@@ -21,8 +21,9 @@ constexpr const char* kHooksDoVelopack[] = {
     "--veloapp-uninstall",
 };
 
-// Tentativas de achar a janela da 1ª instância (ela pode estar subindo).
-constexpr int kTentativas = 10;
+// Tentativas de achar a janela da 1ª instância (ela pode estar subindo ou,
+// depois do "Sair", terminando de encerrar o engine).
+constexpr int kTentativas = 25;
 constexpr DWORD kIntervaloMs = 200;
 
 std::wstring CaminhoDoExe() {
@@ -93,15 +94,9 @@ BOOL CALLBACK ConferirJanela(HWND janela, LPARAM parametro) {
 }
 
 HWND JanelaDaOutraInstancia(const std::wstring& caminho) {
-  for (int i = 0; i < kTentativas; ++i) {
-    Busca busca{&caminho, nullptr};
-    ::EnumWindows(ConferirJanela, reinterpret_cast<LPARAM>(&busca));
-    if (busca.encontrada) {
-      return busca.encontrada;
-    }
-    ::Sleep(kIntervaloMs);
-  }
-  return nullptr;
+  Busca busca{&caminho, nullptr};
+  ::EnumWindows(ConferirJanela, reinterpret_cast<LPARAM>(&busca));
+  return busca.encontrada;
 }
 
 }  // namespace
@@ -136,29 +131,41 @@ bool InstanciaUnica::Adquirir() {
   swprintf_s(nome, L"Local\\SmartCoreTenant.InstanciaUnica.%016llx",
              static_cast<unsigned long long>(HashDoCaminho(caminho)));
 
-  mutex_ = ::CreateMutexW(nullptr, FALSE, nome);
-  if (!mutex_) {
-    // Sem mutex não há como coordenar: abrir é melhor que não abrir.
-    ::OutputDebugStringW(L"instancia_unica: CreateMutexW falhou\n");
-    return true;
-  }
-  if (::GetLastError() != ERROR_ALREADY_EXISTS) {
-    return true;
+  for (int i = 0; i < kTentativas; ++i) {
+    mutex_ = ::CreateMutexW(nullptr, FALSE, nome);
+    if (!mutex_) {
+      // Sem mutex não há como coordenar: abrir é melhor que não abrir.
+      ::OutputDebugStringW(L"instancia_unica: CreateMutexW falhou\n");
+      return true;
+    }
+    if (::GetLastError() != ERROR_ALREADY_EXISTS) {
+      return true;
+    }
+
+    // Já existe uma instância: ela mostra a janela; esta encerra.
+    if (HWND janela = JanelaDaOutraInstancia(caminho)) {
+      DWORD pid = 0;
+      ::GetWindowThreadProcessId(janela, &pid);
+      // Esta instância acabou de ser aberta pela pessoa e tem o direito de
+      // primeiro plano: repassa para a outra trazer a janela para a frente.
+      ::AllowSetForegroundWindow(pid);
+      ::PostMessageW(janela, MensagemMostrarJanela(), 0, 0);
+      ::CloseHandle(mutex_);
+      mutex_ = nullptr;
+      return false;
+    }
+
+    // Mutex sem janela: a outra ainda está subindo ou acabou de receber o
+    // "Sair" e está encerrando. Solta o handle e tenta de novo — quando ela
+    // sair, o mutex some e esta vira a primeira.
+    ::CloseHandle(mutex_);
+    mutex_ = nullptr;
+    ::Sleep(kIntervaloMs);
   }
 
-  // Já existe uma instância: ela mostra a janela; esta encerra. Se a janela
-  // não aparecer (1ª instância travada ou saindo), encerra do mesmo jeito —
+  // A outra continua viva sem janela (travada): encerra do mesmo jeito —
   // nunca dois processos da mesma instalação.
-  if (HWND janela = JanelaDaOutraInstancia(caminho)) {
-    DWORD pid = 0;
-    ::GetWindowThreadProcessId(janela, &pid);
-    // Esta instância acabou de ser aberta pela pessoa e tem o direito de
-    // primeiro plano: repassa para a outra trazer a janela para a frente.
-    ::AllowSetForegroundWindow(pid);
-    ::PostMessageW(janela, MensagemMostrarJanela(), 0, 0);
-  } else {
-    ::OutputDebugStringW(
-        L"instancia_unica: janela da outra instancia nao encontrada\n");
-  }
+  ::OutputDebugStringW(
+      L"instancia_unica: janela da outra instancia nao encontrada\n");
   return false;
 }

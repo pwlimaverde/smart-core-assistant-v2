@@ -54,6 +54,9 @@ class FlutterWindow : public Win32Window {
   BandejaDoSistema bandeja_;
   const bool com_bandeja_;
   bool saindo_ = false;
+  // O primeiro quadro já foi desenhado e a janela, mostrada (Show()). Antes
+  // disso, mostrar exibiria uma janela vazia.
+  bool janela_pronta_ = false;
   UINT msg_taskbar_created_ = 0;
 };
 

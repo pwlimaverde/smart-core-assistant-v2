@@ -45,10 +45,13 @@ bool FlutterWindow::OnCreate() {
                                   nullptr);
     ::ChangeWindowMessageFilterEx(janela, MensagemMostrarJanela(),
                                   MSGFLT_ALLOW, nullptr);
+    ::ChangeWindowMessageFilterEx(janela, kMensagemBandeja, MSGFLT_ALLOW,
+                                  nullptr);
   }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
+    janela_pronta_ = true;
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -103,7 +106,8 @@ void FlutterWindow::RegistrarCanalDaJanela() {
 
 void FlutterWindow::MostrarJanela() {
   HWND janela = GetHandle();
-  if (!janela) {
+  if (!janela || !janela_pronta_) {
+    // Ainda subindo: a janela aparece sozinha no primeiro quadro.
     return;
   }
   ::ShowWindow(janela, ::IsIconic(janela) ? SW_RESTORE : SW_SHOW);
@@ -150,9 +154,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   // Antes do engine: desde o Flutter 3.10 o WindowsLifecycleManager intercepta
-  // o WM_CLOSE da última janela e encerra o app. Aqui o X só oculta.
+  // o WM_CLOSE da última janela e encerra o app. Aqui o X só oculta — e só
+  // com o ícone na bandeja; sem ele (Explorer fora, atualização em curso) o
+  // fechar encerra como antes, para o app nunca ficar inalcançável.
   if (com_bandeja_) {
-    if (message == WM_CLOSE && !saindo_) {
+    if (message == WM_CLOSE && !saindo_ && bandeja_.Visivel()) {
       ::ShowWindow(hwnd, SW_HIDE);
       return 0;
     }

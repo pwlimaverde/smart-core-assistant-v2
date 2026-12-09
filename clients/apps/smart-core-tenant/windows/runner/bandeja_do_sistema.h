@@ -26,6 +26,10 @@ class BandejaDoSistema {
   // Põe o ícone na bandeja, ligado a |janela|. Sem efeito se já está lá.
   bool Adicionar(HWND janela);
 
+  // true quando o ícone está de fato na bandeja: só então o X pode ocultar a
+  // janela sem deixar o app inalcançável.
+  bool Visivel() const { return visivel_; }
+
   // Tira o ícone da bandeja. Idempotente.
   void Remover();
 
@@ -42,7 +46,10 @@ class BandejaDoSistema {
 
   HWND janela_ = nullptr;
   HICON icone_ = nullptr;
-  bool adicionado_ = false;
+  // O app quer o ícone na bandeja (TaskbarCreated o recoloca).
+  bool desejado_ = false;
+  // O último NIM_ADD deu certo.
+  bool visivel_ = false;
 };
 
 #endif  // RUNNER_BANDEJA_DO_SISTEMA_H_
