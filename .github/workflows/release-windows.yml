@@ -311,8 +311,14 @@ jobs:
           Write-Host "instalado: $lida"
           if ($lida -ne '0.0.1-e2e.1') { Write-Error "esperava 0.0.1-e2e.1 instalada"; exit 1 }
 
-          # O Setup pode já ter aberto o app (herdando o feed local); abrir de
-          # novo garante a subida com a variável — a 2ª instância é inofensiva.
+          # O Setup pode já ter aberto o app, e nem sempre com o feed local no
+          # ambiente. Com instância única (mutex por caminho do exe), uma 2ª
+          # abertura só acordaria essa 1ª: encerra e espera ela sair, para a
+          # instância com SMARTCORE_UPDATE_FEED_URL ser a única.
+          $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
+          Write-Host "instâncias abertas pelo Setup: $($abertas.Count)"
+          $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
+          $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
           Start-Process (Join-Path $raiz 'current\smart_core_tenant.exe') | Out-Null
 
           $atualizou = $false
