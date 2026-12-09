@@ -469,13 +469,33 @@ jobs:
 
       # Só depois do smoke: a tag beta significa "rodou e passou na dev". Criada
       # com GITHUB_TOKEN — de propósito não dispara workflow nenhum.
+      #
+      # Idempotente e com nova tentativa: no run 48115318136 a API respondeu 403
+      # ("not accessible by integration") com o deploy já aprovado no smoke, e a
+      # tag apareceu no mesmo commit logo depois — o run ficou vermelho por nada.
+      # Re-executar o job também batia em "Reference already exists". Tag que já
+      # aponta para este commit é sucesso; tag em OUTRO commit é erro.
       - name: Cria a tag ${{ steps.versao.outputs.id }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.versao.outputs.id }}
+          REPO: ${{ github.repository }}
         run: |
-          gh api "repos/${{ github.repository }}/git/refs" \
-            -f ref="refs/tags/${{ steps.versao.outputs.id }}" -f sha="$GITHUB_SHA" --silent
-          echo "tag ${{ steps.versao.outputs.id }} -> $GITHUB_SHA"
+          set -uo pipefail
+          for tentativa in 1 2 3; do
+            if gh api "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent; then
+              echo "tag $TAG -> $GITHUB_SHA"; exit 0
+            fi
+            atual=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)
+            if [ "$atual" = "$GITHUB_SHA" ]; then
+              echo "tag $TAG já aponta para $GITHUB_SHA"; exit 0
+            elif [ -n "$atual" ]; then
+              echo "::error::tag $TAG já existe em $atual (esperado $GITHUB_SHA)"; exit 1
+            fi
+            echo "::warning::criação da tag $TAG falhou (tentativa $tentativa de 3)"
+            sleep $((tentativa * 10))
+          done
+          echo "::error::não foi possível criar a tag $TAG"; exit 1
 
       - name: Resumo
         if: always()

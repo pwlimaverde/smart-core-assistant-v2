@@ -506,12 +506,12 @@ jobs:
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).
-      - name: actionlint (deploy/rollback/infra)
+      # Todos os workflows, não só os de deploy: ci.yml, sqlx-prepare,
+      # release-windows e os de imagem também quebram sem teste nenhum ver.
+      - name: actionlint (todos os workflows)
         run: |
           docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12 -color \
-            .github/workflows/deploy-dev.yml .github/workflows/deploy-prod.yml \
-            .github/workflows/deploy-infra.yml .github/workflows/rollback-prod.yml \
-            .github/workflows/release-candidate.yml
+            .github/workflows/*.yml
       - name: caddy validate (borda)
         run: |
           docker run --rm -v "$PWD/docker/edge/Caddyfile":/etc/caddy/Caddyfile:ro caddy:2-alpine \

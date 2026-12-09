@@ -8,17 +8,27 @@ name: sqlx prepare
 # `cargo build` derruba a stack). Sem ele, mudar uma `query!` obrigaria a trocá-la
 # por consulta sem checagem em tempo de compilação.
 #
-# Dispara com `[sqlx-prepare]` na mensagem do commit, fora de `main` e `dev`: um
-# `workflow_dispatch` só é acionável quando o arquivo já está na branch padrão.
+# Dispara com `[sqlx-prepare]` na mensagem do commit, fora de `main` e `dev`, ou
+# por `gh workflow run sqlx-prepare.yml --ref <branch>` em branch que já tenha
+# esta versão do arquivo (o botão na interface só aparece quando ela chegar à
+# main).
 # O commit que este job faz usa o GITHUB_TOKEN e por isso não dispara outro CI —
 # o próximo push da branch valida tudo com o cache novo.
+#
+# `paths: server/**`: consulta e migration vivem em server/, então o commit com
+# `[sqlx-prepare]` sempre passa por ali. Sem o filtro, TODO push de branch abria
+# um run "skipped" (161 dos 166 runs até 08/12/2026 eram só isso).
 
 on:
   push:
     branches-ignore: [main, dev]
+    paths:
+      - 'server/**'
+  workflow_dispatch:
 
 permissions:
   contents: write
+  packages: read   # puxa o espelho do pgvector no GHCR
 
 concurrency:
   group: sqlx-prepare-${{ github.ref }}
@@ -26,13 +36,24 @@ concurrency:
 
 jobs:
   prepare:
-    if: contains(github.event.head_commit.message, '[sqlx-prepare]')
+    # Nunca em main/dev (o job faz commit na própria branch); o push já as
+    # ignora, a guarda cobre o dispatch.
+    if: >-
+      github.ref_type == 'branch'
+      && github.ref_name != 'main' && github.ref_name != 'dev'
+      && (github.event_name == 'workflow_dispatch'
+          || contains(github.event.head_commit.message, '[sqlx-prepare]'))
     name: Regenera server/.sqlx
     runs-on: ubuntu-latest
 
     services:
+      # Mesmo espelho do GHCR que o ci.yml usa: o Docker Hub dá timeout e
+      # limite de taxa no runner (motivo do espelho-imagens-ci.yml).
       postgres:
-        image: pgvector/pgvector:pg16
+        image: ghcr.io/pwlimaverde/pgvector:pg16
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -59,8 +80,20 @@ jobs:
       # Mesmo preparo do job Rust do CI: o build.rs de `contracts` exige protoc e flatc.
       - name: Instala protoc e flatc
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq protobuf-compiler postgresql-client
+          # Mesmas 5 tentativas do ci.yml: o DNS do runner às vezes não resolve
+          # o espelho de pacotes.
+          for tentativa in 1 2 3 4 5; do
+            sudo apt-get update -qq || true
+            if sudo apt-get install -y -qq -o Acquire::Retries=3 \
+                 protobuf-compiler postgresql-client; then
+              break
+            fi
+            if [ "$tentativa" = 5 ]; then
+              echo "apt-get install falhou em 5 tentativas" >&2
+              exit 1
+            fi
+            sleep $((tentativa * 20))
+          done
           wget -q -O /tmp/flatc.zip https://github.com/google/flatbuffers/releases/download/v25.12.19-2026-02-06-03fffb2/Linux.flatc.binary.g%2B%2B-13.zip
           unzip -q -o /tmp/flatc.zip -d /tmp/flatc_extracted
           sudo mv /tmp/flatc_extracted/flatc /usr/local/bin/flatc

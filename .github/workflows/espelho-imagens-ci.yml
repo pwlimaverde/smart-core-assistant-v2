@@ -2,9 +2,9 @@ name: Espelho de imagens da CI
 
 # Copia as imagens de serviço da CI (Docker Hub) para o GHCR da conta. O runner
 # do GitHub toma timeout e limite de taxa no Docker Hub; o GHCR não.
+# Só por dispatch (`gh workflow run espelho-imagens-ci.yml --ref dev`): o gatilho
+# de push apontava para a branch ci/espelho-imagens, que não existe mais.
 on:
-  push:
-    branches: [ci/espelho-imagens]
   workflow_dispatch:
 
 permissions:
@@ -21,9 +21,8 @@ jobs:
       - name: Copia pgvector e redis para o GHCR
         run: |
           for par in "pgvector/pgvector:pg16 pgvector:pg16" "redis:7 redis:7"; do
-            set -- $par
-            origem=$1
-            destino="ghcr.io/${{ github.repository_owner }}/$2"
+            read -r origem nome <<< "$par"
+            destino="ghcr.io/${{ github.repository_owner }}/$nome"
             ok=0
             for tentativa in 1 2 3 4 5; do
               if docker pull "$origem" && docker tag "$origem" "$destino" && docker push "$destino"; then
