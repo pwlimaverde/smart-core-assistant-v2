@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "instancia_unica.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -22,9 +23,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  // Hooks do Velopack (instalar, atualizar, desinstalar) rodam e encerram por
+  // dentro do Dart: não passam pela instância única nem criam ícone.
+  const bool hook_do_velopack = EhHookDoVelopack(command_line_arguments);
+
+  // Um processo por instalação. Se o app já está aberto (talvez só na
+  // bandeja), a janela dele vem para a frente e este processo encerra.
+  InstanciaUnica instancia;
+  if (!hook_do_velopack && !instancia.Adquirir()) {
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  // Fora dos hooks, o app vive na bandeja: o X oculta e o "Sair" do ícone
+  // encerra.
+  FlutterWindow window(project, !hook_do_velopack);
   const unsigned int largura = 1280;
   const unsigned int altura = 720;
   const double escala = ::GetDpiForSystem() / 96.0;
@@ -36,7 +51,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                             static_cast<unsigned int>(y > 0 ? y : 0));
   Win32Window::Size size(largura, altura);
   // D3: Título da janela (aparece na barra de título e no Alt+Tab)
-  if (!window.Create(L"Smart Core Tenant", origin, size)) {
+  if (!window.Create(kTituloDaJanela, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
