@@ -25,6 +25,11 @@ feature/* ──PR──▶ dev ──push──▶ deploy-dev.yml ──▶ vX.
 | `deploy-prod.yml` | tag `vX.Y.Z` | `prod` (revisor: dono) | gate de origem, CI verde, web com endereços de prod, backend **promovido** da beta (mesmo digest), `deploy.sh prod`, avança a `main` |
 | `rollback-prod.yml` | manual (da `main`) | `prod` | `rollback.sh prod vX.Y.Z` com portão de migração |
 | `deploy-infra.yml` | push na `main` em `docker/{edge,observability,evolution}` ou manual | `prod` | `deploy-infra.sh <componente>` (bundle, validação, smoke, retorno automático) |
+| `release-candidate.yml` | tag `vX.Y.Z-rc.N` | — | ensaio da release de prod sem tocar a VPS (gate de origem, CI verde, web de prod, imagens `X.Y.Z-rc.N`, bundle validado, lista de migrações) |
+| `release-windows.yml` | tag `win-v*`, branch `ci/release-windows-*` (ensaio) ou manual | — | instalador Velopack assinado, teste de auto-update, GitHub Release e upload ao releases_server |
+| `sqlx-prepare.yml` | push fora de `main`/`dev` que mude `server/**` com `[sqlx-prepare]` na mensagem, ou manual na branch | — | regenera `server/.sqlx` e faz commit na própria branch |
+| `espelho-imagens-ci.yml` | manual | — | copia `pgvector:pg16` e `redis:7` do Docker Hub para o GHCR (imagens de serviço da CI) |
+| `evolution-wa-version.yml` | manual | — | constrói a imagem da Evolution Go com o WhatsApp Web atual (o compose fixa o digest) |
 
 Cada tipo de run tem o seu grupo de `concurrency`: `deploy-vps-dev`,
 `deploy-vps-prod-<tag>`, `deploy-vps-rollback-prod` e `deploy-vps-infra`. O GitHub
