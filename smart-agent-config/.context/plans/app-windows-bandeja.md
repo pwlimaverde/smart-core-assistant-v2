@@ -33,14 +33,14 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "mobile-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [flutter-analise-testes]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "devops-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -81,18 +81,27 @@ dependência nova, nada vai para o bundle Web, e o `WM_CLOSE` é tratado antes d
   - canal com `removerIcone` antes do update.
 
 ### E — Execução
-- [ ] E1 — Bandeja do sistema: `bandeja_do_sistema.{h,cpp}`, `flutter_window.{h,cpp}`, `CMakeLists.txt` (`shell32.lib`, `comctl32.lib`).
-- [ ] E2 — `WM_CLOSE` oculta antes do engine; "Sair" remove o ícone e chama `DestroyWindow`.
-- [ ] E3 — Instância única em `main.cpp`: mutex `Local\SmartCoreTenant.InstanciaUnica.<hash>`, `EnumWindows` + `AllowSetForegroundWindow` + mensagem registrada, bypass dos hooks `--veloapp-*`.
-- [ ] E4 — Canal `smartcore/janela` (`mostrar`, `removerIcone`); `aviso_nativo_desktop.dart` e `auto_update_native.dart`.
-- [ ] E5 — `release-windows.yml`: encerrar e esperar a instância do Setup antes de abrir a do feed.
+- [x] E1 — Bandeja do sistema: `bandeja_do_sistema.{h,cpp}`, `flutter_window.{h,cpp}`, `CMakeLists.txt` (`shell32.lib`, `comctl32.lib`).
+- [x] E2 — `WM_CLOSE` oculta antes do engine; "Sair" remove o ícone e chama `DestroyWindow`.
+- [x] E3 — Instância única em `main.cpp`: mutex `Local\SmartCoreTenant.InstanciaUnica.<hash>`, `EnumWindows` + `AllowSetForegroundWindow` + mensagem registrada, bypass dos hooks `--veloapp-*`.
+- [x] E4 — Canal `smartcore/janela` (`mostrar`, `removerIcone`); `aviso_nativo_desktop.dart` e `auto_update_native.dart`.
+- [x] E5 — `release-windows.yml`: encerrar e esperar a instância do Setup antes de abrir a do feed.
 
 ### V — Validação
-- [ ] E6 — `dart format` e `flutter analyze` locais; ensaio `ci/release-windows-bandeja` (build do runner, assinatura, e2e de auto-update); PR → `dev` com CI verde; code review; tag `win-v0.2.4-beta.2`.
-- [ ] Roteiro manual dos critérios de aceite 1–8 no beta.
+- [x] E6 — `dart format` e `flutter analyze` locais; ensaio `ci/release-windows-bandeja` (build do runner, assinatura, e2e de auto-update); PR → `dev` com CI verde; code review; tag `win-v0.2.4-beta.2`.
+  Feito: PR #18 mesclado na `dev` (merge `3b5f5d1d`, CI 48213060416 verde, Deploy → DEV
+  48213060422 ok); release `win-v0.2.4-beta.2` publicado pelo run 48213092866 (sucesso, 09/12 02:39 UTC).
+- [x] Roteiro manual dos critérios de aceite 1–8 no beta. O dono testou o beta e confirmou em
+  2026-12-09 ("funcionou bem"); no servidor, login, refresh e reconexões do `StreamAtendimentos`
+  do app (grpc-dart) aparecem sem erro.
 
 ### C — Confirmação
-- [ ] Registrar as pendências (checagem periódica de update, iniciar com o Windows, central de libs).
+- [x] Registrar as pendências (checagem periódica de update, iniciar com o Windows, central de libs).
+  - Checagem periódica de update com o app na bandeja: entregue no próprio PR #18 (commit `974bb418`).
+  - Central de libs: `doc_dev/libs/flutter/flutter.md` ganhou a seção "Embedder Windows: lifecycle e
+    MethodChannel C++" e foi criado `doc_dev/libs/rust/velopack.md` (2026-12-09).
+  - Iniciar com o Windows: **pendente**, fora do escopo deste plano (sem pedido do dono).
+  - Tag final `win-v0.2.4`: decisão do dono, depois do beta testado.
 - [ ] Arquivar a pasta em `.context/plans/archive/app-windows-bandeja/` (skill plan-restructuring, etapa 7).
 
 ## Restrições

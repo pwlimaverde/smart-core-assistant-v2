@@ -4,6 +4,9 @@
 > - Flutter: 3.44.2 (estável, lançada em 10/06/2026)
 > - Dart SDK: 3.12.2 (estável, lançada em 10/06/2026)
 > - Documentação consultada em: 2026-06-13
+> - Versão usada na CI (`ci.yml`, `deploy-dev.yml`, `release-windows.yml`): **3.47.9**. A seção
+>   "Embedder Windows: lifecycle e MethodChannel C++" foi verificada em 2026-12-08 contra o
+>   fonte do engine (branch master) e o guia oficial de platform channels.
 > - Atualize este arquivo ao migrar de versão.
 
 ---
@@ -719,6 +722,80 @@ return switch (state) {                       // enums/sealed em switch ficam ma
 - **DevTools:** compilado em WASM por padrão; menor uso de memória nos Widget Previews.
 
 **Padrão recomendado:** ao atualizar o SDK, sempre consulte o guia de breaking changes oficial (`docs.flutter.dev/release/breaking-changes`), em especial as mudanças do `Slider` e a migração de Material 3.
+
+---
+
+## Embedder Windows: lifecycle e MethodChannel C++
+
+Usado pelo app `clients/apps/smart-core-tenant` no Windows (bandeja do sistema, instância única e
+canal `smartcore/janela`). Plano de origem: `.context/plans/app-windows-bandeja.md`.
+
+### `WindowsLifecycleManager` e `WM_CLOSE`
+
+Fonte: `flutter/flutter`, `engine/src/flutter/shell/platform/windows/windows_lifecycle_manager.cc`
+(branch master, consultado em 2026-12-08).
+
+- `WindowProc` trata `WM_CLOSE` com `return HandleCloseMessage(hwnd, wpar, lpar);`.
+- `HandleCloseMessage` não intercepta enquanto `process_exit_` for falso. O flag é ligado por
+  `BeginProcessingExit()`, quando o framework sinaliza o fim da inicialização; em app normal está
+  ligado.
+- Mensagem postada pelo próprio manager (`sent_close_messages_`) passa adiante.
+- Caso contrário, se `IsLastWindowOfProcess()` (≤ 1 janela de nível superior no processo), chama
+  `engine_->RequestApplicationQuit(hwnd, wparam, lparam, AppExitType::cancelable)` e **intercepta**
+  a mensagem. O framework responde a `System.requestAppExit`; se a resposta for "sair", o manager
+  reposta o `WM_CLOSE` marcado em `sent_close_messages_`, que segue para `DefWindowProc` →
+  `DestroyWindow`.
+- `Quit()` sem HWND chama `::PostQuitMessage(exit_code)`.
+- Visibilidade e estado (`AppLifecycleState`):
+  - `WM_SHOWWINDOW` com `wParam == FALSE` gera `kHide`; com `TRUE`, `kShow`.
+  - `WM_SIZE` com `SIZE_MINIMIZED` gera `kHide`; com `SIZE_MAXIMIZED`/`SIZE_RESTORED`, `kShow`.
+  - `WM_DESTROY` gera `kHide`.
+  - `UpdateState()`: sem janela visível → `hidden`; sem foco → `inactive`; senão `resumed`. A
+    atualização é adiada para o próximo giro do loop.
+- `FlutterViewController::HandleTopLevelWindowProc` entrega cada mensagem ao engine e aos plugins.
+  Para o engine **não** ver o `WM_CLOSE` (fechar = ocultar na bandeja), trate-o **antes** dessa
+  chamada em `FlutterWindow::MessageHandler`.
+
+### `MethodChannel` no runner C++
+
+Fonte: docs.flutter.dev/platform-integration/platform-channels (seção Windows), consultado em
+2026-12-08.
+
+```cpp
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
+// Em FlutterWindow::OnCreate, depois de RegisterPlugins(...):
+canal_janela_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+    flutter_controller_->engine()->messenger(), "smartcore/janela",
+    &flutter::StandardMethodCodec::GetInstance());
+canal_janela_->SetMethodCallHandler(
+    [this](const flutter::MethodCall<flutter::EncodableValue>& chamada,
+           std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> resultado) {
+      if (chamada.method_name() == "mostrar") {
+        MostrarJanela();
+        resultado->Success();
+      } else {
+        resultado->NotImplemented();
+      }
+    });
+```
+
+- Respostas: `result->Success(valor)`, `result->Error("CODIGO", "mensagem")`,
+  `result->NotImplemented()`.
+- O handler roda na thread da plataforma (a do loop Win32): pode chamar `ShowWindow` e
+  `SetForegroundWindow` direto.
+- Guarde o canal como membro (`std::unique_ptr`) e desregistre (`SetMethodCallHandler(nullptr)` /
+  `reset()`) **antes** de destruir o `flutter_controller_` em `OnDestroy`.
+- Lado Dart: `const MethodChannel('smartcore/janela').invokeMethod<void>('mostrar')`. Erro devolvido
+  vira `PlatformException`; canal sem handler (testes, Web, outro runner) gera
+  `MissingPluginException`. Capture os dois.
+
+**Padrão recomendado:**
+- O C++ do runner não é compilado pelo `ci.yml`: valide no ensaio `ci/release-windows-*` ou na tag
+  `win-v*`.
+- `Shell_NotifyIconW` exige `Shell32.lib` e `LoadIconMetric` exige `Comctl32.lib`; declare as duas
+  em `target_link_libraries` do `windows/runner/CMakeLists.txt`.
 
 ---
 

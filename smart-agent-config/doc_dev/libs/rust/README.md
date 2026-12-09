@@ -12,6 +12,7 @@ Documentação centralizada das bibliotecas Rust utilizadas no **Smart Core Assi
 | [Tokio-Util](./tokio-util.md) | 0.7.12 | ✅ ATUALIZADA | Codecs para streaming, compat layer com futures, utilitários de I/O assíncrono |
 | [Tower-HTTP](./tower-http.md) | 0.5.x | ✅ ATUALIZADA | Middlewares HTTP para servir arquivos, CORS, compressão, tracing com Tower/Axum |
 | [aws-sdk-s3](./aws_sdk_s3.md) | 1.135.0 | ✅ ATUALIZADA | Cliente S3-compatible (MinIO dev / Cloudflare R2 prod) da crate `infrastructure_storage` |
+| [Velopack](./velopack.md) | 1.2.0 | ✅ ATUALIZADA | Instalação, hooks e auto-update do app Windows (plugin `clients/plugins/velopack_flutter`) |
 
 ## Instruções de Uso
 
