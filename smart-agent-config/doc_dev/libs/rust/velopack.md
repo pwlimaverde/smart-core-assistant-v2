@@ -59,7 +59,9 @@ primeiro em minúsculas.
   `std::process::exit` (no Windows, `ExitProcess`).
 - Consequência: destrutores C++ do runner e `OnDestroy` **não rodam**, e não há garantia de
   `atexit`. Por isso o app remove o ícone da bandeja (canal `smartcore/janela`, método
-  `removerIcone`) **antes** de chamar o update, e o devolve se o update não sair.
+  `removerIcone`) **antes** de chamar o update e o devolve (`adicionarIcone`) se o processo não
+  sair: o plugin volta sem erro quando o feed não tem mais a versão (ver
+  `clients/apps/smart-core-tenant/lib/platform/auto_update_native.dart`).
 
 ## Pasta travada e processos vivos
 
