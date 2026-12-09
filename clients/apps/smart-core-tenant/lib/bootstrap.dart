@@ -116,4 +116,8 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
       depois: montarApp,
     ),
   );
+
+  // O app vive na bandeja (runner Windows): sem isto, a versão nova só
+  // chegaria depois de um "Sair" ou de reiniciar o computador.
+  agendarChecagemNaBandeja(updateChecker);
 }

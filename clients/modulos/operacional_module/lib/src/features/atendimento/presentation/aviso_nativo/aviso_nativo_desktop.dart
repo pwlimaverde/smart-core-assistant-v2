@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 /// P16 — notificação nativa do Windows quando uma conversa é atribuída.
@@ -36,6 +38,9 @@ final class AvisoNativo {
           ),
         ),
         onDidReceiveNotificationResponse: (resposta) {
+          // Com o app só na bandeja, a conversa abriria numa janela oculta:
+          // o runner traz a janela de volta antes.
+          unawaited(_mostrarJanela());
           final id = _idDoPayload(resposta.payload);
           if (id != null) aoClicar(id);
         },
@@ -63,6 +68,20 @@ final class AvisoNativo {
         payload: jsonEncode({'atendimento_id': atendimentoId}),
       );
     } catch (_) {}
+  }
+
+  /// Canal do runner Windows (`flutter_window.cpp`). Sem ele (testes, outro
+  /// runner), o clique segue como antes.
+  static const _janela = MethodChannel('smartcore/janela');
+
+  static Future<void> _mostrarJanela() async {
+    try {
+      await _janela.invokeMethod<void>('mostrar');
+    } on MissingPluginException {
+      // Runner sem o canal.
+    } on PlatformException {
+      // Falha do runner: a conversa abre mesmo assim.
+    }
   }
 
   static int? _idDoPayload(String? payload) {
