@@ -37,6 +37,7 @@ void main() {
     registerFallbackValue(LoginRequest());
     registerFallbackValue(RefreshRequest());
     registerFallbackValue(LogoutRequest());
+    registerFallbackValue(CallOptions());
   });
 
   setUp(() => client = _MockAuthClient());
@@ -113,7 +114,9 @@ void main() {
   group('RefreshGrpcDatasource', () {
     test('envia o refresh persistido e devolve o par rotacionado', () async {
       final access = _jwt(ttl: const Duration(minutes: 15));
-      when(() => client.refresh(any())).thenAnswer(
+      when(
+        () => client.refresh(any(), options: any(named: 'options')),
+      ).thenAnswer(
         (_) => respostaGrpc(
           AuthResponse(accessToken: access, refreshToken: 'refresh-2'),
         ),
@@ -124,15 +127,49 @@ void main() {
       );
 
       final enviado =
-          verify(() => client.refresh(captureAny())).captured.single
+          verify(
+                () => client.refresh(
+                  captureAny(),
+                  options: any(named: 'options'),
+                ),
+              ).captured.single
               as RefreshRequest;
       expect(enviado.refreshToken, 'refresh-1');
       expect(session.refreshToken, 'refresh-2', reason: 'rotacionou');
     });
 
+    test('o prazo vai como deadline do gRPC, que cancela a chamada', () async {
+      // Com `Future.timeout` a chamada seguia depois do prazo e podia
+      // rotacionar o refresh no servidor sem o app guardar o novo.
+      when(
+        () => client.refresh(any(), options: any(named: 'options')),
+      ).thenAnswer(
+        (_) => respostaGrpc(
+          AuthResponse(
+            accessToken: _jwt(ttl: const Duration(minutes: 15)),
+            refreshToken: 'r',
+          ),
+        ),
+      );
+
+      await RefreshGrpcDatasource(client: client)(
+        const RefreshParameters(refreshToken: 'refresh-1'),
+      );
+
+      final opcoes =
+          verify(
+                () => client.refresh(
+                  any(),
+                  options: captureAny(named: 'options'),
+                ),
+              ).captured.single
+              as CallOptions;
+      expect(opcoes.timeout, const Duration(seconds: 10));
+    });
+
     test('deixa a falha do transporte subir crua', () async {
       when(
-        () => client.refresh(any()),
+        () => client.refresh(any(), options: any(named: 'options')),
       ).thenAnswer((_) => falhaGrpc(GrpcError.unauthenticated('reuse')));
 
       await expectLater(
