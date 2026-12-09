@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'package:velopack_flutter/velopack_flutter.dart' as velopack;
 
 import 'update_checker.dart';
@@ -40,5 +42,30 @@ class _VelopackFlutterGateway implements VelopackGateway {
   Future<bool> haAtualizacao() => velopack.isUpdateAvailable();
 
   @override
-  Future<void> atualizarEReiniciar() => velopack.updateAndRestart();
+  Future<void> atualizarEReiniciar() async {
+    // O Velopack sai por ExitProcess, sem o runner tirar o ícone da bandeja:
+    // sobraria um ícone fantasma até alguém passar o mouse.
+    await _janela('removerIcone');
+    try {
+      await velopack.updateAndRestart();
+    } catch (_) {
+      // A atualização falhou e o app segue aberto: o ícone volta.
+      await _janela('adicionarIcone');
+      rethrow;
+    }
+  }
+}
+
+/// Canal do runner Windows (`windows/runner/flutter_window.cpp`). Sem ele
+/// (testes, `flutter run` de outro runner), não faz nada.
+const _canalDaJanela = MethodChannel('smartcore/janela');
+
+Future<void> _janela(String metodo) async {
+  try {
+    await _canalDaJanela.invokeMethod<void>(metodo);
+  } on MissingPluginException {
+    // Runner sem o canal.
+  } on PlatformException {
+    // Falha do runner: não impede a atualização.
+  }
 }
