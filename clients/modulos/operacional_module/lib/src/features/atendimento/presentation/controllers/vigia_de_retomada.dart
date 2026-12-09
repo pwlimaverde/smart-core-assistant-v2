@@ -24,11 +24,9 @@ final class VigiaDeRetomada {
 
   VigiaDeRetomada({
     DateTime Function()? agora,
-    Duration intervalo = const Duration(seconds: 5),
-    Duration tolerancia = const Duration(seconds: 30),
-  }) : _agora = agora ?? DateTime.now,
-       _intervalo = intervalo,
-       _tolerancia = tolerancia;
+    this._intervalo = const Duration(seconds: 5),
+    this._tolerancia = const Duration(seconds: 30),
+  }) : _agora = agora ?? DateTime.now;
 
   late final StreamController<void> _retomadas =
       StreamController<void>.broadcast(onListen: _ligar, onCancel: _desligar);

@@ -49,10 +49,9 @@ final class ChatController extends BaseController<ChatViewModel> {
     required this._eventos,
     MarcarAtendimentoLidoUsecase? marcarLidoUsecase,
     EnviarPresencaUsecase? presencaUsecase,
-    Stream<void>? retomadas,
+    this._retomadas,
   }) : _marcarLido = marcarLidoUsecase,
-       _presenca = presencaUsecase,
-       _retomadas = retomadas;
+       _presenca = presencaUsecase;
 
   /// Depois de uma queda, o que chegou durante ela não veio pelo stream: a
   /// conversa é recarregada na primeira notícia do servidor.
