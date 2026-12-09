@@ -45,6 +45,16 @@ final class GrpcNativeApiClient implements GrpcTransport {
         credentials: _usaTls(endpoint)
             ? const ChannelCredentials.secure()
             : const ChannelCredentials.insecure(),
+        // PING do HTTP/2 enquanto houver chamada aberta (o stream de
+        // atendimentos fica aberto o tempo todo). Depois de uma suspensão do
+        // Windows o socket morre sem aviso; sem resposta ao PING o canal
+        // derruba a conexão, o stream termina com erro e a próxima chamada
+        // abre uma conexão nova — em vez de ficar presa numa conexão morta
+        // até o TCP desistir.
+        keepAlive: const ClientKeepAliveOptions(
+          pingInterval: Duration(seconds: 30),
+          timeout: Duration(seconds: 10),
+        ),
       ),
     );
     _auth = AuthServiceClient(
