@@ -11,8 +11,9 @@ import 'dart:developer' as developer;
 /// A detecção é pelo salto do relógio: um timer curto confere quanto tempo
 /// passou entre um disparo e outro. Na suspensão o relógio de parede anda e o
 /// processo não, então o disparo seguinte vê um intervalo muito maior que o
-/// esperado. É Dart puro (vale no Windows e na Web, sem canal nativo) e não
-/// depende de o runner repassar `WM_POWERBROADCAST`.
+/// esperado. É Dart puro (sem canal nativo) e não depende de o runner repassar
+/// `WM_POWERBROADCAST`. Não serve para a Web: o navegador segura os timers de
+/// aba em segundo plano, e o atraso pareceria retomada.
 ///
 /// O timer só existe enquanto alguém escuta [retomadas]: o quadro e a conversa
 /// assinam ao abrir o stream e cancelam ao fechar.
