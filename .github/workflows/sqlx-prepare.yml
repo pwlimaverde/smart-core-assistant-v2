@@ -17,7 +17,7 @@ name: sqlx prepare
 #
 # `paths: server/**`: consulta e migration vivem em server/, então o commit com
 # `[sqlx-prepare]` sempre passa por ali. Sem o filtro, TODO push de branch abria
-# um run "skipped" (158 dos 166 runs até 08/12/2026 eram só isso).
+# um run "skipped" (161 dos 166 runs até 08/12/2026 eram só isso).
 
 on:
   push:
