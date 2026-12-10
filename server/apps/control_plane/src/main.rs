@@ -73,6 +73,11 @@ async fn main() -> anyhow::Result<()> {
             Box::pin(
                 async move { releases::handler_issue_release_download_ticket(redis, env).await },
             )
+        })
+        // Última versão publicada do app num canal: o app aberto pergunta de
+        // tempos em tempos para se atualizar sem ser reaberto.
+        .route("ConsultarVersaoPublicada", move |env| {
+            Box::pin(async move { releases::handler_consultar_versao_publicada(env).await })
         });
 
     tracing::info!("Servidor RPC do control_plane configurado e pronto.");
