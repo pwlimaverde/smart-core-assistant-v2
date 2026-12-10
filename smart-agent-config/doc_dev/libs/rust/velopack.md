@@ -2,7 +2,7 @@
 
 - **Versão Recomendada:** 1.2.0
 - **Status de Atualização:** ✅ ATUALIZADA
-- **Última Verificação:** 2026-12-08
+- **Última Verificação:** 2026-12-09
 - **Propósito no Projeto:** instalação, hooks de ciclo de vida e auto-update do app
   `clients/apps/smart-core-tenant` no Windows. A crate é usada pelo plugin vendorizado
   `clients/plugins/velopack_flutter` (ponte via `flutter_rust_bridge`); `VelopackApp::build().run()`
@@ -63,6 +63,27 @@ primeiro em minúsculas.
   sair: o plugin volta sem erro quando o feed não tem mais a versão (ver
   `clients/apps/smart-core-tenant/lib/platform/auto_update_native.dart`).
 
+## Download em segundo plano e pacote pendente
+
+Verificado em 2026-12-09 no código do `UpdateManager` (tag 1.2.161 do repositório,
+`src/lib-rust/src/manager.rs` e `app.rs`). O `Cargo.lock` do plugin resolve a crate `velopack`
+**1.2.0**: confirmar o mesmo comportamento nessa versão antes de depender dele (o ensaio
+`ci/release-windows-*` cobre).
+
+- `download_updates(&UpdateInfo, progresso)` **pula o download** se
+  `packages/{FileName}` já existe (manager.rs ~l.414). O checksum só é verificado no arquivo
+  `.partial`, antes do rename para o nome final. Baixar de novo uma versão já baixada é barato.
+- `download_updates` pega um **lock exclusivo global** (por instalação): duas chamadas
+  concorrentes no mesmo processo (checagem do boot + vigia) brigam pelo lock. Serializar no Dart.
+- `apply_updates_and_restart` só precisa do pacote em `packages/`; dispara o `Update.exe` e chama
+  `exit(0)` (ver "Aplicar update e reiniciar").
+- `VelopackApp::build().run()` com `auto_apply = true` (padrão) **aplica um pacote pendente na
+  próxima abertura** (app.rs ~l.180), exceto quando o processo foi reaberto pelo próprio Velopack
+  (`VELOPACK_RESTART`). Logo, "baixou e o usuário saiu pelo menu" = atualiza ao abrir de novo.
+- `check_for_updates` lê `{feed}/releases.{canal}.json`; o `releases_server` grava os `.nupkg`
+  antes dos índices, e o `installers.json` por último (ver `server/apps/releases_server/src/lib.rs`,
+  `processar_upload`): quando o manifesto mostra a versão nova, o feed já a tem.
+
 ## Pasta travada e processos vivos
 
 Pela doc de empacotamento Windows: o updater tenta renomear a pasta de instalação; se falhar, tenta
@@ -74,5 +95,8 @@ matá-lo à força, e o ícone fica "fantasma" até o próximo hover.
 
 ## Histórico de atualizações
 
+- **2026-12-09:** seção "Download em segundo plano e pacote pendente" (plano
+  `atualizacao-em-tempo-real`): skip de download por arquivo existente, lock global, auto-apply na
+  abertura, ordem de gravação do releases_server.
 - **2026-12-08:** página criada a partir da coleta do plano `app-windows-bandeja` (versão 1.2.0 do
   `Cargo.lock` do plugin).
