@@ -33,7 +33,29 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
   // o app com `--veloapp-install`/`--veloapp-uninstall`, o processo precisa
   // encerrar já, sem subir UI.
   final updateChecker = criarUpdateChecker(updateFeedUrl);
-  await updateChecker.preparar();
+  final semAutoUpdate = await updateChecker.preparar();
+
+  // Com o app aberto, a versão nova chega pelo vigia (pergunta ao servidor a
+  // cada 5 min e baixa em segundo plano). Só existe na instalação do Velopack:
+  // na Web e no `flutter run` não há o que atualizar.
+  //
+  // A versão local vem do Velopack (a que está de fato instalada); o número
+  // gravado no build é a reserva. Sem sessão, nem pergunta: o RPC exige login
+  // e a resposta seria só um erro no log do servidor.
+  VigiaDeVersao? vigia;
+  if (semAutoUpdate == null) {
+    final canal = canalDoFeed(updateFeedUrl);
+    vigia = VigiaDeVersao(
+      checker: updateChecker,
+      consultarVersao: () async =>
+          usuarioDaSessao() == null ? null : consultarVersaoPublicada(canal),
+      versaoLocal:
+          await updateChecker.versaoInstalada() ??
+          const String.fromEnvironment('SMARTCORE_APP_VERSAO'),
+      ajustes: lerAjustesDoVigia(),
+      naBandeja: janelaNaBandeja,
+    );
+  }
 
   Future<Widget> montarApp() async {
     // Path URL strategy: URLs limpas sob /v2/tenant/ (sem '#'); combina com
@@ -110,7 +132,7 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
       );
     }
 
-    return SmartCoreTenantApp(modules: modules);
+    return SmartCoreTenantApp(modules: modules, vigia: vigia);
   }
 
   if (!updateChecker.suportado) {
@@ -130,7 +152,8 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
     ),
   );
 
-  // O app vive na bandeja (runner Windows): sem isto, a versão nova só
-  // chegaria depois de um "Sair" ou de reiniciar o computador.
-  agendarChecagemNaBandeja(updateChecker);
+  // O app vive na bandeja (runner Windows) e pode ficar aberto por dias: sem
+  // isto, a versão nova só chegaria depois de um "Sair" ou de reiniciar o
+  // computador.
+  vigia?.iniciar();
 }

@@ -345,6 +345,103 @@ jobs:
           }
           Write-Host "ok: app instalado em 0.0.1-e2e.1 atualizou sozinho para 0.0.1-e2e.2 pelo feed"
 
+      # Atualização com o app ABERTO (VigiaDeVersao): a versão nova só aparece
+      # no feed DEPOIS que o app já subiu e conferiu que estava em dia. O app
+      # tem que se atualizar sozinho, sem o teste reabri-lo:
+      #   1. instala a 0.0.2-e2e.1 (packId próprio, não toca no ensaio acima);
+      #   2. abre o app com o feed local só com a v1 e espera ele ficar de pé;
+      #   3. publica a v2 no feed;
+      #   4. espera o sq.version virar 0.0.2-e2e.2 E o processo aberto no passo
+      #      2 encerrar (o Velopack reinicia na versão nova).
+      # Sem login no runner, o RPC de versão não responde e quem dispara é a
+      # consulta direta ao feed (reserva do vigia, a cada 6 tiques). O tique é
+      # de 5 s e a política é "imediato" (não há quem clique em "Reiniciar
+      # agora"); a faixa e o "Depois" são cobertos pelos testes de widget.
+      - name: Auto-update com o app aberto (versão nova publicada depois de abrir)
+        timeout-minutes: 15
+        run: |
+          $id = "$($env:PACK_ID)E2EAberto"
+          $base = Join-Path $env:RUNNER_TEMP 'e2e-aberto'
+          $soV1 = Join-Path $base 'so-v1'
+          $comV2 = Join-Path $base 'com-v2'
+          $feed = Join-Path $base 'feed'
+          New-Item -ItemType Directory -Force $soV1, $feed | Out-Null
+          $packDir = 'clients/apps/smart-core-tenant/build/windows/x64/runner/Release'
+          vpk pack --packId $id --packVersion 0.0.2-e2e.1 --packDir $packDir --mainExe smart_core_tenant.exe `
+            --channel e2e --noPortable --skipVeloAppCheck --outputDir $soV1
+          if ($LASTEXITCODE -ne 0) { Write-Error "vpk pack v1 falhou"; exit 1 }
+          Copy-Item "$soV1/$id-e2e-Setup.exe" "$env:RUNNER_TEMP/e2e-aberto-setup-v1.exe"
+          # A v2 é empacotada sobre a saída da v1 (o índice do canal lista as duas).
+          Copy-Item $soV1 $comV2 -Recurse
+          vpk pack --packId $id --packVersion 0.0.2-e2e.2 --packDir $packDir --mainExe smart_core_tenant.exe `
+            --channel e2e --noPortable --skipVeloAppCheck --outputDir $comV2
+          if ($LASTEXITCODE -ne 0) { Write-Error "vpk pack v2 falhou"; exit 1 }
+          Copy-Item "$soV1/*" $feed
+          Get-ChildItem $feed | Format-Table Name, Length
+
+          $srv = Start-Process python -ArgumentList '-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $feed -PassThru -WindowStyle Hidden
+          $feedUrl = 'http://127.0.0.1:8766'
+          $noAr = $false
+          for ($i = 0; $i -lt 30 -and -not $noAr; $i++) {
+            try { $null = Invoke-WebRequest "$feedUrl/releases.e2e.json" -UseBasicParsing; $noAr = $true }
+            catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $noAr) { Write-Error "feed local não subiu em 30 s"; exit 1 }
+          $env:SMARTCORE_UPDATE_FEED_URL = $feedUrl
+          $env:SMARTCORE_UPDATE_INTERVALO_S = '5'
+          $env:SMARTCORE_UPDATE_POLITICA = 'imediato'
+
+          $setup = Start-Process "$env:RUNNER_TEMP/e2e-aberto-setup-v1.exe" -ArgumentList '--silent' -Wait -PassThru
+          Write-Host "Setup v1 terminou com código $($setup.ExitCode)"
+          $raiz = Join-Path $env:LOCALAPPDATA $id
+          $versao = Join-Path $raiz 'current\sq.version'
+          $lerVersao = { [regex]::Match((Get-Content -Raw $versao -ErrorAction SilentlyContinue), '<version>([^<]+)</version>').Groups[1].Value }
+          if (-not (Test-Path $versao)) { Write-Error "instalação v1 não encontrada em $raiz"; exit 1 }
+          if ((& $lerVersao) -ne '0.0.2-e2e.1') { Write-Error "esperava 0.0.2-e2e.1 instalada"; exit 1 }
+
+          # Mesmo cuidado do ensaio acima: a instância aberta pelo Setup não tem
+          # as variáveis do teste.
+          $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
+          $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
+          $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+          if (Get-Process smart_core_tenant -ErrorAction SilentlyContinue) {
+            Write-Error "instância anterior não encerrou em 15 s"; exit 1
+          }
+          $app = Start-Process (Join-Path $raiz 'current\smart_core_tenant.exe') -PassThru
+          Write-Host "app aberto: PID $($app.Id)"
+
+          # Passa da checagem da abertura e de pelo menos uma consulta do vigia
+          # ao feed (6 tiques × 5 s) ainda só com a v1: o app tem que continuar
+          # o MESMO processo, na v1.
+          Start-Sleep -Seconds 50
+          if ($app.HasExited) { Write-Error "o app encerrou antes de a v2 ser publicada (código $($app.ExitCode))"; exit 1 }
+          if ((& $lerVersao) -ne '0.0.2-e2e.1') { Write-Error "a versão mudou antes da publicação"; exit 1 }
+          Write-Host "app de pé na v1 há 50 s (PID $($app.Id)); publicando a v2 no feed"
+
+          # Pacotes antes do índice, como o releases_server faz.
+          Get-ChildItem $comV2 -Filter *.nupkg | Copy-Item -Destination $feed -Force
+          Get-ChildItem $comV2 -File | Where-Object { $_.Extension -ne '.nupkg' } | Copy-Item -Destination $feed -Force
+
+          $atualizou = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 5
+            if ((& $lerVersao) -eq '0.0.2-e2e.2' -and $app.HasExited) { $atualizou = $true; break }
+          }
+          $depois = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id })
+          Write-Host "processos do app depois da atualização: $(($depois | ForEach-Object Id) -join ', ')"
+          Get-Process smart_core_tenant -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          Remove-Item Env:SMARTCORE_UPDATE_INTERVALO_S, Env:SMARTCORE_UPDATE_POLITICA -ErrorAction SilentlyContinue
+          if (-not $atualizou) {
+            Write-Host "::group::logs do Velopack"
+            Get-ChildItem $raiz, (Join-Path $env:LOCALAPPDATA 'velopack') -Recurse -Include *.log -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 80 }
+            Write-Host "::endgroup::"
+            Write-Error "com o app aberto, não atualizou para 0.0.2-e2e.2 em 5 minutos (versão $(& $lerVersao), PID original encerrado: $($app.HasExited))"
+            exit 1
+          }
+          Write-Host "ok: app aberto na 0.0.2-e2e.1 se atualizou sozinho para 0.0.2-e2e.2 quando a versão foi publicada, sem ser reaberto pelo teste"
+
       - name: SHA-256 do instalador assinado
         id: sha
         run: |

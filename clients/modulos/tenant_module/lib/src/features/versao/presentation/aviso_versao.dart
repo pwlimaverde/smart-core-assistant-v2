@@ -21,10 +21,16 @@ final class AvisoVersao extends StatefulWidget {
   /// Idem: a web nunca mostra, mas o teste roda na VM.
   final bool somenteDesktop;
 
+  /// Versão carimbada pelo `release-windows.yml` (instalador do Velopack).
+  /// Preenchida, a faixa não aparece: esse app se atualiza sozinho e tem a
+  /// própria faixa "Reiniciar agora"; o "Baixar" daqui é do tempo do zip.
+  final String versao;
+
   const AvisoVersao({
     super.key,
     this.build = buildLocal,
     this.somenteDesktop = true,
+    this.versao = versaoLocal,
   });
 
   @override
@@ -39,7 +45,7 @@ class _AvisoVersaoState extends State<AvisoVersao> {
   void initState() {
     super.initState();
     if (widget.somenteDesktop && kIsWeb) return;
-    if (widget.build <= 0) return;
+    if (widget.build <= 0 || widget.versao.isNotEmpty) return;
     if (!GetIt.instance.isRegistered<ConsultarVersaoUsecase>()) return;
     unawaited(_consultar());
   }

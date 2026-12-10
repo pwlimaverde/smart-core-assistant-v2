@@ -6865,6 +6865,10 @@ impl AdminService for AdminFacade {
     /// superusuário atualiza ao publicar o zip. Qualquer sessão pode perguntar;
     /// por isso a resposta sai de uma lista FECHADA de três chaves, e nunca da
     /// listagem inteira — as demais configurações incluem segredos.
+    ///
+    /// Com `canal` (beta/stable), a resposta traz só `versao`/`publicada_em_ms`:
+    /// a última versão publicada no feed do Velopack, que o app aberto consulta
+    /// para se atualizar sem ser reaberto.
     #[tracing::instrument(
         skip_all,
         fields(service = "runtime_api", rpc = "GetVersaoDoApp", traceparent)
@@ -6879,6 +6883,54 @@ impl AdminService for AdminFacade {
         // outra configuração pelo campo.
         if plataforma.is_empty() || !plataforma.chars().all(|c| c.is_ascii_lowercase()) {
             return Err(Status::invalid_argument("plataforma inválida"));
+        }
+
+        // Com canal: a última versão publicada no feed do Velopack, lida pelo
+        // control_plane (dono da integração com o releases_server, com cache).
+        // É o que o app aberto consulta de tempos em tempos para se atualizar
+        // sem ser reaberto. Sem canal, segue o caminho antigo abaixo.
+        let canal = req.get_ref().canal.trim().to_lowercase();
+        if !canal.is_empty() {
+            if !matches!(canal.as_str(), "beta" | "stable") {
+                return Err(Status::invalid_argument("canal inválido"));
+            }
+            let env_req = Envelope {
+                tenant_id: Uuid::nil().to_string(),
+                schema_version: 1,
+                message_id: Uuid::now_v7().to_string(),
+                causation_id: String::new(),
+                traceparent: traceparent_do_metadata(&req),
+                occurred_at: chrono::Utc::now().timestamp_millis(),
+                kind: MessageKind::Request as i32,
+                method: "ConsultarVersaoPublicada".to_string(),
+                payload: serde_json::to_vec(&serde_json::json!({ "channel": canal }))
+                    .unwrap_or_default(),
+                auth_user_id: claims.sub.parse::<i32>().unwrap_or(0),
+                auth_scopes: claims.scopes.clone(),
+                ..Default::default()
+            };
+            let resp = self
+                .control
+                .call(env_req, std::time::Duration::from_secs(5))
+                .await
+                .map_err(|e| Status::unavailable(format!("Falha no control_plane: {e}")))?;
+            if resp.kind == MessageKind::Error as i32 {
+                return Err(status_do_erro_de_release(resp.error));
+            }
+            let val: serde_json::Value = serde_json::from_slice(&resp.payload)
+                .map_err(|e| Status::internal(e.to_string()))?;
+            return Ok(Response::new(GetVersaoDoAppResponse {
+                versao: val
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                publicada_em_ms: val
+                    .get("published_at_ms")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0),
+                ..Default::default()
+            }));
         }
 
         let env_req = Envelope {
@@ -6935,6 +6987,7 @@ impl AdminService for AdminFacade {
             build_atual: valor("build").parse::<i64>().unwrap_or(0),
             url_download: valor("url"),
             notas: valor("notas"),
+            ..Default::default()
         }))
     }
 

@@ -6,6 +6,8 @@ import 'package:onboarding_module/onboarding_module.dart'
     show PortaoConfiguracao;
 
 import 'auth_redirect.dart';
+import 'platform/faixa_de_atualizacao.dart';
+import 'platform/vigia_de_versao.dart';
 
 // Gerado por `flutter gen-l10n` a partir de lib/l10n/app_pt.arb.
 import 'l10n/app_localizations.dart';
@@ -18,7 +20,12 @@ import 'l10n/app_localizations.dart';
 class SmartCoreTenantApp extends StatelessWidget {
   final List<AppModule> modules;
 
-  const SmartCoreTenantApp({super.key, required this.modules});
+  /// Vigia da versão nova com o app aberto (só no desktop instalado pelo
+  /// Setup). Com ele, a faixa "Reiniciar agora / Depois" fica acima de todas
+  /// as telas; sem ele (Web, `flutter run`), nada muda.
+  final VigiaDeVersao? vigia;
+
+  const SmartCoreTenantApp({super.key, required this.modules, this.vigia});
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +53,14 @@ class SmartCoreTenantApp extends StatelessWidget {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('pt'),
+      builder: vigia == null
+          ? null
+          : (context, child) => Column(
+              children: [
+                FaixaDeAtualizacao(vigia: vigia!),
+                Expanded(child: child ?? const SizedBox.shrink()),
+              ],
+            ),
     );
   }
 

@@ -5579,13 +5579,14 @@ const GetVersaoDoAppRequest$json = {
   '1': 'GetVersaoDoAppRequest',
   '2': [
     {'1': 'plataforma', '3': 1, '4': 1, '5': 9, '10': 'plataforma'},
+    {'1': 'canal', '3': 2, '4': 1, '5': 9, '10': 'canal'},
   ],
 };
 
 /// Descriptor for `GetVersaoDoAppRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List getVersaoDoAppRequestDescriptor = $convert.base64Decode(
-    'ChVHZXRWZXJzYW9Eb0FwcFJlcXVlc3QSHgoKcGxhdGFmb3JtYRgBIAEoCVIKcGxhdGFmb3JtYQ'
-    '==');
+    'ChVHZXRWZXJzYW9Eb0FwcFJlcXVlc3QSHgoKcGxhdGFmb3JtYRgBIAEoCVIKcGxhdGFmb3JtYR'
+    'IUCgVjYW5hbBgCIAEoCVIFY2FuYWw=');
 
 @$core.Deprecated('Use getVersaoDoAppResponseDescriptor instead')
 const GetVersaoDoAppResponse$json = {
@@ -5594,6 +5595,8 @@ const GetVersaoDoAppResponse$json = {
     {'1': 'build_atual', '3': 1, '4': 1, '5': 3, '10': 'buildAtual'},
     {'1': 'url_download', '3': 2, '4': 1, '5': 9, '10': 'urlDownload'},
     {'1': 'notas', '3': 3, '4': 1, '5': 9, '10': 'notas'},
+    {'1': 'versao', '3': 4, '4': 1, '5': 9, '10': 'versao'},
+    {'1': 'publicada_em_ms', '3': 5, '4': 1, '5': 3, '10': 'publicadaEmMs'},
   ],
 };
 
@@ -5601,7 +5604,8 @@ const GetVersaoDoAppResponse$json = {
 final $typed_data.Uint8List getVersaoDoAppResponseDescriptor = $convert.base64Decode(
     'ChZHZXRWZXJzYW9Eb0FwcFJlc3BvbnNlEh8KC2J1aWxkX2F0dWFsGAEgASgDUgpidWlsZEF0dW'
     'FsEiEKDHVybF9kb3dubG9hZBgCIAEoCVILdXJsRG93bmxvYWQSFAoFbm90YXMYAyABKAlSBW5v'
-    'dGFz');
+    'dGFzEhYKBnZlcnNhbxgEIAEoCVIGdmVyc2FvEiYKD3B1YmxpY2FkYV9lbV9tcxgFIAEoA1INcH'
+    'VibGljYWRhRW1Ncw==');
 
 @$core.Deprecated('Use getWindowsDownloadLinkRequestDescriptor instead')
 const GetWindowsDownloadLinkRequest$json = {
