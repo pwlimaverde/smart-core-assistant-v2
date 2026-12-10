@@ -415,6 +415,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Testes dos ganchos (unittest)
         run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
+      - name: Testes do vigia dos serviços do VPS (unittest)
+        run: python3 -m unittest discover -s scripts/continuidade -p 'test_*.py' -v
       - name: Validação da biblioteca de skills
         run: python3 .claude/hooks/validar_skills.py
       - name: Stubs de comando em sincronia
