@@ -27,6 +27,20 @@ const TIMEOUT_REQUISICAO_SEGUNDOS: u64 = 60;
 /// conexão" é diagnóstico imediato — não vale ocupar o teto da requisição inteira.
 const TIMEOUT_CONEXAO_SEGUNDOS: u64 = 5;
 
+/// Teto do `/user/avatar`. A evolution-go espera o IQ da foto por até 80 s, mas
+/// a resposta normal leva poucos segundos; esperar mais que isto só prende o
+/// handler do `data_whatsapp` quando a instância está pendurada. Fica abaixo do
+/// prazo do worker (`PRAZO_BAIXAR_FOTO`), que ainda soma o download do CDN.
+const TIMEOUT_AVATAR_SEGUNDOS: u64 = 25;
+
+/// Prazo do pedido de avatar (`SMARTCORE_EVOLUTION_AVATAR_TIMEOUT_SECS`).
+pub(crate) fn prazo_do_avatar() -> std::time::Duration {
+    std::time::Duration::from_secs(segundos_do_ambiente(
+        "SMARTCORE_EVOLUTION_AVATAR_TIMEOUT_SECS",
+        TIMEOUT_AVATAR_SEGUNDOS,
+    ))
+}
+
 fn segundos_do_ambiente(chave: &str, padrao: u64) -> u64 {
     std::env::var(chave)
         .ok()
@@ -151,11 +165,48 @@ pub(crate) struct DownloadMediaResp {
     pub(crate) mimetype: Option<String>,
 }
 
-#[derive(Deserialize, Debug)]
+/// Resposta do `/user/avatar`, já sem o envelope `{"data": …}`.
+///
+/// A evolution-go 0.7.3 devolve o `types.ProfilePictureInfo` do whatsmeow, com
+/// tag `json:"url"` (minúscula); a documentação pública mostra `URL` (o nome
+/// do campo Go), então as duas grafias são aceitas. `profilePictureUrl` é a
+/// forma da Evolution v2. Os demais campos (`id`, `type`, `direct_path`,
+/// `hash`) não interessam e são ignorados.
+#[derive(Deserialize, Debug, Default)]
 pub(crate) struct AvatarResp {
-    #[serde(rename = "profilePictureUrl")]
+    #[serde(rename = "profilePictureUrl", default)]
     pub(crate) profile_picture_url: Option<String>,
+    #[serde(alias = "URL", default)]
     pub(crate) url: Option<String>,
+}
+
+impl AvatarResp {
+    /// A URL da foto, ou `None` quando o corpo não traz nenhuma (vazia conta
+    /// como ausente). Corpo que não é objeto (`data: null`) também é "sem foto".
+    pub(crate) fn url_da_foto(corpo: serde_json::Value) -> Option<String> {
+        let parsed: AvatarResp = serde_json::from_value(corpo).unwrap_or_default();
+        parsed
+            .profile_picture_url
+            .filter(|u| !u.trim().is_empty())
+            .or(parsed.url)
+            .filter(|u| !u.trim().is_empty())
+    }
+}
+
+/// O erro do `/user/avatar` (`500 {"error": "…"}`) diz que o contato não tem
+/// foto, ou que ela está oculta para nós? Esses são "sem foto" de verdade; o
+/// resto (instância desconectada, IQ estourado) é falha passageira e não pode
+/// carimbar o contato como verificado.
+///
+/// Mensagens do whatsmeow (`ErrProfilePictureNotSet`,
+/// `ErrProfilePictureUnauthorized`) e da evolution-go 0.7.3 (`pic == nil`).
+pub(crate) fn erro_do_avatar_e_sem_foto(corpo: &str) -> bool {
+    let c = corpo.to_lowercase();
+    c.contains("does not have a profile picture")
+        || c.contains("hidden their profile picture")
+        || c.contains("no profile picture found")
+        || c.contains("item-not-found")
+        || c.contains("not-authorized")
 }
 
 #[cfg(test)]
