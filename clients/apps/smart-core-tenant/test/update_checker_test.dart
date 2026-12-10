@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_core_tenant/platform/update_checker.dart';
 
@@ -32,6 +34,21 @@ class _VelopackFalso implements VelopackGateway {
     if (falhaNoFeed) throw Exception('HTTP 502');
     return feedTemVersaoNova;
   }
+
+  @override
+  Future<String?> baixarAtualizacao() async {
+    chamadas.add('consultarEBaixar');
+    if (falhaNoFeed) throw Exception('HTTP 502');
+    if (!feedTemVersaoNova) return null;
+    if (segurarDownload != null) await segurarDownload!.future;
+    return '0.2.4-beta.9';
+  }
+
+  /// Quando preenchido, o download só termina quando o teste completar.
+  Completer<void>? segurarDownload;
+
+  @override
+  Future<String> versaoInstalada() async => '0.2.4-beta.3';
 
   @override
   Future<void> atualizarEReiniciar() async => chamadas.add('atualizar');
@@ -151,6 +168,90 @@ void main() {
         velopack.chamadas.where((c) => c.startsWith('inicializar')),
         hasLength(1),
       );
+    });
+  });
+
+  group('UpdateChecker com o app aberto', () {
+    test('baixarSeHouver só baixa, não reinicia', () async {
+      final velopack = _VelopackFalso(feedTemVersaoNova: true);
+      final checker = UpdateChecker(
+        gateway: velopack,
+        feedUrl: _feed,
+        suportado: true,
+      );
+
+      expect(await checker.baixarSeHouver(), ResultadoAtualizacao.baixada);
+      expect(checker.versaoBaixada, '0.2.4-beta.9');
+      expect(velopack.chamadas, ['inicializar $_feed', 'consultarEBaixar']);
+      expect(velopack.chamadas, isNot(contains('atualizar')));
+    });
+
+    test('baixarSeHouver sem versão nova não baixa', () async {
+      final velopack = _VelopackFalso();
+      final checker = UpdateChecker(
+        gateway: velopack,
+        feedUrl: _feed,
+        suportado: true,
+      );
+
+      expect(await checker.baixarSeHouver(), ResultadoAtualizacao.emDia);
+      expect(checker.versaoBaixada, isNull);
+    });
+
+    test('aplicar chama o Velopack para aplicar e reiniciar', () async {
+      final velopack = _VelopackFalso(feedTemVersaoNova: true);
+      final checker = UpdateChecker(
+        gateway: velopack,
+        feedUrl: _feed,
+        suportado: true,
+      );
+
+      expect(await checker.aplicar(), ResultadoAtualizacao.atualizando);
+      expect(velopack.chamadas.last, 'atualizar');
+    });
+
+    test('uma operação por vez: a segunda volta emAndamento', () async {
+      final velopack = _VelopackFalso(feedTemVersaoNova: true)
+        ..segurarDownload = Completer<void>();
+      final checker = UpdateChecker(
+        gateway: velopack,
+        feedUrl: _feed,
+        suportado: true,
+      );
+
+      final primeira = checker.baixarSeHouver();
+      await Future<void>.delayed(Duration.zero);
+      expect(await checker.verificar(), ResultadoAtualizacao.emAndamento);
+      expect(await checker.aplicar(), ResultadoAtualizacao.emAndamento);
+
+      velopack.segurarDownload!.complete();
+      expect(await primeira, ResultadoAtualizacao.baixada);
+      expect(
+        velopack.chamadas.where((c) => c == 'consultarEBaixar'),
+        hasLength(1),
+      );
+      expect(velopack.chamadas, isNot(contains('atualizar')));
+
+      // Solta a trava ao terminar.
+      expect(await checker.aplicar(), ResultadoAtualizacao.atualizando);
+    });
+
+    test('versaoInstalada vem do Velopack', () async {
+      final checker = UpdateChecker(
+        gateway: _VelopackFalso(),
+        feedUrl: _feed,
+        suportado: true,
+      );
+      expect(await checker.versaoInstalada(), '0.2.4-beta.3');
+    });
+
+    test('versaoInstalada fora da instalação é null', () async {
+      final checker = UpdateChecker(
+        gateway: _VelopackFalso(instalado: false),
+        feedUrl: _feed,
+        suportado: true,
+      );
+      expect(await checker.versaoInstalada(), isNull);
     });
   });
 }

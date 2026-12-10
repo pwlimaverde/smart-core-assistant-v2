@@ -98,6 +98,15 @@ void FlutterWindow::RegistrarCanalDaJanela() {
             bandeja_.Adicionar(GetHandle());
           }
           resultado->Success();
+        } else if (metodo == "naBandeja") {
+          // O Flutter diz "hidden" tanto para a janela na bandeja quanto para
+          // a minimizada. Só a primeira pode reiniciar para atualizar sem
+          // aviso: minimizada, alguém pode estar no meio de um atendimento.
+          // Antes do primeiro quadro a janela ainda não apareceu e não conta.
+          HWND janela = GetHandle();
+          const bool na_bandeja =
+              janela && janela_pronta_ && !::IsWindowVisible(janela);
+          resultado->Success(flutter::EncodableValue(na_bandeja));
         } else {
           resultado->NotImplemented();
         }

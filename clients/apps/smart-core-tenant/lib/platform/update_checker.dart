@@ -19,8 +19,18 @@ abstract interface class VelopackGateway {
   /// (o `vpk pack --channel` gravou `beta` ou `stable` no app instalado).
   Future<bool> haAtualizacao();
 
-  /// Baixa o pacote, aplica e reinicia o app na versão nova. Se der certo,
-  /// o processo atual termina aqui dentro.
+  /// Consulta o feed e, havendo versão nova, baixa o pacote para a pasta
+  /// `packages` do Velopack, sem aplicar. Devolve a versão baixada, ou `null`
+  /// se o feed não tem nada mais novo. O app segue aberto; depois,
+  /// [atualizarEReiniciar] encontra o arquivo já baixado e só aplica. Se o app
+  /// sair antes, o Velopack aplica o pacote pendente na próxima abertura.
+  Future<String?> baixarAtualizacao();
+
+  /// A versão instalada, como o Velopack a conhece (`current\sq.version`).
+  Future<String> versaoInstalada();
+
+  /// Baixa o pacote (se ainda não estiver baixado), aplica e reinicia o app na
+  /// versão nova. Se der certo, o processo atual termina aqui dentro.
   Future<void> atualizarEReiniciar();
 }
 
@@ -35,25 +45,40 @@ enum ResultadoAtualizacao {
   /// Feed consultado; já está na versão mais nova.
   emDia,
 
+  /// Havia versão nova; o pacote foi baixado e espera a hora de aplicar.
+  baixada,
+
   /// Havia versão nova; download + aplicação disparados.
   atualizando,
+
+  /// Outra checagem, download ou aplicação já está em curso. Nada foi feito:
+  /// duas ao mesmo tempo disputariam a trava do Velopack e o mesmo pacote.
+  emAndamento,
 
   /// Rede, feed inválido, pacote corrompido... O app segue na versão atual.
   falhou,
 }
 
-/// Auto-update do app desktop (D6).
-///
-/// Uma chamada, feita pelo `bootstrap` ANTES do `runApp`: [verificar] carrega
-/// o Velopack (os hooks do Setup encerram o processo antes de qualquer UI),
-/// consulta o feed e, havendo versão nova, atualiza e reinicia. Sem versão
-/// nova, ou sem rede, a tela abre normalmente.
-///
-/// Política: sem pergunta ao usuário. Se o feed tem versão nova, baixa,
-/// aplica e reinicia. Uma falha nunca derruba o app — só fica no log, e a
-/// próxima subida tenta de novo.
+/// Prazo da consulta ao feed (`releases.{canal}.json`, ~1 KB).
 const _prazoDoFeed = Duration(seconds: 10);
 
+/// Prazo do download do pacote (~45 MB) em segundo plano.
+const _prazoDoDownload = Duration(minutes: 15);
+
+/// Auto-update do app desktop (D6).
+///
+/// Três usos:
+/// - [verificar], pelo `bootstrap` ANTES do `runApp`: carrega o Velopack (os
+///   hooks do Setup encerram o processo antes de qualquer UI), consulta o feed
+///   e, havendo versão nova, atualiza e reinicia sem perguntar — ninguém está
+///   usando o app ainda;
+/// - [baixarSeHouver] e [aplicar], pelo `VigiaDeVersao`, com o app aberto:
+///   baixa em segundo plano e só reinicia quando ninguém é interrompido.
+///
+/// Uma operação por vez (as três dividem a mesma guarda): a checagem do boot,
+/// a do vigia e o clique em "Reiniciar agora" nunca disputam o mesmo pacote.
+/// Uma falha nunca derruba o app — só fica no log, e a próxima tentativa vem
+/// sozinha.
 class UpdateChecker {
   UpdateChecker({
     required this.gateway,
@@ -71,6 +96,7 @@ class UpdateChecker {
 
   ResultadoAtualizacao? _preparo;
   bool _pronto = false;
+  bool _ocupado = false;
 
   /// Inicializa o Velopack. Devolve `null` quando está pronto para checar, ou
   /// o motivo de não checar.
@@ -95,21 +121,71 @@ class UpdateChecker {
   }
 
   /// Consulta o feed e, havendo versão nova, atualiza e reinicia.
-  Future<ResultadoAtualizacao> verificar() async {
-    final motivo = await preparar();
-    if (motivo != null) return motivo;
+  Future<ResultadoAtualizacao> verificar() => _sozinho(() async {
+    if (!await gateway.haAtualizacao().timeout(_prazoDoFeed)) {
+      _log('feed $feedUrl: app em dia');
+      return ResultadoAtualizacao.emDia;
+    }
+    _log('feed $feedUrl: versão nova — baixando e aplicando');
+    await gateway.atualizarEReiniciar();
+    return ResultadoAtualizacao.atualizando;
+  });
 
+  /// Consulta o feed e, havendo versão nova, só baixa o pacote. O app segue
+  /// aberto; quem chamou decide quando [aplicar].
+  ///
+  /// Com [ResultadoAtualizacao.baixada], a versão fica em [versaoBaixada].
+  Future<ResultadoAtualizacao> baixarSeHouver() => _sozinho(() async {
+    final versao = await gateway.baixarAtualizacao().timeout(_prazoDoDownload);
+    if (versao == null) {
+      _log('feed $feedUrl: app em dia');
+      return ResultadoAtualizacao.emDia;
+    }
+    _versaoBaixada = versao;
+    _log('pacote da versão $versao baixado; aguardando a hora de aplicar');
+    return ResultadoAtualizacao.baixada;
+  });
+
+  /// A última versão que [baixarSeHouver] deixou pronta.
+  String? get versaoBaixada => _versaoBaixada;
+  String? _versaoBaixada;
+
+  /// A versão instalada segundo o Velopack, ou `null` se ele não está pronto.
+  /// Mais confiável que o número gravado no build: os ensaios do CI empacotam
+  /// o mesmo binário com versões diferentes.
+  Future<String?> versaoInstalada() async {
+    if (await preparar() != null) return null;
     try {
-      if (!await gateway.haAtualizacao().timeout(_prazoDoFeed)) {
-        _log('feed $feedUrl: app em dia');
-        return ResultadoAtualizacao.emDia;
-      }
-      _log('feed $feedUrl: versão nova — baixando e aplicando');
-      await gateway.atualizarEReiniciar();
-      return ResultadoAtualizacao.atualizando;
+      final versao = (await gateway.versaoInstalada()).trim();
+      return versao.isEmpty ? null : versao;
+    } catch (e) {
+      _log('versão instalada ilegível: $e');
+      return null;
+    }
+  }
+
+  /// Aplica a versão nova e reinicia. Voltar daqui é sinal de que o processo
+  /// não saiu (o feed perdeu a versão, ou a aplicação falhou).
+  Future<ResultadoAtualizacao> aplicar() => _sozinho(() async {
+    _log('aplicando a versão nova e reiniciando');
+    await gateway.atualizarEReiniciar();
+    return ResultadoAtualizacao.atualizando;
+  });
+
+  Future<ResultadoAtualizacao> _sozinho(
+    Future<ResultadoAtualizacao> Function() acao,
+  ) async {
+    if (_ocupado) return ResultadoAtualizacao.emAndamento;
+    _ocupado = true;
+    try {
+      final motivo = await preparar();
+      if (motivo != null) return motivo;
+      return await acao();
     } catch (e) {
       _log('falha na atualização automática: $e');
       return ResultadoAtualizacao.falhou;
+    } finally {
+      _ocupado = false;
     }
   }
 
