@@ -232,7 +232,9 @@ def vigiar_unidades(estado: dict, rodar: Rodar, *, seco: bool, pausado: bool) ->
                 registrar(f"unit_{decisao}", unit=unit, estado=situacao)
             continue
         if seco or pausado:
-            registrar("unit_caida_sem_acao", unit=unit, estado=situacao, motivo="seco" if seco else "pausado")
+            # Pausado dura horas: uma linha por hora por unit, não uma a cada 5 min.
+            if seco or _avisar_uma_vez_por_hora(estado, f"pausado:{unit}", momento):
+                registrar("unit_caida_sem_acao", unit=unit, estado=situacao, motivo="seco" if seco else "pausado")
             continue
         if decisao == "reset_failed":
             codigo, _ = rodar(["systemctl", "reset-failed", unit], 30)
@@ -245,6 +247,10 @@ def vigiar_unidades(estado: dict, rodar: Rodar, *, seco: bool, pausado: bool) ->
             continue
         tentativa = len(recentes) + 1  # antes do append: `recentes` é a lista do estado
         estado["reinicios"].setdefault(unit, []).append(iso(momento))
+        if props.get("ActiveState") == "failed":
+            # Unit que estourou o StartLimitBurst (`start-limit-hit`) recusa até o
+            # `restart` manual enquanto o contador não for zerado.
+            rodar(["systemctl", "reset-failed", unit], 30)
         codigo, saida = rodar(["systemctl", "restart", unit], TIMEOUT_REINICIO_S)
         depois = propriedades(unit, rodar)
         registrar(

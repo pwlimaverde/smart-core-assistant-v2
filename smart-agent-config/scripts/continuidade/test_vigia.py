@@ -139,10 +139,30 @@ class VigiarUnidades(BaseComDiretorio):
         falso = FalsoSistema(units)
         vigia.vigiar_unidades(vigia.ler_estado(), falso, seco=False, pausado=False)
         self.assertEqual(falso.acoes("restart"), ["claude-rc.service"])
+        # Em `failed` (p.ex. start-limit-hit), o contador é zerado antes do restart.
+        verbos = [c[1] for c in falso.comandos if c[1] in ("reset-failed", "restart")]
+        self.assertEqual(verbos, ["reset-failed", "restart"])
         evento = self.eventos()[-1]
         self.assertEqual(evento["evento"], "unit_reiniciada")
         self.assertTrue(evento["ok"])
         self.assertEqual(evento["tentativa_1h"], 1)
+
+    def test_servico_inativo_sem_falha_nao_recebe_reset_failed(self):
+        units = saudaveis()
+        units["docker.service"].update(ActiveState="inactive", SubState="dead")
+        falso = FalsoSistema(units)
+        vigia.vigiar_unidades(vigia.ler_estado(), falso, seco=False, pausado=False)
+        self.assertEqual(falso.acoes("reset-failed"), [])
+        self.assertEqual(falso.acoes("restart"), ["docker.service"])
+
+    def test_pausado_registra_uma_vez_por_hora(self):
+        estado = vigia.ler_estado()
+        for _ in range(3):
+            units = saudaveis()
+            units["docker.service"].update(ActiveState="failed")
+            vigia.vigiar_unidades(estado, FalsoSistema(units), seco=False, pausado=True)
+        sem_acao = [e for e in self.eventos() if e["evento"] == "unit_caida_sem_acao"]
+        self.assertEqual(len(sem_acao), 1)
 
     def test_limite_de_reinicios_por_hora(self):
         estado = vigia.ler_estado()
