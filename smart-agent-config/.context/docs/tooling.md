@@ -212,7 +212,8 @@ local (systemctl, `docker ps`, leitura de JSON), leva segundos e não chama a AP
 
 - **Units críticas — reinicia**: `roteador-continuidade.timer`, `claude-rc.service`,
   `docker.service` e o runner (`actions.runner.*.service`). Inativa ou em falha →
-  `systemctl restart`, no máximo **3 vezes por hora por unit**; depois disso só registra
+  `systemctl restart` (em `failed`, antes um `reset-failed`, senão o `start-limit-hit`
+  recusa o restart), no máximo **3 vezes por hora por unit**; depois disso só registra
   (uma vez por hora). Estados transitórios (`activating`…) esperam o próximo ciclo; unit
   `disabled`/`masked` (desligada de propósito) não é religada. O
   `roteador-continuidade.service` é `oneshot` (`inactive` entre execuções é saudável): em
