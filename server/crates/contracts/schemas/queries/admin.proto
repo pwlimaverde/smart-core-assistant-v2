@@ -2312,6 +2312,10 @@ message GetVersaoDoAppRequest {
   // "windows" hoje. Um campo, e não um RPC por plataforma, para o dia em que
   // houver instalador de outro sistema.
   string plataforma = 1;
+  // Canal do Velopack ("beta" ou "stable"). Preenchido, a resposta traz a
+  // última versão publicada no feed desse canal (`versao`); vazio, vale o
+  // caminho antigo das CoreSettings, e o cliente velho segue funcionando.
+  string canal = 2;
 }
 
 message GetVersaoDoAppResponse {
@@ -2320,6 +2324,11 @@ message GetVersaoDoAppResponse {
   int64 build_atual = 1;
   string url_download = 2;
   string notas = 3;
+  // Última versão publicada no canal pedido (ex.: "0.2.4-beta.4"), lida do
+  // manifesto do releases_server. Vazia = canal não pedido ou nada publicado.
+  string versao = 4;
+  // Quando essa versão foi publicada (ms desde a época, UTC). 0 = desconhecido.
+  int64 publicada_em_ms = 5;
 }
 
 // --- P11: download do instalador Windows (apenas superusuário) ---

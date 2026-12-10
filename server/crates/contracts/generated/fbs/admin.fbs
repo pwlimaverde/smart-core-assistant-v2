@@ -1619,12 +1619,15 @@ table MarcarAvaliacaoTratadaRequest {
 
 table GetVersaoDoAppRequest {
   plataforma:string;
+  canal:string;
 }
 
 table GetVersaoDoAppResponse {
   build_atual:long;
   url_download:string;
   notas:string;
+  versao:string;
+  publicada_em_ms:long;
 }
 
 table GetWindowsDownloadLinkRequest {

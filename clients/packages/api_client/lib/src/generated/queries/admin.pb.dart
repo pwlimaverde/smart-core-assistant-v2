@@ -22183,9 +22183,11 @@ class MarcarAvaliacaoTratadaRequest extends $pb.GeneratedMessage {
 class GetVersaoDoAppRequest extends $pb.GeneratedMessage {
   factory GetVersaoDoAppRequest({
     $core.String? plataforma,
+    $core.String? canal,
   }) {
     final result = create();
     if (plataforma != null) result.plataforma = plataforma;
+    if (canal != null) result.canal = canal;
     return result;
   }
 
@@ -22204,6 +22206,7 @@ class GetVersaoDoAppRequest extends $pb.GeneratedMessage {
           _omitMessageNames ? '' : 'smartcore.contracts.queries'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'plataforma')
+    ..aOS(2, _omitFieldNames ? '' : 'canal')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -22236,6 +22239,18 @@ class GetVersaoDoAppRequest extends $pb.GeneratedMessage {
   $core.bool hasPlataforma() => $_has(0);
   @$pb.TagNumber(1)
   void clearPlataforma() => $_clearField(1);
+
+  /// Canal do Velopack ("beta" ou "stable"). Preenchido, a resposta traz a
+  /// última versão publicada no feed desse canal (`versao`); vazio, vale o
+  /// caminho antigo das CoreSettings, e o cliente velho segue funcionando.
+  @$pb.TagNumber(2)
+  $core.String get canal => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set canal($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCanal() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCanal() => $_clearField(2);
 }
 
 class GetVersaoDoAppResponse extends $pb.GeneratedMessage {
@@ -22243,11 +22258,15 @@ class GetVersaoDoAppResponse extends $pb.GeneratedMessage {
     $fixnum.Int64? buildAtual,
     $core.String? urlDownload,
     $core.String? notas,
+    $core.String? versao,
+    $fixnum.Int64? publicadaEmMs,
   }) {
     final result = create();
     if (buildAtual != null) result.buildAtual = buildAtual;
     if (urlDownload != null) result.urlDownload = urlDownload;
     if (notas != null) result.notas = notas;
+    if (versao != null) result.versao = versao;
+    if (publicadaEmMs != null) result.publicadaEmMs = publicadaEmMs;
     return result;
   }
 
@@ -22268,6 +22287,8 @@ class GetVersaoDoAppResponse extends $pb.GeneratedMessage {
     ..aInt64(1, _omitFieldNames ? '' : 'buildAtual')
     ..aOS(2, _omitFieldNames ? '' : 'urlDownload')
     ..aOS(3, _omitFieldNames ? '' : 'notas')
+    ..aOS(4, _omitFieldNames ? '' : 'versao')
+    ..aInt64(5, _omitFieldNames ? '' : 'publicadaEmMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -22318,6 +22339,27 @@ class GetVersaoDoAppResponse extends $pb.GeneratedMessage {
   $core.bool hasNotas() => $_has(2);
   @$pb.TagNumber(3)
   void clearNotas() => $_clearField(3);
+
+  /// Última versão publicada no canal pedido (ex.: "0.2.4-beta.4"), lida do
+  /// manifesto do releases_server. Vazia = canal não pedido ou nada publicado.
+  @$pb.TagNumber(4)
+  $core.String get versao => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set versao($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasVersao() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearVersao() => $_clearField(4);
+
+  /// Quando essa versão foi publicada (ms desde a época, UTC). 0 = desconhecido.
+  @$pb.TagNumber(5)
+  $fixnum.Int64 get publicadaEmMs => $_getI64(4);
+  @$pb.TagNumber(5)
+  set publicadaEmMs($fixnum.Int64 value) => $_setInt64(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasPublicadaEmMs() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearPublicadaEmMs() => $_clearField(5);
 }
 
 class GetWindowsDownloadLinkRequest extends $pb.GeneratedMessage {
