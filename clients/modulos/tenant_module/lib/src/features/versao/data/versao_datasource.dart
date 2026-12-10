@@ -14,12 +14,17 @@ final class ConsultarVersaoDatasource
   @override
   Future<VersaoPublicada> call(ConsultarVersaoParameters parameters) async {
     final resp = await _client.getVersaoDoApp(
-      proto.GetVersaoDoAppRequest(plataforma: parameters.plataforma),
+      proto.GetVersaoDoAppRequest(
+        plataforma: parameters.plataforma,
+        canal: parameters.canal,
+      ),
     );
     return VersaoPublicada(
       build: resp.buildAtual.toInt(),
       urlDownload: resp.urlDownload,
       notas: resp.notas,
+      versao: resp.versao.trim(),
+      publicadaEmMs: resp.publicadaEmMs.toInt(),
     );
   }
 }

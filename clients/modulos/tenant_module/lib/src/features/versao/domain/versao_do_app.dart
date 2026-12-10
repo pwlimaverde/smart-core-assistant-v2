@@ -17,10 +17,20 @@ final class VersaoPublicada {
   final String urlDownload;
   final String notas;
 
+  /// Última versão publicada no feed do canal pedido (ex.: `0.2.4-beta.4`).
+  /// Vazia quando a consulta não pediu canal ou o servidor ainda não conhece
+  /// o campo (produção antes do deploy): quem lê trata como "não sei".
+  final String versao;
+
+  /// Quando [versao] foi publicada (ms desde a época, UTC). 0 = desconhecido.
+  final int publicadaEmMs;
+
   const VersaoPublicada({
     required this.build,
     required this.urlDownload,
     required this.notas,
+    this.versao = '',
+    this.publicadaEmMs = 0,
   });
 
   /// Só avisa com os três dados certos: build local conhecido, build publicado
@@ -37,7 +47,14 @@ final class VersaoIndisponivel extends AppError {
 final class ConsultarVersaoParameters extends Parameters {
   final String plataforma;
 
-  const ConsultarVersaoParameters({this.plataforma = 'windows'});
+  /// Canal do Velopack (`beta`/`stable`). Vazio = caminho antigo, pelas
+  /// CoreSettings (build/url/notas), usado pela faixa `AvisoVersao`.
+  final String canal;
+
+  const ConsultarVersaoParameters({
+    this.plataforma = 'windows',
+    this.canal = '',
+  });
 }
 
 final class ConsultarVersaoUsecase

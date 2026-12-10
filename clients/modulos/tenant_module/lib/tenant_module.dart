@@ -19,3 +19,8 @@ export 'src/shared/buscar_contatos_do_tenant.dart' show buscarContatosDoTenant;
 // entrega esta pergunta pronta.
 export 'src/shared/permissoes.dart'
     show sessaoPodeAlterar, sessaoPodeAtender, usuarioDaSessao;
+// O app aberto pergunta de tempos em tempos qual é a última versão publicada,
+// para se atualizar pelo Velopack sem ser reaberto. O caso de uso é deste
+// módulo; o Velopack, do app.
+export 'src/shared/consultar_versao_publicada.dart'
+    show consultarVersaoPublicada;
