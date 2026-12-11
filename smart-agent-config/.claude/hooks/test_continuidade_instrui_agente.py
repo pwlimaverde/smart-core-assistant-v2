@@ -61,7 +61,9 @@ class _Base(unittest.TestCase):
                                modelo="opus")
         estado.update(situacao=situacao, passo_concluido=passo, proximo_passo=e.proximo(passo))
         estado.update(extra)
-        e.gravar(estado)
+        # Gravada antes do limite: execução parada junto com a sessão.
+        with mock.patch.object(e, "agora", return_value=c.iso(DETECTADO - timedelta(minutes=5))):
+            e.gravar(estado)
         return estado
 
     def sessao(self) -> dict:
@@ -118,11 +120,35 @@ class InstrucaoListaExecucoes(_Base):
         slugs = [x["slug"] for x in c.execucoes_para_retomar(self.sessao())]
         self.assertEqual(slugs, ["vigia-servicos-vps"])
 
+    def test_execucao_de_outra_sessao_nao_entra(self):
+        self.execucao("da-outra", session_id="outra-sessao")
+        self.execucao("desta", session_id="df41")
+        self.execucao("do-fork", session_id="original")
+        s = dict(self.sessao(), origem="original")
+        self.assertEqual(sorted(x["slug"] for x in c.execucoes_para_retomar(s)), ["desta", "do-fork"])
+
+    def test_sem_dono_e_avancada_depois_do_limite_nao_entra(self):
+        viva = self.execucao("conduzida-por-outro")
+        with mock.patch.object(e, "agora", return_value=c.iso(DETECTADO + timedelta(hours=1))):
+            e.gravar(viva)  # alguém avançou depois do limite, sem passar pela retomada
+        self.execucao("parada")
+        self.assertEqual([x["slug"] for x in c.execucoes_para_retomar(self.sessao())], ["parada"])
+
+    def test_execucao_sem_slug_e_ignorada(self):
+        self.assertEqual(c.nao_encaminhadas(["Slug Invalido"], DETECTADO), [])
+
+    def test_concluida_durante_a_retomada_nao_e_falta(self):
+        est = self.execucao("fechou-sozinha")
+        est["situacao"] = "concluido"
+        e.gravar(est)  # fechou durante a retomada, sem registro `retomada`
+        self.assertEqual(c.nao_encaminhadas(["fechou-sozinha"], DETECTADO), [])
+
     def test_grupo_vira_um_subagente_so(self):
         for slug in ("avatar-parser-evolution", "avatar-windows-contatos"):
             est = self.execucao(slug)
             e.definir_grupo(est, "avatares-contatos-e-beta-windows", "Architect Specialist", "opus")
-            e.gravar(est)
+            with mock.patch.object(e, "agora", return_value=c.iso(DETECTADO - timedelta(minutes=1))):
+                e.gravar(est)
         texto = c.instrucao(self.sessao(), dict(c.PADRAO), execucoes=c.execucoes_para_retomar(self.sessao()))
         self.assertEqual(texto.count("- subagente `Architect Specialist` (opus)"), 1)
         self.assertIn("`avatar-windows-contatos`", texto)
@@ -204,7 +230,23 @@ class TratarConfirmaEncaminhamento(_Base):
         self.tratar(subagente_confirma)
         s = self.estado()["sessoes"]["df41"]
         self.assertEqual(s["situacao"], "concluida")
-        self.assertTrue(any("terminou às" in a["texto"] for a in self.estado()["avisos"]))
+        avisos = [a["texto"] for a in self.estado()["avisos"]]
+        self.assertTrue(any("terminou às" in a for a in avisos))
+        # Confirmou e não avançou nenhum passo (subagente morto cedo?): o dono é avisado.
+        self.assertTrue(any("não avançaram nenhum passo" in a for a in avisos))
+
+    def test_confirmou_e_avancou_sem_alerta(self):
+        est = self.execucao("avatar-parser-evolution")
+        self.preparar()
+
+        def subagente_avanca():
+            with mock.patch.object(e, "agora", return_value=c.iso(RELOGIO + timedelta(minutes=1))):
+                e.registrar_retomada(est, especialista="Architect Specialist", modelo="opus")
+                e.aplicar_passo(est, "ci_branch")
+                e.gravar(est)
+
+        self.tratar(subagente_avanca)
+        self.assertFalse(any("não avançaram" in a["texto"] for a in self.estado()["avisos"]))
 
     def test_sem_execucoes_pendentes_segue_como_antes(self):
         self.preparar()

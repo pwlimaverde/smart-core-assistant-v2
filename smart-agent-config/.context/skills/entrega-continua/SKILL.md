@@ -36,7 +36,7 @@ partem de `smart-agent-config/` (no Windows, `py -3` no lugar de `python3`):
 
 ```bash
 X=.claude/hooks/execucao.py
-python3 $X iniciar <slug> --pedido "<pedido>" --branch feature/<slug> --especialista "<tipo>" --modelo <modelo>
+python3 $X iniciar <slug> --pedido "<pedido>" --branch feature/<slug> --especialista "<tipo>" --modelo <modelo> --session-id <sessão>
 python3 $X passo <slug> <passo> [--sha <head>] [--merge-sha <sha>] [--run-ci-branch <id>] ...
 python3 $X verificar <slug>    # antes de agir numa retomada: confere git/GitHub e avança o que já aconteceu
 python3 $X pendentes

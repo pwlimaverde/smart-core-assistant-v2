@@ -396,21 +396,78 @@ def execucoes_para_retomar(s: dict) -> list[dict]:
 
         # Nova tentativa por falta de confirmação: a janela segue a do limite original.
         desde = de_iso(s.get("janela_execucoes_desde") or (s.get("limite") or {}).get("detectado_em"))
-        return execucao.para_retomar(desde)
+        candidatas = execucao.para_retomar(desde)
     except Exception:  # noqa: BLE001 - o verificador não pode falhar por causa disso
         return []
+    # O limite vale para a conta inteira: várias sessões param juntas. Só entram as
+    # execuções desta sessão (ou da original do fork) e, sem dono gravado, as que
+    # ninguém avançou depois do limite (outra sessão já pode estar conduzindo-as).
+    donas = {x for x in (s.get("sid"), s.get("origem")) if x}
+    limite = de_iso((s.get("limite") or {}).get("detectado_em"))
+    escolhidas = []
+    for e in candidatas:
+        if not e.get("slug"):
+            continue
+        dona = e.get("session_id")
+        if dona:
+            if dona in donas:
+                escolhidas.append(e)
+            continue
+        mexida = de_iso(e.get("atualizado_em"))
+        janela = de_iso(s.get("janela_execucoes_desde")) or limite
+        if mexida and janela and mexida > janela and not (e.get("retomada") or {}).get("em"):
+            continue
+        escolhidas.append(e)
+    return escolhidas
 
 
 def nao_encaminhadas(slugs: list[str], desde: datetime | None) -> list[str]:
-    """Das execuções listadas na instrução, as que não registraram `retomada` desde `desde`."""
-    if not slugs:
-        return []
+    """Das execuções listadas que seguem `em_andamento`, as sem registro `retomada` desde `desde`.
+
+    A que terminou, travou ou foi ao dono durante a retomada não conta como falta.
+    """
     try:
         import execucao
-
-        return [slug for slug in slugs if not execucao.encaminhada_desde(execucao.ler(slug) or {}, desde)]
     except Exception:  # noqa: BLE001 - sem o módulo, não há como confirmar: nada encaminhado
         return list(slugs)
+    faltam = []
+    for slug in slugs:
+        try:
+            estado = execucao.ler(slug)
+        except Exception:  # noqa: BLE001 - slug ilegível: não trava as demais
+            continue
+        if not estado:  # sem arquivo ou slug inválido: nada a confirmar
+            continue
+        if estado.get("situacao") == "em_andamento" and not execucao.encaminhada_desde(
+            estado, desde
+        ):
+            faltam.append(slug)
+    return faltam
+
+
+def sem_avanco(antes: dict[str, tuple], desde: datetime | None) -> list[str]:
+    """Confirmadas que não avançaram passo nem situação: sinal de subagente morto cedo.
+
+    Só informa o dono (sem nova tentativa): a confirmação já está na janela, e
+    um subagente que esperou o CI o tempo todo também não avança.
+    """
+    try:
+        import execucao
+    except Exception:  # noqa: BLE001
+        return []
+    parados = []
+    for slug, (passo, situacao) in antes.items():
+        try:
+            estado = execucao.ler(slug) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        if (
+            execucao.encaminhada_desde(estado, desde)
+            and estado.get("passo_concluido") == passo
+            and estado.get("situacao") == situacao
+        ):
+            parados.append(slug)
+    return parados
 
 
 def _bloco_execucoes(execucoes: list[dict]) -> str:
@@ -1014,7 +1071,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
         nome = str(viva.get("name") or "")[:80] if viva else ""
         execucoes = execucoes_para_retomar(s)
         copia["_execucoes"] = execucoes
-        enviar = [str(e.get("slug")) for e in execucoes]
+        enviar = [str(e["slug"]) for e in execucoes if e.get("slug")]
+        antes = {str(e["slug"]): (e.get("passo_concluido"), e.get("situacao")) for e in execucoes if e.get("slug")}
         inicio_retomada = de_iso(s["retomada_iniciada_em"])
 
     resultado = executar_retomada(sid, copia, cfg, fork, nome or None)
@@ -1023,6 +1081,7 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
     faltam = nao_encaminhadas(enviar, inicio_retomada) if resultado["ok"] else []
     if faltam:
         resultado = dict(resultado, ok=False, motivo="execucoes_nao_encaminhadas", nao_encaminhadas=faltam)
+    parados = sem_avanco(antes, inicio_retomada) if resultado["ok"] else []
 
     with estado_travado() as estado:
         s = estado["sessoes"].get(sid) or {k: v for k, v in copia.items() if k != "_execucoes"}
@@ -1088,6 +1147,11 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
             if destino is not None:
                 msg += f" na sessão {destino_sid} (`claude --resume {destino_sid}` para ver)"
             msg += f". Resumo: {texto or '(sem texto)'}"
+            if parados:
+                msg += (
+                    f" ATENÇÃO: {', '.join(parados)} confirmaram a instrução mas não avançaram nenhum "
+                    "passo; confira se o subagente seguiu até o fim."
+                )
         elif alvo.get("situacao") == "limite":
             msg = (
                 f"retomada da sessão {curto(sid)} esbarrou no limite de novo; próxima tentativa "
