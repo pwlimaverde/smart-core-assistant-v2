@@ -1295,6 +1295,42 @@ async fn test_avatar_4xx_passageiro_ou_de_chave_e_erro() {
     }
 }
 
+/// O `/user/avatar` recebe o JID completo: só dígitos, a evolution-go prefixa
+/// `+` e o IQ estoura em 75 s.
+#[tokio::test]
+async fn test_avatar_envia_jid_completo() {
+    for numero in [
+        "5511999998888",
+        "+5511999998888",
+        "5511999998888@s.whatsapp.net",
+    ] {
+        let (server, provider) = setup().await;
+        let token = SecretString::from("t".to_string());
+        Mock::given(method("POST"))
+            .and(path("/user/avatar"))
+            .and(body_json(serde_json::json!({
+                "number": "5511999998888@s.whatsapp.net",
+                "preview": false
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "message": "success",
+                "data": { "url": "https://pps.whatsapp.net/v/foto.jpg" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let res = provider
+            .get_profile_picture("i", &token, numero)
+            .await
+            .unwrap();
+        assert_eq!(
+            res.as_deref(),
+            Some("https://pps.whatsapp.net/v/foto.jpg"),
+            "{numero}"
+        );
+    }
+}
+
 /// Provedor fora do ar: erro de rede, não "sem foto".
 #[tokio::test]
 async fn test_avatar_provedor_fora_do_ar_e_erro_de_rede() {

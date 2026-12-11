@@ -1,5 +1,5 @@
 use crate::client::{
-    erro_do_avatar_e_sem_foto, id_da_mensagem_enviada, prazo_do_avatar, AvatarResp,
+    erro_do_avatar_e_sem_foto, id_da_mensagem_enviada, jid_do_avatar, prazo_do_avatar, AvatarResp,
     DownloadMediaResp, EvolutionProvider,
 };
 use async_trait::async_trait;
@@ -762,8 +762,9 @@ impl ProfileQuery for EvolutionProvider {
         token: &SecretString,
         number: &str,
     ) -> Result<Option<String>, MessagingProviderError> {
+        // JID completo, nunca só dígitos: ver `jid_do_avatar`.
         let body = serde_json::json!({
-            "number": number,
+            "number": jid_do_avatar(number),
             "preview": false
         });
 
