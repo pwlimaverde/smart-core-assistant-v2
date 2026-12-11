@@ -1281,8 +1281,17 @@ async fn test_avatar_500_transitorio_e_erro() {
 /// Provedor fora do ar: erro de rede, não "sem foto".
 #[tokio::test]
 async fn test_avatar_provedor_fora_do_ar_e_erro_de_rede() {
-    let (server, provider) = setup().await;
-    drop(server);
+    // Não dá para usar `drop(MockServer)`: o wiremock devolve o servidor ao
+    // pool, que continua escutando e responde 404 (viraria "sem foto"). Uma
+    // porta reservada e liberada em seguida garante conexão recusada.
+    let porta = {
+        let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        ouvinte.local_addr().unwrap().port()
+    };
+    let provider = EvolutionProvider::new(
+        format!("http://127.0.0.1:{porta}"),
+        SecretString::from("global-key".to_string()),
+    );
     let token = SecretString::from("t".to_string());
     let err = provider
         .get_profile_picture("i", &token, "5511")
