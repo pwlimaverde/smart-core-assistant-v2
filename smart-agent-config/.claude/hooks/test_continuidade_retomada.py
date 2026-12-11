@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import continuidade as c  # noqa: E402
+import execucao as e  # noqa: E402
 import roteador as r  # noqa: E402
 
 CWD = str(c.RAIZ_REPOSITORIO / "smart-agent-config")
@@ -27,7 +28,10 @@ class _ComEstadoTemporario(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
         base = Path(self._dir.name)
+        (base / "execucao").mkdir()
         self._patches = [
+            # Execuções reais do checkout não entram na instrução nem na confirmação.
+            mock.patch.object(e, "DIR_EXECUCAO", base / "execucao"),
             mock.patch.object(c, "DIR_ESTADO", base),
             mock.patch.object(c, "ARQ_ESTADO", base / "estado.json"),
             mock.patch.object(c, "ARQ_LOG", base / "log.jsonl"),

@@ -40,12 +40,18 @@ python3 $X iniciar <slug> --pedido "<pedido>" --branch feature/<slug> --especial
 python3 $X passo <slug> <passo> [--sha <head>] [--merge-sha <sha>] [--run-ci-branch <id>] ...
 python3 $X verificar <slug>    # antes de agir numa retomada: confere git/GitHub e avança o que já aconteceu
 python3 $X pendentes
+python3 $X grupo <slug> <grupo> --especialista "<tipo>" --modelo <modelo>   # entregas de um mesmo subagente
+python3 $X retomada <slug> --especialista "<tipo>" --modelo <modelo> --sessao <id>   # 1ª ação do subagente reaberto
 ```
 
 - Grave o passo **logo depois de concluí-lo e antes de começar o próximo**.
 - Numa retomada (mensagem `[continuidade]`, sessão nova, subagente novo): rode
   `pendentes` e `verificar <slug>` e continue do `proximo_passo`. **Nunca** refaça
   push, merge ou espera de deploy já comprovados.
+- Subagente aberto por uma retomada automática: a **primeira** ação é `retomada <slug>`
+  para cada slug que conduz; sem esse registro a continuidade considera a execução não
+  encaminhada e tenta de novo. Quem conduz várias entregas de um plano registra o `grupo`
+  ao iniciar, para a retomada abrir um subagente só.
 - A fonte da verdade é o git e o GitHub; o arquivo é o índice.
 
 ## Pipeline

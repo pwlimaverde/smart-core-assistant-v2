@@ -16,11 +16,19 @@ Comandos (no Windows, `py -3` no lugar de `python3`):
     python3 .claude/hooks/execucao.py status [<slug>]
     python3 .claude/hooks/execucao.py pendentes
     python3 .claude/hooks/execucao.py verificar <slug>
+    python3 .claude/hooks/execucao.py grupo <slug> <grupo> --especialista "..." --modelo opus
+    python3 .claude/hooks/execucao.py retomada <slug> --especialista "..." --modelo opus [--sessao ...]
 
 `passo` grava o passo concluído e calcula o próximo; chame logo depois de
 concluir cada passo e antes de começar o seguinte. `verificar` confere o estado
 contra o git e o GitHub (a fonte da verdade), avança o que já aconteceu e
 aponta divergências; rode antes de agir numa retomada.
+
+`grupo` junta execuções que o mesmo subagente conduz (ex.: as entregas de um
+plano), para a retomada abrir um subagente por grupo, e não um por entrega.
+`retomada` é a confirmação de que o subagente aberto pela retomada automática
+recebeu a instrução de continuar: ele mesmo roda o comando como primeira ação.
+Sem esse registro a continuidade não dá a execução por encaminhada.
 
 Só biblioteca padrão. Gravação atômica (arquivo temporário + `os.replace`).
 """
@@ -154,6 +162,57 @@ def pendentes() -> list[dict]:
 def ativas() -> list[dict]:
     """Execuções em curso (ainda no pipeline): em andamento ou bloqueadas."""
     return [e for e in listar() if e.get("situacao") in ("em_andamento", "bloqueado")]
+
+
+def _de_iso(texto) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(texto))
+    except (TypeError, ValueError):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def encaminhada_desde(estado: dict, desde: datetime | None) -> bool:
+    """A retomada já entregou a instrução de continuar a esta execução desde `desde`?"""
+    enviada = _de_iso((estado.get("retomada") or {}).get("em"))
+    return bool(enviada and desde and enviada >= desde)
+
+
+def para_retomar(desde: datetime | None = None) -> list[dict]:
+    """Execuções que a retomada automática precisa reencaminhar a um subagente.
+
+    Só `em_andamento`: `bloqueado` e `aguardando_dono` esperam o dono, e
+    `concluido` acabou. Quem já recebeu a instrução nesta janela (desde `desde`)
+    fica de fora, para a mesma instrução não ser enviada duas vezes.
+    """
+    return [
+        e for e in listar()
+        if e.get("situacao") == "em_andamento" and not encaminhada_desde(e, desde)
+    ]
+
+
+def definir_grupo(estado: dict, grupo: str, especialista: str | None = None, modelo: str | None = None) -> dict:
+    if not RE_SLUG.match(grupo):
+        raise ValueError(f"grupo inválido: {grupo!r} (use kebab-case minúsculo)")
+    estado["grupo"] = {"slug": grupo, "especialista": especialista, "modelo": modelo}
+    return estado
+
+
+def registrar_retomada(estado: dict, *, especialista: str | None = None, modelo: str | None = None,
+                       subagente_id: str | None = None, sessao: str | None = None) -> dict:
+    """Marca que o subagente da retomada recebeu a instrução (passo `retomada_enviada`)."""
+    estado["retomada"] = {
+        "em": agora(),
+        "especialista": especialista,
+        "modelo": modelo,
+        "subagente_id": subagente_id,
+        "sessao": sessao,
+    }
+    sub = estado.setdefault("subagente", {})
+    for chave, valor in (("tipo", especialista), ("modelo", modelo), ("id", subagente_id)):
+        if valor:
+            sub[chave] = valor
+    return estado
 
 
 def resumo_pendentes(limite: int = 5) -> str:
@@ -455,6 +514,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("pendentes")
     p = sub.add_parser("verificar")
     p.add_argument("slug")
+    p = sub.add_parser("grupo", help="junta a execução a um grupo conduzido por um só subagente")
+    p.add_argument("slug")
+    p.add_argument("grupo")
+    p.add_argument("--especialista")
+    p.add_argument("--modelo")
+    p = sub.add_parser("retomada", help="confirma que o subagente da retomada recebeu a instrução")
+    p.add_argument("slug")
+    p.add_argument("--especialista")
+    p.add_argument("--modelo")
+    p.add_argument("--subagente-id")
+    p.add_argument("--sessao")
 
     args = parser.parse_args(argv)
     try:
@@ -485,6 +555,22 @@ def main(argv: list[str] | None = None) -> int:
         elif args.comando == "pendentes":
             texto = resumo_pendentes(limite=50)
             print(texto or "nenhuma execução pendente")
+        elif args.comando in ("grupo", "retomada"):
+            estado = ler(args.slug)
+            if estado is None:
+                print(f"sem estado para `{args.slug}`; rode `iniciar` antes", file=sys.stderr)
+                return 1
+            if args.comando == "grupo":
+                definir_grupo(estado, args.grupo, args.especialista, args.modelo)
+                gravar(estado)
+                registrar_log("grupo", args.slug, grupo=args.grupo)
+            else:
+                registrar_retomada(estado, especialista=args.especialista, modelo=args.modelo,
+                                   subagente_id=args.subagente_id, sessao=args.sessao)
+                gravar(estado)
+                registrar_log("retomada_enviada", args.slug, especialista=args.especialista or "",
+                              sessao=args.sessao or "", passo=estado.get("passo_concluido"))
+            _imprimir(estado)
         elif args.comando == "verificar":
             estado, obs = verificar(args.slug)
             for linha in obs:

@@ -381,6 +381,79 @@ def execucoes_pendentes(cwd: str | None) -> str:
         return ""
 
 
+def execucoes_para_retomar(s: dict) -> list[dict]:
+    """Execuções em andamento que a retomada desta sessão precisa reencaminhar.
+
+    A janela começa na detecção do limite: quem já recebeu a instrução depois
+    dela (registro `retomada` no `execucao.py`) não a recebe de novo.
+    """
+    alvo = _norm(_proj(s))
+    raiz = _norm(str(RAIZ_REPOSITORIO))
+    if not alvo or not raiz or not (alvo == raiz or alvo.startswith(raiz + os.sep)):
+        return []
+    try:
+        import execucao
+
+        # Nova tentativa por falta de confirmação: a janela segue a do limite original.
+        desde = de_iso(s.get("janela_execucoes_desde") or (s.get("limite") or {}).get("detectado_em"))
+        return execucao.para_retomar(desde)
+    except Exception:  # noqa: BLE001 - o verificador não pode falhar por causa disso
+        return []
+
+
+def nao_encaminhadas(slugs: list[str], desde: datetime | None) -> list[str]:
+    """Das execuções listadas na instrução, as que não registraram `retomada` desde `desde`."""
+    if not slugs:
+        return []
+    try:
+        import execucao
+
+        return [slug for slug in slugs if not execucao.encaminhada_desde(execucao.ler(slug) or {}, desde)]
+    except Exception:  # noqa: BLE001 - sem o módulo, não há como confirmar: nada encaminhado
+        return list(slugs)
+
+
+def _bloco_execucoes(execucoes: list[dict]) -> str:
+    """Instrução explícita por execução pendente (caso de 10/12: só o último pedido seguiu)."""
+    if not execucoes:
+        return ""
+    grupos: dict[str, list[dict]] = {}
+    for e in execucoes:
+        chave = (e.get("grupo") or {}).get("slug") or e.get("slug")
+        grupos.setdefault(chave, []).append(e)
+    linhas = []
+    for chave, itens in grupos.items():
+        grupo = itens[0].get("grupo") or {}
+        sub = itens[0].get("subagente") or {}
+        especialista = grupo.get("especialista") or sub.get("tipo") or "o mesmo especialista"
+        modelo = grupo.get("modelo") or sub.get("modelo") or "o mesmo modelo"
+        entregas = "; ".join(
+            f"`{e.get('slug')}` (concluído `{e.get('passo_concluido')}`, próximo `{e.get('proximo_passo')}`, "
+            f"branch `{e.get('branch')}`, pedido: {resumo(str(e.get('pedido') or ''), 160)})"
+            for e in itens
+        )
+        linhas.append(f"- subagente `{especialista}` ({modelo}) para {entregas}")
+    slugs = " ".join(str(e.get("slug")) for e in execucoes)
+    script = DIR_HOOKS / "execucao.py"
+    return (
+        "\n\nExecuções ponta a ponta paradas por este limite (execucao.py), cada uma exige um "
+        "subagente que continue:\n" + "\n".join(linhas) + "\n"
+        "Para cada linha: se o subagente original ainda existir nesta sessão, use SendMessage; senão "
+        "abra um novo com o especialista e o modelo indicados, EM PRIMEIRO PLANO "
+        "(run_in_background: false; vários na mesma mensagem rodam em paralelo), porque esta retomada "
+        "roda em `claude -p` e o que fica em segundo plano morre quando o turno termina (caso de 10/12, "
+        "subagente interrompido às 04:25). No prompt do subagente passe o slug, o plano registrado, o "
+        "último passo concluído e a frase \"continue do próximo passo sem refazer push, merge ou deploy\", "
+        "e mande que a PRIMEIRA ação dele seja "
+        f"`python3 {script} retomada <slug> --especialista \"<especialista>\" --modelo "
+        "<modelo> --sessao <id desta sessão>` para cada slug que conduzir, depois "
+        f"`python3 {script} verificar <slug>` (sempre este caminho: o estado fica ao lado do "
+        "script, e um worktree teria outro). Esse registro é a prova de que a "
+        "instrução chegou: sem ele a continuidade considera a execução não encaminhada e tenta de novo. "
+        f"Slugs: {slugs}."
+    )
+
+
 def _sem_janela() -> dict:
     if os.name == "nt":
         return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
@@ -544,6 +617,7 @@ def registrar_limite(estado: dict, s: dict, cfg: dict, erro: str, texto: str | N
         reset = reset_do_texto(texto, detectado)
         fonte = "texto" if reset else None
     s["situacao"] = "limite"
+    s.pop("janela_execucoes_desde", None)  # limite novo, janela nova
     s["limite"] = {
         "erro": erro,
         "tipo": tipo,
@@ -708,9 +782,21 @@ def sessao_viva(sid: str) -> dict | None:
     return None
 
 
-def instrucao(s: dict, cfg: dict, *, origem: str | None = None, nome: str | None = None) -> str:
-    """Mensagem da retomada. Com `origem`, a retomada roda em fork da sessão `origem`, viva."""
+def instrucao(
+    s: dict,
+    cfg: dict,
+    *,
+    origem: str | None = None,
+    nome: str | None = None,
+    execucoes: list[dict] | None = None,
+) -> str:
+    """Mensagem da retomada. Com `origem`, a retomada roda em fork da sessão `origem`, viva.
+
+    `execucoes`: execuções pendentes do `execucao.py`; cada uma vira uma ordem
+    explícita de reabrir o subagente, com confirmação pelo registro `retomada`.
+    """
     limite = s.get("limite") or {}
+    bloco = _bloco_execucoes(execucoes or [])
     texto = (
         f"{MARCA} Retomada automática: esta sessão parou por {limite.get('erro', 'limite')} em "
         f"{hora_local(de_iso(limite.get('detectado_em')))} e o horário de retomada chegou "
@@ -720,10 +806,18 @@ def instrucao(s: dict, cfg: dict, *, origem: str | None = None, nome: str | None
         "estado real (git status, arquivos, tarefas e subagentes). "
     )
     if not origem:
+        # Sessão nascida de um fork (nova tentativa no lugar): o dono segue na original.
+        pai = s.get("origem")
+        envio = (
+            f' Envie-o também à sessão {pai} com SendMessage (to: "{pai}"), com a primeira linha dizendo '
+            "que é o resultado da retomada automática, para o dono vê-lo lá."
+            if pai
+            else ""
+        )
         return texto + (
             "Subagentes parados por limite devem ser retomados com SendMessage. "
-            "Ao terminar, entregue o relatório final normalmente."
-        )
+            "Ao terminar, entregue o relatório final normalmente." + envio
+        ) + bloco
     # Fork: o dono acompanha a sessão original (Remote Control), não esta. Sem o
     # envio abaixo, o resultado fica numa sessão que ele não vê e a retomada parece
     # não ter acontecido (caso de 07/12: fork 3045479b, original df41a785).
@@ -732,12 +826,13 @@ def instrucao(s: dict, cfg: dict, *, origem: str | None = None, nome: str | None
     return texto + (
         f"Esta é uma sessão nova (fork) da sessão {origem}{apelido}, que segue aberta e é onde o dono "
         "acompanha o trabalho. Os subagentes abertos lá não são retomáveis daqui com SendMessage: "
-        "abra um novo com o mesmo especialista e modelo e passe o contexto"
+        "abra um novo com o mesmo especialista e modelo, em primeiro plano (run_in_background: false), "
+        "e passe o contexto"
         + (f" (o transcript deles fica em {subagentes})" if subagentes else "")
         + ". Ao terminar, entregue o relatório final normalmente e envie-o também à sessão original "
         f'com SendMessage (to: "{origem}"), com a primeira linha dizendo que é o resultado da retomada '
         "automática, para o dono vê-lo lá."
-    )
+    ) + bloco
 
 
 def _proj(s: dict) -> str | None:
@@ -770,7 +865,9 @@ def executar_retomada(sid: str, s: dict, cfg: dict, fork: bool, nome: str | None
         comando.append("--fork-session")
     if cfg.get("permissao"):
         comando += ["--permission-mode", cfg["permissao"]]
-    comando.append(instrucao(s, cfg, origem=sid if fork else None, nome=nome))
+    comando.append(
+        instrucao(s, cfg, origem=sid if fork else None, nome=nome, execucoes=s.get("_execucoes"))
+    )
     ambiente = dict(os.environ)
     ambiente[ENV_ORIGEM] = sid
     try:
@@ -915,11 +1012,20 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
         )
         copia = dict(s)
         nome = str(viva.get("name") or "")[:80] if viva else ""
+        execucoes = execucoes_para_retomar(s)
+        copia["_execucoes"] = execucoes
+        enviar = [str(e.get("slug")) for e in execucoes]
+        inicio_retomada = de_iso(s["retomada_iniciada_em"])
 
     resultado = executar_retomada(sid, copia, cfg, fork, nome or None)
+    # Retomada que termina "ok" sem que cada execução listada confirme o recebimento
+    # da instrução (registro `retomada` no execucao.py) não conta como encaminhada.
+    faltam = nao_encaminhadas(enviar, inicio_retomada) if resultado["ok"] else []
+    if faltam:
+        resultado = dict(resultado, ok=False, motivo="execucoes_nao_encaminhadas", nao_encaminhadas=faltam)
 
     with estado_travado() as estado:
-        s = estado["sessoes"].get(sid) or copia
+        s = estado["sessoes"].get(sid) or {k: v for k, v in copia.items() if k != "_execucoes"}
         estado["sessoes"][sid] = s
         destino_sid = resultado.get("sessao")
         destino = estado["sessoes"].get(destino_sid) if destino_sid and destino_sid != sid else None
@@ -947,18 +1053,37 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
         # Só limite de novo (ou timeout) volta para a fila; outra falha (binário
         # ausente, sessão não encontrada, autenticação) para e mostra o motivo real.
         retomavel = bool(resultado.get("limite")) or resultado.get("motivo") == "timeout"
+        faltam = resultado.get("nao_encaminhadas") or []
+        if faltam:
+            registrar_log("execucoes_nao_encaminhadas", sessao=curto(sid), slugs=faltam)
         if destino is not None:
             # Fork: a sessão nova carrega a tarefa (os ganchos dela já registraram).
             s["situacao"] = "continuada"
             s["continuada_em"] = destino_sid
-            if not resultado["ok"] and destino.get("situacao") in ("retomando", "em_andamento"):
+            if faltam and destino.get("situacao") in ("retomando", "em_andamento", "concluida"):
+                destino["limite"] = dict(s.get("limite") or {})
+                destino["primeira_deteccao"] = destino.get("primeira_deteccao") or s.get("primeira_deteccao")
+                _reagendar_encaminhamento(destino, cfg, s.get("janela_execucoes_desde"))
+            elif not resultado["ok"] and destino.get("situacao") in ("retomando", "em_andamento"):
                 _apos_falha(destino, cfg, texto, retomavel)
+        elif faltam and s.get("situacao") in ("retomando", "em_andamento", "concluida"):
+            _reagendar_encaminhamento(s, cfg)
         elif not resultado["ok"] and s.get("situacao") in ("retomando", "em_andamento", "concluida"):
             _apos_falha(s, cfg, texto, retomavel)
         elif resultado["ok"] and s.get("situacao") == "retomando":
             s["situacao"] = "concluida"
         alvo = destino or s
-        if resultado["ok"]:
+        if faltam:
+            msg = (
+                f"retomada da sessão {curto(sid)} terminou, mas NÃO encaminhou a subagente as execuções "
+                f"{', '.join(faltam)} (sem registro `retomada` no execucao.py); "
+                + (
+                    f"nova tentativa ~{hora_local(de_iso(alvo.get('proxima_verificacao')))}."
+                    if alvo.get("situacao") == "limite"
+                    else "sem nova tentativa automática; retome à mão."
+                )
+            )
+        elif resultado["ok"]:
             msg = f"retomada automática da sessão {curto(sid)} terminou às {hora_local(agora())}"
             if destino is not None:
                 msg += f" na sessão {destino_sid} (`claude --resume {destino_sid}` para ver)"
@@ -985,8 +1110,25 @@ def _apos_falha(s: dict, cfg: dict, texto: str, retomavel: bool) -> None:
         s["historico"].append({"em": iso(agora()), "evento": "falha", "erro": "retomada"})
 
 
+def _reagendar_encaminhamento(s: dict, cfg: dict, janela: str | None = None) -> None:
+    """Volta para a fila sem abrir janela nova: só as execuções não confirmadas são reenviadas.
+
+    A janela das execuções fica em `janela_execucoes_desde`; `limite.detectado_em`
+    passa a ser agora, senão a própria retomada que acabou de rodar conta como
+    "transcript avançou" e o verificador desiste (`retomada_por_outro`).
+    """
+    limite = dict(s.get("limite") or {})
+    s["janela_execucoes_desde"] = janela or s.get("janela_execucoes_desde") or limite.get("detectado_em")
+    limite["detectado_em"] = iso(agora())
+    s["limite"] = limite
+    s["situacao"] = "limite"
+    s.setdefault("historico", []).append({"em": iso(agora()), "evento": "execucoes_nao_encaminhadas"})
+    s["proxima_verificacao"] = iso(agora() + timedelta(minutes=cfg["intervalo_min"]))
+
+
 def _voltar_para_limite(s: dict, cfg: dict, texto: str) -> None:
     s["situacao"] = "limite"
+    s.pop("janela_execucoes_desde", None)  # limite/timeout de novo: reenvia a todas
     limite = s.get("limite") or {}
     novo_reset = reset_do_texto(texto, agora())
     limite.update(
