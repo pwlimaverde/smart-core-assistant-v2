@@ -791,9 +791,11 @@ impl ProfileQuery for EvolutionProvider {
                 .unwrap_or(serde_json::Value::Null);
             return Ok(AvatarResp::url_da_foto(corpo));
         }
-        if status.is_client_error() {
-            // 400 (número inválido) e afins: não há foto a buscar, e repetir
-            // não muda a resposta.
+        if matches!(status.as_u16(), 400 | 404 | 422) {
+            // Número inválido ou contato inexistente: não há foto a buscar, e
+            // repetir não muda a resposta. Os demais 4xx (401/403 da chave da
+            // instância, 408, 429) não dizem nada sobre a foto: seguem como erro
+            // e não carimbam o contato como verificado.
             return Ok(None);
         }
         let corpo = resp.text().await.unwrap_or_default();

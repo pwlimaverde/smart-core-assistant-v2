@@ -1278,6 +1278,23 @@ async fn test_avatar_500_transitorio_e_erro() {
     }
 }
 
+/// 4xx que não fala da foto (limite de taxa, prazo, chave recusada): erro,
+/// para o worker NÃO carimbar o contato como verificado.
+#[tokio::test]
+async fn test_avatar_4xx_passageiro_ou_de_chave_e_erro() {
+    for status in [401u16, 403, 408, 429] {
+        let err = avatar_com_resposta(
+            ResponseTemplate::new(status).set_body_json(serde_json::json!({ "error": "x" })),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, MessagingProviderError::ProviderApi { status: s, .. } if s == status),
+            "{status}: {err:?}"
+        );
+    }
+}
+
 /// Provedor fora do ar: erro de rede, não "sem foto".
 #[tokio::test]
 async fn test_avatar_provedor_fora_do_ar_e_erro_de_rede() {
