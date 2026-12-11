@@ -329,12 +329,23 @@ jobs:
           # ambiente. Com instância única (mutex por caminho do exe), uma 2ª
           # abertura só acordaria essa 1ª: encerra e espera ela sair, para a
           # instância com SMARTCORE_UPDATE_FEED_URL ser a única.
-          $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
-          Write-Host "instâncias abertas pelo Setup: $($abertas.Count)"
-          $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
-          $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
-          if (Get-Process smart_core_tenant -ErrorAction SilentlyContinue) {
-            Write-Error "a instância aberta pelo Setup não encerrou em 15 s — a nova abertura só a acordaria"
+          # Encerra TODAS as instâncias e confere que nenhuma volta: o Setup (e o
+          # reinício do Velopack no passo anterior) abre o app de forma assíncrona, e
+          # uma instância que subia depois da lista escapava do Stop-Process
+          # (win-v0.2.4-beta.6). Exige 3 s seguidos sem nenhuma, em até 60 s.
+          $limpo = 0
+          for ($i = 0; $i -lt 60 -and $limpo -lt 3; $i++) {
+            $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
+            if ($abertas.Count -eq 0) { $limpo++ } else {
+              $limpo = 0
+              Write-Host "encerrando instâncias do app: $(($abertas | ForEach-Object Id) -join ', ')"
+              $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
+              $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+            }
+            Start-Sleep -Seconds 1
+          }
+          if ($limpo -lt 3) {
+            Write-Error "a instância aberta pelo Setup não encerrou em 60 s — a nova abertura só a acordaria"
             exit 1
           }
           Start-Process (Join-Path $raiz 'current\smart_core_tenant.exe') | Out-Null
@@ -415,11 +426,24 @@ jobs:
 
           # Mesmo cuidado do ensaio acima: a instância aberta pelo Setup não tem
           # as variáveis do teste.
-          $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
-          $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
-          $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
-          if (Get-Process smart_core_tenant -ErrorAction SilentlyContinue) {
-            Write-Error "instância anterior não encerrou em 15 s"; exit 1
+          # Encerra TODAS as instâncias e confere que nenhuma volta: o Setup (e o
+          # reinício do Velopack no passo anterior) abre o app de forma assíncrona, e
+          # uma instância que subia depois da lista escapava do Stop-Process
+          # (win-v0.2.4-beta.6). Exige 3 s seguidos sem nenhuma, em até 60 s.
+          $limpo = 0
+          for ($i = 0; $i -lt 60 -and $limpo -lt 3; $i++) {
+            $abertas = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue)
+            if ($abertas.Count -eq 0) { $limpo++ } else {
+              $limpo = 0
+              Write-Host "encerrando instâncias do app: $(($abertas | ForEach-Object Id) -join ', ')"
+              $abertas | Stop-Process -Force -ErrorAction SilentlyContinue
+              $abertas | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+            }
+            Start-Sleep -Seconds 1
+          }
+          if ($limpo -lt 3) {
+            Write-Error "instância anterior não encerrou em 60 s"
+            exit 1
           }
           $app = Start-Process (Join-Path $raiz 'current\smart_core_tenant.exe') -PassThru
           Write-Host "app aberto: PID $($app.Id)"
