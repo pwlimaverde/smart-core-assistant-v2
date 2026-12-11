@@ -281,6 +281,9 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   novo em `intervalo_min`, na mesma janela (quem já confirmou não recebe de novo), até
   `max_tentativas`. Em 10/12 só o "último pedido" (monitoramento) seguiu, em segundo
   plano, e as fotos de perfil nunca receberam instrução.
+  Só entram as execuções da sessão que parou (`session_id` gravado no `iniciar`, ou o da
+  original do fork); sem dono gravado, fica de fora a que alguém avançou depois do limite.
+  Confirmação sem nenhum passo avançado gera alerta no aviso (subagente morto cedo).
 
 ### Entrega contínua e correções de coordenação (plano 41, E3)
 
