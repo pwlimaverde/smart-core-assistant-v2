@@ -99,6 +99,20 @@ jobs:
           "publicar=$publicar"     >> $env:GITHUB_OUTPUT
           Write-Host "versão=$versao canal=$canal ambiente=$amb build=$build"
 
+      # A imagem windows-2025-vs2026 de 07/12/2026 saiu sem o `unzip` no Git
+      # Bash, e o setup.sh do flutter-action o usa para abrir o SDK (exit 127
+      # no win-v0.2.4-beta.5). Instala pelo Chocolatey quando falta.
+      - name: Garante o unzip para o flutter-action
+        shell: pwsh
+        run: |
+          $bash = 'C:\Program Files\Git\bin\bash.exe'
+          & $bash --noprofile --norc -c 'command -v unzip' | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Host 'unzip presente no Git Bash'; exit 0 }
+          choco install unzip -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $bash --noprofile --norc -c 'command -v unzip'
+          if ($LASTEXITCODE -ne 0) { Write-Error 'unzip continua fora do PATH do Git Bash'; exit 1 }
+
       - uses: subosito/flutter-action@v2
         with:
           # Versão fixa de propósito: com '3.x' o runner pega o stable do dia, e a
