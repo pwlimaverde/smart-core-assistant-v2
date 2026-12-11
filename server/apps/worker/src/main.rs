@@ -1804,8 +1804,15 @@ async fn despachar_evento(
         // chegava e era descartado: a ficha mostrava o número cru de quem nunca
         // se apresentou pelo nome.
         "whatsapp.contact.updated" => processar_contato_atualizado(state, evt).await,
-        // P6 — foto do contato baixada do CDN do WhatsApp e guardada no R2.
-        EVENTO_FOTO_SINCRONIZAR => processar_foto_do_contato(state, evt).await,
+        // A foto de perfil de alguém mudou: pede a sincronização do avatar.
+        "whatsapp.contact.picture" => processar_foto_alterada(state, evt).await,
+        // P6 — foto do contato baixada do CDN do WhatsApp e guardada no R2. Roda
+        // FORA do laço do consumidor (que é sequencial): um provedor lento no
+        // avatar não pode segurar as mensagens que vêm atrás.
+        EVENTO_FOTO_SINCRONIZAR => {
+            agendar_foto_do_contato(state, evt);
+            Ok(())
+        }
         // Eventos de outros consumidores (ex.: `media.purge`, do data_storage)
         // compartilham o stream: ignorar é o comportamento correto, e o XACK do
         // Consumer evita que fiquem pendurados na PEL deste grupo.
@@ -1845,6 +1852,11 @@ async fn processar_contato_atualizado(
 
     let tenant_uuid = Uuid::parse_str(&evt.tenant_id)?;
     for contato in contatos {
+        // Sincronia completa da agenda (pareamento): não diz nada sobre quem
+        // fala com o tenant, e chega aos milhares.
+        if contato.get("FromFullSync").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
         // Só a parte numérica, como na ingestão de mensagem: o telefone é a
         // chave do contato, e o sufixo do JID não faz parte dele. Contato
         // endereçado por LID usa o `remoteJidAlt` quando o provedor o manda.
@@ -1852,12 +1864,7 @@ async fn processar_contato_atualizado(
         if telefone.is_empty() {
             continue;
         }
-        let nome = contato
-            .get("pushName")
-            .or_else(|| contato.get("name"))
-            .or_else(|| contato.get("notify"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let nome = nome_de_perfil_do_evento(contato);
         if nome.is_empty() {
             continue;
         }
@@ -1882,17 +1889,36 @@ async fn processar_contato_atualizado(
     Ok(())
 }
 
+/// O nome de perfil (o que a pessoa usa no WhatsApp) num item do evento de
+/// contato: `pushName`/`name`/`notify` (formato Baileys) ou `NewPushName`
+/// (`events.PushName` da evolution-go). O `fullName` da agenda (`events.Contact`)
+/// fica de fora de propósito: é o rótulo que o dono do aparelho deu, não o nome
+/// que a pessoa usa.
+fn nome_de_perfil_do_evento(contato: &serde_json::Value) -> &str {
+    contato
+        .get("pushName")
+        .or_else(|| contato.get("name"))
+        .or_else(|| contato.get("notify"))
+        .or_else(|| contato.get("NewPushName"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+}
+
 /// P6 — o telefone do contato num item do evento `CONTACTS`: o `remoteJidAlt`
 /// (`…@s.whatsapp.net`) quando o `remoteJid` é um LID, senão o próprio JID.
-/// Só a parte antes do `@`.
+/// Só a parte antes do `@`. Aceita também os campos do whatsmeow (`JID`,
+/// `JIDAlt`) que a evolution-go manda em `Contact` e `PushName`.
 fn telefone_do_contato_do_evento(contato: &serde_json::Value) -> String {
     let jid = contato
         .get("remoteJid")
         .or_else(|| contato.get("id"))
+        .or_else(|| contato.get("JID"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let alternativo = contato
         .get("remoteJidAlt")
+        .or_else(|| contato.get("JIDAlt"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let escolhido = if jid.ends_with("@lid") && alternativo.ends_with("@s.whatsapp.net") {
@@ -1903,6 +1929,112 @@ fn telefone_do_contato_do_evento(contato: &serde_json::Value) -> String {
     escolhido.split('@').next().unwrap_or("").to_string()
 }
 
+/// O telefone de quem trocou a foto (`events.Picture`): só JID de usuário
+/// (`…@s.whatsapp.net`), só a parte numérica, sem o sufixo de aparelho
+/// (`:12`). LID e grupo devolvem `None` — o contato é chaveado pelo telefone.
+fn telefone_da_foto_alterada(dados: &serde_json::Value) -> Option<String> {
+    let jid = dados.get("JID").and_then(|v| v.as_str())?;
+    let usuario = jid.strip_suffix("@s.whatsapp.net")?;
+    let telefone = usuario.split(':').next().unwrap_or("");
+    (!telefone.is_empty() && telefone.chars().all(|c| c.is_ascii_digit()))
+        .then(|| telefone.to_string())
+}
+
+/// A foto de perfil de alguém mudou (evento `Picture` da evolution-go).
+///
+/// Se a pessoa é contato do tenant, pede a sincronização do avatar com
+/// `forcar` (a foto mudou de fato; a trava de 10 min não vale). Quem não é
+/// contato é ignorado: o `AtualizarPerfilDoContato` com nome vazio não cria nem
+/// altera nada, só devolve o `contato_id` de quem já existe.
+///
+/// Best-effort como o evento de contato: nunca devolve `Err` (reentregar não
+/// ajuda). Nem telefone nem JID entram em span ou log.
+#[tracing::instrument(
+    skip_all,
+    name = "contato.foto.alterada",
+    fields(tenant_id = %evt.tenant_id, service = "worker", contato_id = tracing::field::Empty)
+)]
+async fn processar_foto_alterada(
+    state: &AppState,
+    evt: transport::bus::EventoBruto,
+) -> anyhow::Result<()> {
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(&evt.payload) else {
+        tracing::warn!("evento de foto alterada malformado; descartado");
+        return Ok(());
+    };
+    let Some(dados) = payload.get("raw_event").and_then(|r| r.get("data")) else {
+        return Ok(());
+    };
+    let Some(telefone) = telefone_da_foto_alterada(dados) else {
+        return Ok(());
+    };
+    let Ok(tenant_uuid) = Uuid::parse_str(&evt.tenant_id) else {
+        return Ok(());
+    };
+
+    let contato_id = match chamar_rpc(
+        &state.pg_client,
+        &evt.tenant_id,
+        "AtualizarPerfilDoContato",
+        serde_json::json!({ "telefone": telefone, "nome_perfil": "" }),
+        &evt.event_id,
+        &evt.traceparent,
+    )
+    .await
+    {
+        Ok(r) => r.get("contato_id").and_then(|v| v.as_i64()),
+        Err(e) => {
+            tracing::warn!(erro = %e, "falha ao localizar o contato da foto alterada");
+            return Ok(());
+        }
+    };
+    let Some(contato_id) = contato_id.filter(|id| *id > 0).map(|id| id as i32) else {
+        return Ok(());
+    };
+    tracing::Span::current().record("contato_id", contato_id);
+
+    let instance_id = payload.get("instance_id").and_then(|v| v.as_i64());
+    pedir_sincronizacao_da_foto(
+        state,
+        tenant_uuid,
+        contato_id,
+        instance_id,
+        true,
+        &evt.traceparent,
+    )
+    .await;
+    Ok(())
+}
+
+/// Publica `contato.foto.sincronizar` no barramento. Best-effort: sem
+/// barramento, o próximo gatilho (quadro, abertura do contato) pede de novo.
+async fn pedir_sincronizacao_da_foto(
+    state: &AppState,
+    tenant_id: Uuid,
+    contato_id: i32,
+    instance_id: Option<i64>,
+    forcar: bool,
+    traceparent: &str,
+) {
+    let Some(ref bus) = state.bus_conn else {
+        return;
+    };
+    let mut conn = bus.clone();
+    let evento = contracts::TenantEnvelope::novo(
+        tenant_id,
+        EVENTO_FOTO_SINCRONIZAR,
+        serde_json::json!({
+            "contato_id": contato_id,
+            "instance_id": instance_id,
+            "forcar": forcar,
+        }),
+    )
+    .com_traceparent(traceparent);
+    if let Err(e) = transport::bus::publicar_evento(&mut conn, &evento).await {
+        tracing::warn!(erro = %e, "falha ao pedir a sincronização da foto do contato");
+    }
+}
+
 /// P6 — tipo do evento que pede a sincronização da foto do contato no R2.
 const EVENTO_FOTO_SINCRONIZAR: &str = "contato.foto.sincronizar";
 
@@ -1911,13 +2043,95 @@ const EVENTO_FOTO_SINCRONIZAR: &str = "contato.foto.sincronizar";
 /// agenda e a reentrega do consumer group.
 const TRAVA_FOTO_S: u64 = 600;
 
-/// P6 — prazo do `BaixarFotoDoContato` (provedor + CDN).
-const PRAZO_BAIXAR_FOTO: Duration = Duration::from_secs(15);
+/// P6 — prazo do `BaixarFotoDoContato`: os 25 s do `/user/avatar` no
+/// `data_whatsapp` + até 8 s do CDN + folga. Pode ser longo porque a foto não
+/// ocupa mais o consumidor do barramento (ver `agendar_foto_do_contato`).
+const PRAZO_BAIXAR_FOTO: Duration = Duration::from_secs(40);
+
+/// Sincronizações de foto rodando ao mesmo tempo. Duas bastam para o volume
+/// (um pedido por contato a cada 7 dias) e limitam a carga sobre a instância
+/// da Evolution, que é compartilhada com as mensagens.
+const FOTOS_EM_EXECUCAO: usize = 2;
+
+/// Sincronizações aceitas e ainda não terminadas (rodando + esperando a vez).
+/// Acima disto o pedido é descartado: cada um segura até 1 MiB de foto em
+/// base64 no fim, e o próximo gatilho pede de novo (a trava só é gravada
+/// quando o trabalho começa).
+const FOTOS_ADMITIDAS: usize = 32;
+
+/// Pausa da sincronização de foto do tenant depois de uma falha no provedor
+/// ou no CDN: um provedor travado custa no máximo `FOTOS_EM_EXECUCAO` pedidos
+/// a cada 5 minutos por tenant.
+const PAUSA_FOTO_S: u64 = 300;
+
+// O prazo do worker cobre o do avatar no `data_whatsapp` (25 s) mais o CDN
+// (8 s), e a admissão comporta ao menos as vagas de execução.
+const _: () = assert!(PRAZO_BAIXAR_FOTO.as_secs() >= 25 + 8);
+const _: () = assert!(FOTOS_EM_EXECUCAO <= FOTOS_ADMITIDAS);
+
+fn semaforo_execucao_foto() -> &'static tokio::sync::Semaphore {
+    static SEMAFORO: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEMAFORO.get_or_init(|| tokio::sync::Semaphore::new(FOTOS_EM_EXECUCAO))
+}
+
+fn semaforo_admissao_foto() -> &'static tokio::sync::Semaphore {
+    static SEMAFORO: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEMAFORO.get_or_init(|| tokio::sync::Semaphore::new(FOTOS_ADMITIDAS))
+}
+
+/// Tira a sincronização da foto do laço do consumidor: pega uma vaga de
+/// admissão sem esperar e roda numa tarefa própria, que espera a vez entre as
+/// [`FOTOS_EM_EXECUCAO`]. Sem vaga, descarta (métrica `fila_cheia`).
+///
+/// O evento é confirmado (XACK) assim que a tarefa é criada: se o worker cair
+/// no meio, a foto é pedida de novo pelo próximo gatilho — o evento é derivado.
+fn agendar_foto_do_contato(state: &AppState, evt: transport::bus::EventoBruto) {
+    use tracing::Instrument as _;
+
+    let Some(admissao) = admitir_foto(semaforo_admissao_foto()) else {
+        tracing::debug!(
+            tenant_id = %evt.tenant_id,
+            "fila da sincronização de foto cheia; pedido descartado"
+        );
+        observability::usage_metrics::registrar_contato_foto("fila_cheia");
+        return;
+    };
+    let state = state.clone();
+    tokio::spawn(
+        async move {
+            let _admissao = admissao;
+            let Ok(_vaga) = semaforo_execucao_foto().acquire().await else {
+                return;
+            };
+            let _ = processar_foto_do_contato(&state, evt).await;
+        }
+        .in_current_span(),
+    );
+}
+
+/// Vaga de admissão sem esperar; `None` com a fila cheia.
+fn admitir_foto(
+    semaforo: &'static tokio::sync::Semaphore,
+) -> Option<tokio::sync::SemaphorePermit<'static>> {
+    semaforo.try_acquire().ok()
+}
 
 /// P6 — chave Redis da trava de sincronização. Só ids: nome de chave aparece
 /// em `SLOWLOG`/`MONITOR`.
 fn chave_trava_foto(tenant_id: Uuid, contato_id: i32) -> String {
     format!("tenant:{tenant_id}:foto:sync:{contato_id}")
+}
+
+/// Chave Redis da pausa da sincronização de foto do tenant.
+fn chave_pausa_foto(tenant_id: Uuid) -> String {
+    format!("tenant:{tenant_id}:foto:pausa")
+}
+
+/// O erro da sincronização pede pausa do tenant? Só falha do provedor ou do
+/// CDN (`download_falhou`): erro do banco ou do storage não diz nada sobre a
+/// instância da Evolution.
+fn falha_pede_pausa_da_foto(error_code: &str) -> bool {
+    error_code == "download_falhou"
 }
 
 /// P6 — chave do avatar no R2. O `sha8` (hash do conteúdo) muda quando a foto
@@ -1996,19 +2210,34 @@ async fn processar_foto_do_contato(
         return Ok(());
     };
     span.record("contato_id", contato_id);
+    // `forcar` (evento `Picture`): a foto mudou de fato, a trava não vale.
+    let forcar = envelope.payload.get("forcar").and_then(|v| v.as_bool()) == Some(true);
 
-    // Trava por contato. Redis de cache fora = segue sem trava (a foto vale
-    // mais que o dedupe; a chave pelo conteúdo já torna a regravação inócua).
     if let Some(ref cache) = state.redis_conn {
+        // Pausa do tenant depois de uma falha no provedor: nem a trava é
+        // gravada, para o próximo gatilho depois da pausa pedir de novo.
         let mut conn = cache.clone();
-        let novo: Result<Option<String>, _> = redis::cmd("SET")
-            .arg(chave_trava_foto(envelope.tenant_id, contato_id))
-            .arg("1")
-            .arg("NX")
-            .arg("EX")
-            .arg(TRAVA_FOTO_S)
+        let pausada: Result<bool, _> = redis::cmd("EXISTS")
+            .arg(chave_pausa_foto(envelope.tenant_id))
             .query_async(&mut conn)
             .await;
+        if let Ok(true) = pausada {
+            span.record("resultado", "pausada");
+            tracing::debug!("sincronização de foto do tenant em pausa; descartada");
+            observability::usage_metrics::registrar_contato_foto("pausada");
+            return Ok(());
+        }
+
+        // Trava por contato. Redis de cache fora = segue sem trava (a foto vale
+        // mais que o dedupe; a chave pelo conteúdo já torna a regravação inócua).
+        let mut cmd = redis::cmd("SET");
+        cmd.arg(chave_trava_foto(envelope.tenant_id, contato_id))
+            .arg("1");
+        if !forcar {
+            cmd.arg("NX");
+        }
+        cmd.arg("EX").arg(TRAVA_FOTO_S);
+        let novo: Result<Option<String>, _> = cmd.query_async(&mut conn).await;
         if let Ok(None) = novo {
             tracing::debug!("sincronização da foto já feita há pouco; descartada");
             return Ok(());
@@ -2043,6 +2272,18 @@ async fn processar_foto_do_contato(
     span.record("resultado", resultado.como_str());
     if let Some(codigo) = error_code {
         span.record("error_code", codigo);
+        if falha_pede_pausa_da_foto(codigo) {
+            if let Some(ref cache) = state.redis_conn {
+                let mut conn = cache.clone();
+                let _: Result<(), _> = redis::cmd("SET")
+                    .arg(chave_pausa_foto(envelope.tenant_id))
+                    .arg("1")
+                    .arg("EX")
+                    .arg(PAUSA_FOTO_S)
+                    .query_async(&mut conn)
+                    .await;
+            }
+        }
         tracing::warn!(
             error_code = codigo,
             "sincronização da foto do contato falhou"
@@ -7740,6 +7981,86 @@ mod tests {
         let comum = serde_json::json!({ "id": "5511999998888@s.whatsapp.net" });
         assert_eq!(telefone_do_contato_do_evento(&comum), "5511999998888");
         assert_eq!(telefone_do_contato_do_evento(&serde_json::json!({})), "");
+    }
+
+    /// `events.PushName` da evolution-go: `JID` por LID com `JIDAlt` telefone.
+    #[test]
+    fn telefone_e_nome_do_push_name_da_evolution_go() {
+        let push = serde_json::json!({
+            "JID": "82506422431828@lid",
+            "JIDAlt": "558899990000@s.whatsapp.net",
+            "OldPushName": "Antigo",
+            "NewPushName": " Maria ",
+        });
+        assert_eq!(telefone_do_contato_do_evento(&push), "558899990000");
+        assert_eq!(nome_de_perfil_do_evento(&push), "Maria");
+    }
+
+    /// `events.Contact` (agenda do aparelho): o `fullName` é o rótulo do dono
+    /// do aparelho, não vira nome de perfil.
+    #[test]
+    fn nome_da_agenda_do_aparelho_nao_vira_nome_de_perfil() {
+        let contato = serde_json::json!({
+            "JID": "558899990000@s.whatsapp.net",
+            "Action": { "fullName": "Maria da Padaria", "firstName": "Maria" },
+            "FromFullSync": false,
+        });
+        assert_eq!(telefone_do_contato_do_evento(&contato), "558899990000");
+        assert_eq!(nome_de_perfil_do_evento(&contato), "");
+        // O formato Baileys continua valendo.
+        let baileys = serde_json::json!({ "id": "5511@s.whatsapp.net", "pushName": "Ana" });
+        assert_eq!(nome_de_perfil_do_evento(&baileys), "Ana");
+    }
+
+    #[test]
+    fn telefone_da_foto_alterada_so_aceita_jid_de_usuario() {
+        let jid = |j: &str| serde_json::json!({ "JID": j, "Remove": false });
+        assert_eq!(
+            telefone_da_foto_alterada(&jid("558899990000@s.whatsapp.net")).as_deref(),
+            Some("558899990000")
+        );
+        // Sufixo de aparelho não faz parte do telefone.
+        assert_eq!(
+            telefone_da_foto_alterada(&jid("558899990000:12@s.whatsapp.net")).as_deref(),
+            Some("558899990000")
+        );
+        // LID, grupo, vazio e lixo: nada a sincronizar.
+        assert_eq!(telefone_da_foto_alterada(&jid("82506422431828@lid")), None);
+        assert_eq!(telefone_da_foto_alterada(&jid("1203630@g.us")), None);
+        assert_eq!(telefone_da_foto_alterada(&jid("@s.whatsapp.net")), None);
+        assert_eq!(telefone_da_foto_alterada(&jid("abc@s.whatsapp.net")), None);
+        assert_eq!(telefone_da_foto_alterada(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn so_falha_do_provedor_pausa_a_foto_do_tenant() {
+        assert!(falha_pede_pausa_da_foto("download_falhou"));
+        for codigo in [
+            "destino_falhou",
+            "sem_destino",
+            "storage_falhou",
+            "registro_falhou",
+            "foto_vazia",
+            "tipo_recusado",
+        ] {
+            assert!(!falha_pede_pausa_da_foto(codigo), "{codigo}");
+        }
+        let t = Uuid::nil();
+        assert_eq!(chave_pausa_foto(t), format!("tenant:{t}:foto:pausa"));
+    }
+
+    /// Admissão sem espera: com as vagas tomadas, o pedido é recusado na hora
+    /// (o consumidor nunca fica esperando a foto); vaga devolvida, volta a
+    /// aceitar.
+    #[test]
+    fn admissao_da_foto_recusa_sem_esperar_quando_cheia() {
+        let semaforo: &'static tokio::sync::Semaphore =
+            Box::leak(Box::new(tokio::sync::Semaphore::new(2)));
+        let a = admitir_foto(semaforo).expect("primeira vaga");
+        let _b = admitir_foto(semaforo).expect("segunda vaga");
+        assert!(admitir_foto(semaforo).is_none());
+        drop(a);
+        assert!(admitir_foto(semaforo).is_some());
     }
 
     fn evento_foto(tenant_id: &str, contato_id: i32) -> EventoBruto {
