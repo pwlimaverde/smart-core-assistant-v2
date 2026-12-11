@@ -193,6 +193,23 @@ impl AvatarResp {
     }
 }
 
+/// O `number` do `/user/avatar`: o JID completo (`5511…@s.whatsapp.net`).
+///
+/// Só dígitos NÃO serve: o `GetAvatar` da evolution-go 0.7.3 passa o número
+/// pelo `CreateJID`, que prefixa `+` (`+5511…@s.whatsapp.net`); o IQ da foto é
+/// um nó cru, sem a normalização do usync, e o WhatsApp o descarta em
+/// silêncio — o pedido só termina no `info query timed out` dos 75 s. JID já
+/// completo passa intacto pelo `CreateJID`. Verificado na dev em 11/12/2026:
+/// só dígitos → 500 em 76 s; JID completo → 200 com a URL em 1 s.
+pub(crate) fn jid_do_avatar(number: &str) -> String {
+    let n = number.trim().trim_start_matches('+');
+    if n.contains('@') {
+        n.to_string()
+    } else {
+        format!("{n}@s.whatsapp.net")
+    }
+}
+
 /// O erro do `/user/avatar` (`500 {"error": "…"}`) diz que o contato não tem
 /// foto, ou que ela está oculta para nós? Esses são "sem foto" de verdade; o
 /// resto (instância desconectada, IQ estourado) é falha passageira e não pode
