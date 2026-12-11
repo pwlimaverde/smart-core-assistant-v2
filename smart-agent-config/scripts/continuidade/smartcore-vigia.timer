@@ -1,0 +1,13 @@
+# A cada 5 min, defasado 2 min do roteador-continuidade.timer (*:0/5) para os
+# dois não disputarem a trava do estado da continuidade no mesmo segundo.
+[Unit]
+Description=Agenda o vigia dos servicos criticos do Smart Core
+
+[Timer]
+OnBootSec=4min
+OnCalendar=*:2/5
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

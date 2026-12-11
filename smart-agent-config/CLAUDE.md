@@ -95,4 +95,8 @@ workspace do runner. Detalhes: `doc_dev/runbooks/RUNBOOK_DEPLOY.md`.
   (`git pull --ff-only origin dev`). Não subir compose de lá.
 - Marcadores de deploy: `/opt/smartcore/{dev,prod,infra}/deploys.log` → painel
   **Deploys** no Grafana.
+- Vigia (`smartcore-vigia.timer`, a cada 5 min): reinicia `claude-rc`, `docker`, o runner e o
+  timer da continuidade se caírem (máx. 3/h por unit); containers e execuções paradas só
+  geram registro/aviso. Estado: `python3 /usr/local/lib/smartcore-vigia/vigia.py --status`;
+  pausar: `touch /var/lib/smartcore-vigia/pausado`. Detalhes em `tooling.md`.
 - Mesmo arquivo de regras para a sessão local e a sessão do VPS: mudanças de ambiente entram aqui.

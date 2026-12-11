@@ -204,6 +204,48 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
 continuação ao vivo, mas o aviso chega na próxima mensagem com o id da sessão nova. A
 retomada consome o limite renovado.
 
+### Vigia dos serviços críticos do VPS
+
+`scripts/continuidade/vigia.py` (biblioteca padrão; instalado em `/usr/local/lib/smartcore-vigia/`), disparado pelo
+`smartcore-vigia.timer` **a cada 5 min** (`*:2/5`, defasado da continuidade). Cada ciclo é
+local (systemctl, `docker ps`, leitura de JSON), leva segundos e não chama a API.
+
+- **Units críticas — reinicia**: `roteador-continuidade.timer`, `claude-rc.service`,
+  `docker.service` e o runner (`actions.runner.*.service`). Inativa ou em falha →
+  `systemctl restart` (em `failed`, antes um `reset-failed`, senão o `start-limit-hit`
+  recusa o restart), no máximo **3 vezes por hora por unit**; depois disso só registra
+  (uma vez por hora). Estados transitórios (`activating`…) esperam o próximo ciclo; unit
+  `disabled`/`masked` (desligada de propósito) não é religada. O
+  `roteador-continuidade.service` é `oneshot` (`inactive` entre execuções é saudável): em
+  `failed` recebe só `reset-failed`, e o timer o roda de novo.
+- **Containers — só registra**: `unhealthy`, `restarting`, `dead` e `exited` com código
+  diferente de zero nos projetos `smart-core*` e `releases-stack`, na mudança de estado
+  (aparece/normaliza). O vigia **nunca** reinicia nem derruba container, nem de prod nem
+  de dev: quem age é o deploy ou o dono.
+- **Execuções ponta a ponta — avisa, não retoma**: `execucao/*.json` em `em_andamento` sem
+  progresso há mais de **30 min** (progresso = o mais recente entre `atualizado_em` e a
+  última escrita nos transcripts da sessão e do subagente registrados) vira aviso pelo
+  canal da continuidade (`continuidade.avisar`: próxima mensagem/`SessionStart` das sessões
+  do projeto, `log.jsonl` dela e journal). Um aviso por parada, relembrado a cada 6 h.
+  Se a sessão da execução já está em `limite`/`retomando`, fica com a continuidade, que
+  é o **único retomador** (dois processos escrevendo no mesmo transcript perdem mensagens).
+  `aguardando_dono`, `bloqueado` e `concluido` não são vigiados.
+- **Continuidade atrasada**: timer `active` mas `ultima_verificacao` com mais de 20 min
+  vira evento `continuidade_atrasada`.
+- **Onde ver**: `python3 /usr/local/lib/smartcore-vigia/vigia.py --status` (resumo do último ciclo +
+  últimos eventos), `/var/lib/smartcore-vigia/log.jsonl` (eventos, 600, rotação em 1 MB),
+  `journalctl -u smartcore-vigia -n 50` e `systemctl list-timers smartcore-vigia.timer`.
+- **Pausar** (manutenção em que algo deve ficar parado): `touch /var/lib/smartcore-vigia/pausado`
+  (segue registrando, não reinicia); `rm` para voltar. Parar de vez:
+  `systemctl disable --now smartcore-vigia.timer`.
+- **Instalação** (root, fora do pipeline de prod): de qualquer checkout atualizado da `dev`
+  (o espelho ou um worktree), `bash smart-agent-config/scripts/continuidade/instalar-vigia-vps.sh`
+  (`--so-validar` só roda testes, ciclo seco e `systemd-analyze verify`). O script copia o
+  `vigia.py` para `/usr/local/lib/smartcore-vigia/`: o espelho pode estar na branch de outra
+  tarefa, sem o arquivo. Do espelho a unit só usa o `continuidade.py` e os estados de execução
+  (`SMARTCORE_AGENT_CONFIG`). Mudou o `vigia.py`? Rode o instalador de novo. Backup do que
+  substitui em `/root/.claude/backups/vigia-<data>/`.
+
 ### Estado da execução ponta a ponta e retomada da tarefa
 
 A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado da

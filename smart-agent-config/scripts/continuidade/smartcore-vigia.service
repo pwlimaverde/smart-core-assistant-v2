@@ -1,0 +1,25 @@
+# Vigia dos serviços críticos do VPS (pedido do dono, 10/12). Disparado pelo
+# smartcore-vigia.timer a cada 5 min; roda e termina (oneshot, segundos).
+# Reinicia units críticas caídas (máx. 3 por hora cada), só registra containers
+# com problema e avisa execuções paradas pelo canal da continuidade, sem retomar
+# conversa (quem retoma é só o roteador-continuidade). Detalhes: vigia.py.
+[Unit]
+Description=Vigia dos servicos criticos do Smart Core (units, containers e execucoes)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root
+Environment=HOME=/root
+Environment=PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=ROTEADOR_MACHINE=VPS
+# Cópia instalada: o espelho pode estar na branch de outra tarefa, sem o vigia.py.
+# Dele só vêm o continuidade.py (canal de aviso) e os estados de execução.
+Environment=SMARTCORE_AGENT_CONFIG=/opt/smartcore/ops/smart-core-assistant-v2/smart-agent-config
+ExecStart=/usr/bin/python3 /usr/local/lib/smartcore-vigia/vigia.py --verificar
+# Um `systemctl restart` do docker pode levar até 150 s (TIMEOUT_REINICIO_S); folga.
+TimeoutStartSec=10min
+Nice=5
+StandardOutput=journal
+StandardError=journal
