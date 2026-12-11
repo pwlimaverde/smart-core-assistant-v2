@@ -7,6 +7,8 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:login_module/login_module.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:operacional_module/operacional_module.dart'
+    show AvatarDoContato;
 import 'package:return_success_or_error/return_success_or_error.dart';
 import 'package:tenant_module/src/features/contatos/data/datasources/contatos_datasources.dart';
 import 'package:tenant_module/src/features/contatos/data/repositories/contatos_repositories.dart';
@@ -134,8 +136,10 @@ void main() {
       String telefone = '',
       bool ativo = true,
       int diasAtras = 0,
+      String fotoUrl = '',
     }) => proto.MyContato(
       id: id,
+      fotoUrl: fotoUrl,
       telefone: telefone,
       nomeContato: nome,
       nomePerfilWhatsapp: perfil,
@@ -174,6 +178,44 @@ void main() {
       expect(find.text('João'), findsOneWidget);
       expect(find.text('hoje'), findsOneWidget);
       expect(find.text('há 1 meses'), findsOneWidget);
+    });
+
+    // A lista usa o mesmo avatar do quadro: foto quando o servidor tem uma,
+    // iniciais quando não. Em teste o `Image.network` sempre falha (o
+    // `HttpClient` do binding devolve 400) e cai nas iniciais.
+    testWidgets('lista mostra o avatar do contato, com ou sem foto', (
+      tester,
+    ) async {
+      const foto =
+          'https://r2.exemplo/contatos/1/avatar-aaaa1111.jpg?X-Amz-Signature=1';
+      responde([
+        pb(nome: 'Maria Silva', telefone: '5511999998888', fotoUrl: foto),
+        pb(id: 2, perfil: 'João Souza', telefone: '5511777776666'),
+      ]);
+      registrar();
+
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      final avatares = tester
+          .widgetList<AvatarDoContato>(find.byType(AvatarDoContato))
+          .toList();
+      expect(avatares, hasLength(2));
+      expect(avatares.first.fotoUrl, foto);
+      expect(avatares.last.fotoUrl, isEmpty);
+      // Sem foto (ou foto que não abre): as iniciais do nome.
+      expect(find.text('JS'), findsOneWidget);
+      expect(find.text('MS'), findsOneWidget);
+    });
+
+    test('a URL da foto vem do servidor para o modelo', () async {
+      responde([pb(nome: 'Maria', fotoUrl: 'https://r2.exemplo/a.jpg')]);
+
+      final contatos = await ListarContatosDatasource(
+        client: client,
+      )(const ListarContatosParameters());
+
+      expect(contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
     });
 
     testWidgets('contato só com número é marcado como pendente', (

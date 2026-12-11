@@ -17,6 +17,10 @@ class Contato {
   final DateTime ultimaInteracao;
   final DateTime cadastradoEm;
 
+  /// URL assinada do avatar no R2 (vale 1 h). Vazia quando não há foto: a
+  /// lista mostra as iniciais.
+  final String fotoUrl;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -26,6 +30,7 @@ class Contato {
     required this.ativo,
     required this.ultimaInteracao,
     required this.cadastradoEm,
+    this.fotoUrl = '',
   });
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,

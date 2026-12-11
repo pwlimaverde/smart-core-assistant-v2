@@ -15,6 +15,7 @@ Contato _contato(proto.MyContato c) => Contato(
     c.ultimaInteracao.toInt(),
   ),
   cadastradoEm: DateTime.fromMillisecondsSinceEpoch(c.cadastradoEm.toInt()),
+  fotoUrl: c.fotoUrl,
 );
 
 final class ListarContatosDatasource

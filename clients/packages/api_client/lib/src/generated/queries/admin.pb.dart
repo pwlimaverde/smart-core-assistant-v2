@@ -16332,6 +16332,7 @@ class MyContato extends $pb.GeneratedMessage {
     $core.String? cargo,
     $core.String? segmento,
     $core.String? observacoes,
+    $core.String? fotoUrl,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -16346,6 +16347,7 @@ class MyContato extends $pb.GeneratedMessage {
     if (cargo != null) result.cargo = cargo;
     if (segmento != null) result.segmento = segmento;
     if (observacoes != null) result.observacoes = observacoes;
+    if (fotoUrl != null) result.fotoUrl = fotoUrl;
     return result;
   }
 
@@ -16374,6 +16376,7 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOS(9, _omitFieldNames ? '' : 'cargo')
     ..aOS(10, _omitFieldNames ? '' : 'segmento')
     ..aOS(11, _omitFieldNames ? '' : 'observacoes')
+    ..aOS(12, _omitFieldNames ? '' : 'fotoUrl')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16495,6 +16498,17 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasObservacoes() => $_has(10);
   @$pb.TagNumber(11)
   void clearObservacoes() => $_clearField(11);
+
+  /// URL assinada do avatar no R2 (TTL de 3600 s). Vazia quando não há foto
+  /// ou o storage falhou: o app mostra as iniciais.
+  @$pb.TagNumber(12)
+  $core.String get fotoUrl => $_getSZ(11);
+  @$pb.TagNumber(12)
+  set fotoUrl($core.String value) => $_setString(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasFotoUrl() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearFotoUrl() => $_clearField(12);
 }
 
 class OpcaoCampo extends $pb.GeneratedMessage {

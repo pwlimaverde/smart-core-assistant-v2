@@ -1797,6 +1797,9 @@ message MyContato {
   string cargo = 9;
   string segmento = 10;
   string observacoes = 11;
+  // URL assinada do avatar no R2 (TTL de 3600 s). Vazia quando não há foto
+  // ou o storage falhou: o app mostra as iniciais.
+  string foto_url = 12;
 }
 
 // --- N9 E13: campos do cartao de atendimento -----------------------------
