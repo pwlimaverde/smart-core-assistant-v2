@@ -631,8 +631,9 @@ async fn test_profile_query() {
     Mock::given(method("POST"))
         .and(path("/user/avatar"))
         .and(header("apikey", "inst-token"))
+        // JID completo: só dígitos, a evolution-go prefixa `+` e o IQ estoura.
         .and(body_json(serde_json::json!({
-            "number": "5511999998888",
+            "number": "5511999998888@s.whatsapp.net",
             "preview": false
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
