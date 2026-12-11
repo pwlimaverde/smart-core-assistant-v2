@@ -1,4 +1,7 @@
-use crate::client::{id_da_mensagem_enviada, AvatarResp, DownloadMediaResp, EvolutionProvider};
+use crate::client::{
+    erro_do_avatar_e_sem_foto, id_da_mensagem_enviada, prazo_do_avatar, AvatarResp,
+    DownloadMediaResp, EvolutionProvider,
+};
 use async_trait::async_trait;
 use infrastructure_messaging::{
     AdvancedSettings, AdvancedSettingsControl, Capacidade, ChannelDescriptor, ChannelKind,
@@ -764,38 +767,47 @@ impl ProfileQuery for EvolutionProvider {
             "preview": false
         });
 
+        // Prazo próprio, menor que o do cliente (60 s): ver `prazo_do_avatar`.
         let resp = self
             .http
             .post(format!("{}/user/avatar", self.base_url))
             .header("apikey", token.expose_secret())
+            .timeout(prazo_do_avatar())
             .json(&body)
             .send()
-            .await;
+            .await
+            // Timeout ou conexão recusada: falha passageira, NÃO "sem foto" —
+            // senão o contato ficava carimbado como verificado por 7 dias.
+            // `without_url`: a URL não tem segredo, mas o padrão é não logá-la.
+            .map_err(|e| MessagingProviderError::Network(e.without_url().to_string()))?;
 
-        match resp {
-            Ok(r) => {
-                if r.status().is_success() {
-                    // P13 — a evolution-go embrulha toda resposta em
-                    // `{"data": …}`. Ler direto na struct devolvia sempre `None`
-                    // contra o servidor real (o teste usava a resposta sem o
-                    // envelope). `json_do_provedor` aceita as duas formas.
-                    let corpo = Self::json_do_provedor(r)
-                        .await
-                        .unwrap_or(serde_json::Value::Null);
-                    let parsed: AvatarResp = serde_json::from_value(corpo).unwrap_or(AvatarResp {
-                        profile_picture_url: None,
-                        url: None,
-                    });
-                    Ok(parsed
-                        .profile_picture_url
-                        .or(parsed.url)
-                        .filter(|u| !u.trim().is_empty()))
-                } else {
-                    Ok(None)
-                }
-            }
-            Err(_) => Ok(None),
+        let status = resp.status();
+        if status.is_success() {
+            // P13 — a evolution-go embrulha toda resposta em `{"data": …}`.
+            // `json_do_provedor` aceita as duas formas; `data: null` ou corpo
+            // ilegível é "sem foto".
+            let corpo = Self::json_do_provedor(resp)
+                .await
+                .unwrap_or(serde_json::Value::Null);
+            return Ok(AvatarResp::url_da_foto(corpo));
         }
+        if matches!(status.as_u16(), 400 | 404 | 422) {
+            // Número inválido ou contato inexistente: não há foto a buscar, e
+            // repetir não muda a resposta. Os demais 4xx (401/403 da chave da
+            // instância, 408, 429) não dizem nada sobre a foto: seguem como erro
+            // e não carimbam o contato como verificado.
+            return Ok(None);
+        }
+        let corpo = resp.text().await.unwrap_or_default();
+        if erro_do_avatar_e_sem_foto(&corpo) {
+            return Ok(None);
+        }
+        // Instância desconectada, IQ estourado, erro interno. O corpo do
+        // provedor não vai para o erro: pode citar o número consultado.
+        Err(MessagingProviderError::ProviderApi {
+            status: status.as_u16(),
+            body: "avatar indisponível no provedor".into(),
+        })
     }
 }
 

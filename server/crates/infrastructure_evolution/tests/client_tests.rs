@@ -1148,7 +1148,7 @@ async fn test_get_profile_picture_prioriza_profile_picture_url() {
 
 #[tokio::test]
 async fn test_get_profile_picture_status_nao_sucesso_retorna_none() {
-    // Falha do endpoint de avatar não é erro: devolve None (sem foto).
+    // Erro do cliente (4xx) no endpoint de avatar: não há foto a buscar.
     let (server, provider) = setup().await;
     let token = SecretString::from("t".to_string());
     Mock::given(method("POST"))
@@ -1162,6 +1162,159 @@ async fn test_get_profile_picture_status_nao_sucesso_retorna_none() {
         .await
         .unwrap();
     assert_eq!(res, None);
+}
+
+/// Monta o `/user/avatar` com a resposta dada e consulta a foto.
+async fn avatar_com_resposta(
+    resposta: ResponseTemplate,
+) -> Result<Option<String>, MessagingProviderError> {
+    let (server, provider) = setup().await;
+    let token = SecretString::from("t".to_string());
+    Mock::given(method("POST"))
+        .and(path("/user/avatar"))
+        .respond_with(resposta)
+        .mount(&server)
+        .await;
+    provider.get_profile_picture("i", &token, "5511").await
+}
+
+/// A resposta REAL da evolution-go 0.7.3: o `types.ProfilePictureInfo` do
+/// whatsmeow (tag `json:"url"`) dentro do envelope `{"message", "data"}`.
+#[tokio::test]
+async fn test_avatar_resposta_real_da_evolution_go() {
+    let res = avatar_com_resposta(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "message": "success",
+        "data": {
+            "url": "https://pps.whatsapp.net/v/t61.24694-24/foto.jpg?oh=x&oe=y",
+            "id": "1712345678",
+            "type": "image",
+            "direct_path": "/v/t61.24694-24/foto.jpg",
+            "hash": null
+        }
+    })))
+    .await
+    .unwrap();
+    assert_eq!(
+        res,
+        Some("https://pps.whatsapp.net/v/t61.24694-24/foto.jpg?oh=x&oe=y".to_string())
+    );
+}
+
+/// A documentação pública mostra o campo com o nome Go (`URL`): aceito também.
+#[tokio::test]
+async fn test_avatar_aceita_url_maiuscula_da_documentacao() {
+    let res = avatar_com_resposta(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "message": "success",
+        "data": { "URL": "https://pps.whatsapp.net/foto", "ID": "1", "Type": "image" }
+    })))
+    .await
+    .unwrap();
+    assert_eq!(res, Some("https://pps.whatsapp.net/foto".to_string()));
+}
+
+/// `profilePictureUrl` vazio não esconde a `url` preenchida.
+#[tokio::test]
+async fn test_avatar_profile_picture_url_vazia_cai_na_url() {
+    let res = avatar_com_resposta(ResponseTemplate::new(200).set_body_json(
+        serde_json::json!({ "data": { "profilePictureUrl": "", "url": "https://pps.whatsapp.net/f" } }),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(res, Some("https://pps.whatsapp.net/f".to_string()));
+}
+
+/// `data: null` é "sem foto", não erro.
+#[tokio::test]
+async fn test_avatar_data_nula_e_sem_foto() {
+    let res = avatar_com_resposta(
+        ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({ "message": "success", "data": null })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(res, None);
+}
+
+/// Contato sem foto ou com a foto oculta: a evolution-go responde 500 com a
+/// mensagem do whatsmeow — é "sem foto", não falha.
+#[tokio::test]
+async fn test_avatar_500_sem_foto_ou_oculta_e_sem_foto() {
+    for mensagem in [
+        "that user or group does not have a profile picture",
+        "the user has hidden their profile picture from you",
+        "no profile picture found",
+    ] {
+        let res = avatar_com_resposta(
+            ResponseTemplate::new(500).set_body_json(serde_json::json!({ "error": mensagem })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res, None, "{mensagem}");
+    }
+}
+
+/// Instância desconectada ou IQ estourado: falha passageira, devolve erro para
+/// o worker NÃO carimbar o contato como verificado.
+#[tokio::test]
+async fn test_avatar_500_transitorio_e_erro() {
+    for mensagem in [
+        "client is not connected to WhatsApp",
+        "client is not logged in to WhatsApp",
+        "info query timed out",
+    ] {
+        let err = avatar_com_resposta(
+            ResponseTemplate::new(500).set_body_json(serde_json::json!({ "error": mensagem })),
+        )
+        .await
+        .unwrap_err();
+        match err {
+            MessagingProviderError::ProviderApi { status, body } => {
+                assert_eq!(status, 500);
+                // O corpo do provedor (que pode citar o número) não vaza.
+                assert!(!body.contains("5511"));
+            }
+            outro => panic!("esperava ProviderApi para '{mensagem}', veio {outro:?}"),
+        }
+    }
+}
+
+/// 4xx que não fala da foto (limite de taxa, prazo, chave recusada): erro,
+/// para o worker NÃO carimbar o contato como verificado.
+#[tokio::test]
+async fn test_avatar_4xx_passageiro_ou_de_chave_e_erro() {
+    for status in [401u16, 403, 408, 429] {
+        let err = avatar_com_resposta(
+            ResponseTemplate::new(status).set_body_json(serde_json::json!({ "error": "x" })),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, MessagingProviderError::ProviderApi { status: s, .. } if s == status),
+            "{status}: {err:?}"
+        );
+    }
+}
+
+/// Provedor fora do ar: erro de rede, não "sem foto".
+#[tokio::test]
+async fn test_avatar_provedor_fora_do_ar_e_erro_de_rede() {
+    // Não dá para usar `drop(MockServer)`: o wiremock devolve o servidor ao
+    // pool, que continua escutando e responde 404 (viraria "sem foto"). Uma
+    // porta reservada e liberada em seguida garante conexão recusada.
+    let porta = {
+        let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        ouvinte.local_addr().unwrap().port()
+    };
+    let provider = EvolutionProvider::new(
+        format!("http://127.0.0.1:{porta}"),
+        SecretString::from("global-key".to_string()),
+    );
+    let token = SecretString::from("t".to_string());
+    let err = provider
+        .get_profile_picture("i", &token, "5511")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, MessagingProviderError::Network(_)));
 }
 
 #[tokio::test]
