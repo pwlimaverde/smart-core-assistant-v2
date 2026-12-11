@@ -2,7 +2,7 @@
 
 - **Versão Recomendada:** 0.14.6 (compatível com tokio 1.x)
 - **Status de Atualização:** ✅ ATUALIZADA
-- **Última Verificação:** 2026-06-04
+- **Última Verificação:** 2026-12-11
 - **Propósito no Projeto:** Servidor gRPC do runtime_api — AuthService com interceptor JWT, extensões de Request e status codes de autenticação/autorização.
 - **Documentação Oficial:** https://docs.rs/tonic/0.14.6
 - **Library ID (Context7):** `/hyperium/tonic`
@@ -927,6 +927,7 @@ Se você precisa de client streaming ou bidi, use WebSockets com tonic-web ou co
 
 | Data | Versão | Mudanças |
 |------|--------|----------|
+| 2026-12-11 | 0.14.6 | Revalidados os construtores de `Status` (`invalid_argument`, `failed_precondition`, `resource_exhausted`, `new`) e o critério oficial FailedPrecondition × Aborted × Unavailable: `Aborted` quando o cliente deve refazer a sequência leitura-modificação-escrita; `FailedPrecondition` quando não deve repetir até o estado mudar. Sem mudança de API. Consultado para o plano `bot-por-contato-e-miniatura`. Library ID Context7: `/websites/rs_tonic`. |
 | 2026-06-04 | 0.14.6 | Adicionadas seções "Server Streaming" (realtime — D7) com ReceiverStream/async_stream e integração Redis pub/sub; adicionada seção "gRPC-Web (tonic-web) para Flutter Web" com exemplos de accept_http1, GrpcWebLayer, CORS, e limitações. Library ID Context7: `/websites/rs_tonic_0_14_6_tonic` e `/hyperium/tonic`. |
 | 2026-06-02 | 0.14.6 | Criação inicial com autenticação JWT, interceptors, extensões de Request e status codes. |
 
