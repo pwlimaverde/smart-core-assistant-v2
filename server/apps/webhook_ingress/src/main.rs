@@ -951,6 +951,12 @@ fn canonical_event(raw: &str) -> Option<&'static str> {
         "MESSAGE_UPDATE" | "messages.update" | "MESSAGE_UPDATE_RAW" => Some("MESSAGE_UPDATE"),
         "PRESENCE" | "presence.update" | "Presence" | "PRESENCE_UPDATE" => Some("PRESENCE"),
         "CONTACTS" | "contacts.update" | "Contacts" | "CONTACTS_UPDATE" => Some("CONTACTS"),
+        // evolution-go: `Contact` (agenda do aparelho) e `PushName` (nome de
+        // perfil mudou) chegam no singular, com os campos do whatsmeow (`JID`,
+        // `JIDAlt`, `NewPushName`); o worker trata os dois formatos.
+        "Contact" | "CONTACT" | "PushName" | "PUSH_NAME" | "PUSHNAME" => Some("CONTACTS"),
+        // evolution-go: a foto de perfil de alguém mudou (`events.Picture`).
+        "Picture" | "PICTURE" => Some("PICTURE"),
         "QRCODE" | "qrcode.updated" | "QRCode" | "QRCODE_UPDATED" => Some("QRCODE"),
         // Recibo de entrega/leitura da evolution-go (o `events.Receipt` do whatsmeow).
         "Receipt" | "READ_RECEIPT" | "RECEIPT" => Some("RECEIPT"),
@@ -1146,6 +1152,11 @@ impl WebhookNormalizer for EvolutionNormalizer {
                 "whatsapp.contact.updated",
                 build_message_payload(&translated, instance_id),
             ),
+            // O worker pede a sincronização da foto do contato (se ele existir).
+            "PICTURE" => (
+                "whatsapp.contact.picture",
+                build_message_payload(&translated, instance_id),
+            ),
             _ => return None,
         };
 
@@ -1261,6 +1272,54 @@ mod tests {
         let audio = &t["data"]["message"]["audioMessage"];
         assert_eq!(audio["url"], "https://mmg");
         assert!(audio.get("base64").is_none());
+    }
+
+    #[test]
+    fn contato_e_nome_de_perfil_no_singular_viram_contatos() {
+        for evento in ["Contact", "CONTACT", "PushName", "PUSH_NAME", "Contacts"] {
+            assert_eq!(canonical_event(evento), Some("CONTACTS"), "{evento}");
+        }
+        let raw = json!({
+            "event": "PushName",
+            "data": {
+                "JID": "82506422431828@lid",
+                "JIDAlt": "558899990000@s.whatsapp.net",
+                "OldPushName": "",
+                "NewPushName": "Maria"
+            }
+        });
+        let (topico, env) = EvolutionNormalizer
+            .normalize("PushName", &raw, uuid::Uuid::nil(), 181)
+            .expect("PushName vira evento de contato");
+        assert_eq!(topico, "whatsapp.contact.updated");
+        assert_eq!(env.payload["raw_event"]["data"]["NewPushName"], "Maria");
+        assert_eq!(env.payload["instance_id"], 181);
+    }
+
+    #[test]
+    fn foto_de_perfil_alterada_vira_evento_proprio() {
+        assert_eq!(canonical_event("Picture"), Some("PICTURE"));
+        assert_eq!(canonical_event("PICTURE"), Some("PICTURE"));
+        let raw = json!({
+            "event": "Picture",
+            "data": {
+                "JID": "558899990000@s.whatsapp.net",
+                "Author": "558899990000@s.whatsapp.net",
+                "Timestamp": "2026-12-10T01:00:00Z",
+                "Remove": false,
+                "PictureID": "1700000000"
+            }
+        });
+        let (topico, env) = EvolutionNormalizer
+            .normalize("Picture", &raw, uuid::Uuid::nil(), 181)
+            .expect("Picture vira evento");
+        assert_eq!(topico, "whatsapp.contact.picture");
+        assert_eq!(
+            env.payload["raw_event"]["data"]["JID"],
+            "558899990000@s.whatsapp.net"
+        );
+        // Foto não é mensagem: não entra na cota do webhook.
+        assert!(!conta_no_rate_limit("Picture"));
     }
 
     #[test]

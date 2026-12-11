@@ -883,12 +883,16 @@ impl QrPairing for EvolutionProvider {
 
 /// Eventos que a evolution-go entrega no webhook da instância. Recibos de
 /// entrega e leitura (`READ_RECEIPT`) ficam aqui: sem eles o ✓✓ nunca aparece.
-const EVENTOS_DO_WEBHOOK: [&str; 5] = [
+/// `PICTURE` avisa que a foto de perfil de alguém mudou: o worker pede a
+/// sincronização do avatar. `CONTACT` fica de fora de propósito: no pareamento
+/// a evolution-go manda um POST por item da agenda do aparelho.
+const EVENTOS_DO_WEBHOOK: [&str; 6] = [
     "MESSAGE",
     "CONNECTION",
     "PRESENCE",
     "QRCODE",
     "READ_RECEIPT",
+    "PICTURE",
 ];
 
 impl MessagingProvider for EvolutionProvider {
@@ -996,7 +1000,8 @@ mod tests {
                 "CONNECTION",
                 "PRESENCE",
                 "QRCODE",
-                "READ_RECEIPT"
+                "READ_RECEIPT",
+                "PICTURE"
             ]
         );
         for c in [
