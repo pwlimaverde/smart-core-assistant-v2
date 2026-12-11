@@ -19,3 +19,6 @@ export 'src/operacional_module.dart';
 // enxergar o formato reduzido que o diálogo consome.
 export 'src/features/atendimento/domain/model/contato_para_atendimento.dart'
     show BuscarContatos, ContatoParaAtendimento;
+// A lista de contatos do tenant mostra a foto com o mesmo avatar do quadro.
+export 'src/features/atendimento/presentation/widgets/avatar_do_contato.dart'
+    show AvatarDoContato;

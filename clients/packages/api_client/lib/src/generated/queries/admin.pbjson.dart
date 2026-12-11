@@ -4181,6 +4181,7 @@ const MyContato$json = {
     {'1': 'cargo', '3': 9, '4': 1, '5': 9, '10': 'cargo'},
     {'1': 'segmento', '3': 10, '4': 1, '5': 9, '10': 'segmento'},
     {'1': 'observacoes', '3': 11, '4': 1, '5': 9, '10': 'observacoes'},
+    {'1': 'foto_url', '3': 12, '4': 1, '5': 9, '10': 'fotoUrl'},
   ],
 };
 
@@ -4192,7 +4193,7 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'F0aXZvGAYgASgIUgVhdGl2bxIpChB1bHRpbWFfaW50ZXJhY2FvGAcgASgDUg91bHRpbWFJbnRl'
     'cmFjYW8SIwoNY2FkYXN0cmFkb19lbRgIIAEoA1IMY2FkYXN0cmFkb0VtEhQKBWNhcmdvGAkgAS'
     'gJUgVjYXJnbxIaCghzZWdtZW50bxgKIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZXMYCyAB'
-    'KAlSC29ic2VydmFjb2Vz');
+    'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJs');
 
 @$core.Deprecated('Use opcaoCampoDescriptor instead')
 const OpcaoCampo$json = {

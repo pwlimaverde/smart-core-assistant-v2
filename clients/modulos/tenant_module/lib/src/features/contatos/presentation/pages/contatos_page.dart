@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dependencies_module/dependencies_module.dart';
+import 'package:operacional_module/operacional_module.dart'
+    show AvatarDoContato;
 
 import '../../../../shared/permissoes.dart';
 import '../../../../shared/exclusao.dart';
@@ -147,11 +149,12 @@ class _LinhaContato extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
-          CircleAvatar(
-            child: Text(
-              item.exibicao.characters.first.toUpperCase(),
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
+          // A foto do contato quando o servidor tem uma; as iniciais, quando
+          // não (ou quando a URL não abre) — o mesmo avatar do quadro.
+          AvatarDoContato(
+            nome: item.exibicao,
+            fotoUrl: item.fotoUrl,
+            raio: 20,
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(

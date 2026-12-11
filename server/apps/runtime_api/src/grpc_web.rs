@@ -5828,11 +5828,46 @@ impl AdminService for AdminFacade {
             )
             .await?;
 
-        let contatos = corpo
+        let itens: Vec<serde_json::Value> = corpo
             .get("contatos")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().map(contato_do_json).collect())
+            .cloned()
             .unwrap_or_default();
+        let mut contatos: Vec<MyContato> = itens.iter().map(contato_do_json).collect();
+
+        // A foto de cada contato (chave do R2 em `foto_perfil`), assinada numa
+        // chamada só. Storage fora do ar = lista sem foto, nunca erro.
+        let chaves: Vec<Option<&str>> = itens
+            .iter()
+            .map(|c| c.get("foto_perfil").and_then(|v| v.as_str()))
+            .map(|v| v.and_then(chave_de_foto))
+            .collect();
+        let mut vistas = std::collections::HashSet::new();
+        let pedidos: Vec<serde_json::Value> = chaves
+            .iter()
+            .flatten()
+            .filter(|c| vistas.insert(**c))
+            .map(|c| serde_json::json!({ "file_name": c }))
+            .collect();
+        if let (false, Some(storage), Some(tenant_uuid)) = (
+            pedidos.is_empty(),
+            self.deps.storage.as_ref(),
+            tenant_do_token(&req),
+        ) {
+            let traceparent = traceparent_do_metadata(&req);
+            match presign_em_lote(storage, tenant_uuid, &traceparent, &pedidos, TTL_URL_FOTO_S)
+                .await
+            {
+                Some(urls) => {
+                    for (contato, chave) in contatos.iter_mut().zip(&chaves) {
+                        if let Some(url) = chave.and_then(|c| urls.get(c)) {
+                            contato.foto_url = url.clone();
+                        }
+                    }
+                }
+                None => tracing::warn!("falha ao assinar as fotos dos contatos"),
+            }
+        }
 
         Ok(Response::new(ListMyContatosResponse { contatos }))
     }
@@ -11482,6 +11517,9 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         cargo: texto("cargo"),
         segmento: texto("segmento"),
         observacoes: texto("observacoes"),
+        // Só a lista assina a foto (`list_my_contatos`); aqui a chave do R2
+        // nunca vira URL.
+        foto_url: String::new(),
     }
 }
 
