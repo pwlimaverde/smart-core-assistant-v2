@@ -270,6 +270,20 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   limite de janela (ou a da sessão de origem, no `--fork-session`) e manda rodar
   `execucao.py verificar` antes de agir. O `SessionStart` do `continuidade.py` lista as
   execuções pendentes para sessões abertas dentro do repositório.
+- **Instrução por execução (caso de 10/12)**: a instrução da retomada lista cada
+  execução `em_andamento` (não `bloqueado`, `aguardando_dono` nem `concluido`) e manda
+  reabrir um subagente por execução, ou por `grupo` (`execucao.py grupo <slug> <grupo>
+  --especialista … --modelo …`), com o mesmo especialista e modelo, **em primeiro plano**:
+  o `claude -p` da retomada encerra o que ficou em segundo plano quando o turno acaba.
+  A primeira ação do subagente é `execucao.py retomada <slug> --especialista … --modelo …
+  --sessao …`, a prova de que a instrução chegou. Se a sessão termina "ok" sem esse
+  registro para alguma execução listada, o verificador avisa "NÃO encaminhou" e tenta de
+  novo em `intervalo_min`, na mesma janela (quem já confirmou não recebe de novo), até
+  `max_tentativas`. Em 10/12 só o "último pedido" (monitoramento) seguiu, em segundo
+  plano, e as fotos de perfil nunca receberam instrução.
+  Só entram as execuções da sessão que parou (`session_id` gravado no `iniciar`, ou o da
+  original do fork); sem dono gravado, fica de fora a que alguém avançou depois do limite.
+  Confirmação sem nenhum passo avançado gera alerta no aviso (subagente morto cedo).
 
 ### Entrega contínua e correções de coordenação (plano 41, E3)
 
