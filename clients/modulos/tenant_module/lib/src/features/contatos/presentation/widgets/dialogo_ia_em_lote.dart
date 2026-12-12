@@ -1,5 +1,4 @@
 import 'package:dependencies_module/dependencies_module.dart';
-import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/resultado_ia_em_lote.dart';
 import '../controllers/contatos_controllers.dart';
