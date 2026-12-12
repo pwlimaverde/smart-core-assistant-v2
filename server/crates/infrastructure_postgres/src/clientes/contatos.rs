@@ -165,6 +165,40 @@ pub trait ContatoRepository: Send + Sync {
     ) -> Result<(), DbError>;
 }
 
+/// F0 — o telefone como está gravado no tenant, procurado pelas variantes.
+///
+/// O mesmo celular pode estar numa linha com o nono dígito e chegar sem ele
+/// (ou o contrário): `domain_whatsapp::telefone::variantes` dá as formas
+/// equivalentes, e esta consulta devolve a que já existe — a exata primeiro.
+/// `exceto` tira um contato da busca (a edição não conflita consigo mesma).
+///
+/// `None` = nenhum contato não excluído com qualquer das formas.
+pub(crate) async fn telefone_gravado(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    telefone: &str,
+    exceto: Option<i32>,
+) -> Result<Option<String>, DbError> {
+    let formas = domain_whatsapp::telefone::variantes(telefone);
+    let row = sqlx::query_as::<_, (String,)>(
+        r#"SELECT telefone
+             FROM oraculo_contato
+            WHERE tenant_id = $1
+              AND telefone = ANY($2::text[])
+              AND excluido_em IS NULL
+              AND ($4::int IS NULL OR id <> $4)
+            ORDER BY (telefone = $3) DESC, id
+            LIMIT 1"#,
+    )
+    .bind(ctx.tenant_id)
+    .bind(&formas)
+    .bind(telefone)
+    .bind(exceto)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|(t,)| t))
+}
+
 pub struct PostgresContatoRepository;
 
 #[async_trait]
@@ -179,6 +213,10 @@ impl ContatoRepository for PostgresContatoRepository {
         nome_contato: Option<&str>,
     ) -> Result<Contato, DbError> {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+        // F0: se o mesmo celular já está gravado em outra forma (com ou sem o
+        // nono dígito), a mensagem cai nessa linha, e não numa nova.
+        let gravado = telefone_gravado(tx, ctx, telefone, None).await?;
+        let telefone = gravado.as_deref().unwrap_or(telefone);
         // ON CONFLICT atualiza apenas nome_contato e ultima_interacao
         let row = sqlx::query_as!(
             Contato,
@@ -215,6 +253,14 @@ impl ContatoRepository for PostgresContatoRepository {
         // `DbError::UniqueViolation`, e é essa a resposta certa — quem digitou
         // um número que já existe precisa saber disso, não receber a ficha
         // alheia como se tivesse acabado de criá-la.
+        //
+        // F0: o unique só pega a forma idêntica; o mesmo celular gravado com
+        // ou sem o nono dígito é o mesmo contato e recebe a mesma recusa.
+        if telefone_gravado(tx, ctx, telefone, None).await?.is_some() {
+            return Err(DbError::UniqueViolation(
+                "telefone já cadastrado em outra forma".into(),
+            ));
+        }
         let row = sqlx::query_as!(
             Contato,
             r#"INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, email)
@@ -242,6 +288,15 @@ impl ContatoRepository for PostgresContatoRepository {
         edicao: EdicaoContato,
     ) -> Result<bool, DbError> {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+        // F0: trocar o telefone para uma forma equivalente à de OUTRO contato
+        // criaria a mesma pessoa em duas linhas; recusa como o unique recusaria.
+        if let Some(t) = edicao.telefone.as_deref() {
+            if telefone_gravado(tx, ctx, t, Some(id)).await?.is_some() {
+                return Err(DbError::UniqueViolation(
+                    "telefone já cadastrado em outro contato".into(),
+                ));
+            }
+        }
         // `COALESCE($n, coluna)` faz o `None` significar "não mexe" num
         // statement só. A alternativa seria montar o UPDATE por concatenação,
         // que é exatamente o que `query_as!` existe para evitar.
@@ -321,6 +376,11 @@ impl ContatoRepository for PostgresContatoRepository {
         ctx: &RequestContext,
         telefone: &str,
     ) -> Result<Option<Contato>, DbError> {
+        // F0: acha a linha em qualquer das formas equivalentes do celular.
+        let Some(gravado) = telefone_gravado(tx, ctx, telefone, None).await? else {
+            return Ok(None);
+        };
+        let telefone = gravado.as_str();
         let row = sqlx::query_as!(
             Contato,
             r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
@@ -462,11 +522,12 @@ pub async fn atualizar_perfil_whatsapp(
     let row = sqlx::query_as::<_, (i32,)>(
         r#"UPDATE oraculo_contato
               SET nome_perfil_whatsapp = COALESCE(NULLIF($3, ''), nome_perfil_whatsapp)
-            WHERE tenant_id = $1 AND telefone = $2 AND excluido_em IS NULL
+            WHERE tenant_id = $1 AND telefone = ANY($2::text[]) AND excluido_em IS NULL
         RETURNING id"#,
     )
     .bind(ctx.tenant_id)
-    .bind(telefone)
+    // F0: o evento traz o JID, que pode não ter o nono dígito da linha gravada.
+    .bind(domain_whatsapp::telefone::variantes(telefone))
     .bind(nome_perfil.unwrap_or_default())
     .fetch_optional(&mut **tx)
     .await?;

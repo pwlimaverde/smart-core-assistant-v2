@@ -6894,26 +6894,13 @@ async fn handler_list_contatos(store: &dyn ports::ClienteStore, env: Envelope) -
 
 /// Põe o telefone digitado no mesmo formato em que a ingestão o grava.
 ///
-/// O webhook deriva o número do JID (`5511999998888@s.whatsapp.net`): só
-/// dígitos, com DDI, sem `+`. Um contato cadastrado à mão como
-/// "(11) 99999-8888" ficaria numa linha diferente do mesmo telefone que chega
-/// pelo WhatsApp — dois cadastros para uma pessoa, e a conversa aberta à mão
-/// não receberia as respostas dela.
+/// A regra vive em `domain_whatsapp::telefone` (F0): é a mesma que o webhook
+/// e o worker usam, e o repositório procura o contato pelas variantes com e
+/// sem o nono dígito. Ver a documentação de lá.
 ///
 /// `None` quando o que sobrou não pode ser um telefone.
 fn normalizar_telefone(bruto: &str) -> Option<String> {
-    let digitos: String = bruto.chars().filter(char::is_ascii_digit).collect();
-
-    match digitos.len() {
-        // Formato nacional (DDD + 8 ou 9 dígitos): assume Brasil. É a mesma
-        // suposição da v1, e a única possível — quem digita "11 99999-8888"
-        // não está informando país nenhum.
-        10 | 11 => Some(format!("55{digitos}")),
-        // Já veio com DDI. Não se toca: prefixar de novo criaria um número que
-        // não existe.
-        12..=15 => Some(digitos),
-        _ => None,
-    }
+    domain_whatsapp::telefone::normalizar(bruto)
 }
 
 /// Aceita e-mail vazio como "não informado" e recusa o que não é e-mail.

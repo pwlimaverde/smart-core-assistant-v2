@@ -249,15 +249,7 @@ fn extrair_sender(event_type: &str, raw: &serde_json::Value) -> Option<String> {
         _ => None,
     };
 
-    jid.map(|s| {
-        s.split('@')
-            .next()
-            .unwrap_or(s)
-            .split('-')
-            .next()
-            .unwrap_or(s)
-            .to_string()
-    })
+    jid.map(domain_whatsapp::telefone::do_jid)
 }
 
 /// N8.5/E1 — decide se o evento é de **grupo** e portanto não deve ser ingerido.

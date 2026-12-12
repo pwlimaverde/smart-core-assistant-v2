@@ -116,15 +116,17 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         ctx: &RequestContext,
         phone_number: &str,
     ) -> Result<bool, DbError> {
-        let count = sqlx::query_scalar!(
+        // F0: o número ignorado foi digitado (com o nono dígito) e o remetente
+        // chega pelo JID (muitas vezes sem ele); as variantes casam os dois.
+        let count: i64 = sqlx::query_scalar(
             r#"SELECT COUNT(*) FROM whatsapp_whitelist
-               WHERE tenant_id = $1 AND phone_number = $2 AND active = true"#,
-            ctx.tenant_id,
-            phone_number
+               WHERE tenant_id = $1 AND phone_number = ANY($2::text[]) AND active = true"#,
         )
+        .bind(ctx.tenant_id)
+        .bind(domain_whatsapp::telefone::variantes(phone_number))
         .fetch_one(&mut **tx)
         .await?;
-        Ok(count.unwrap_or(0) > 0)
+        Ok(count > 0)
     }
 
     #[tracing::instrument(skip_all)]

@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod telefone;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MediaType {
     Text,
@@ -160,15 +162,8 @@ impl NormalizedMessage {
             remote_jid
         };
 
-        // Pega apenas a parte numérica do remetente
-        let sender = sender_jid
-            .split('@')
-            .next()
-            .unwrap_or(sender_jid)
-            .split('-')
-            .next()
-            .unwrap_or(sender_jid)
-            .to_string();
+        // Pega apenas a parte numérica do remetente (regra única de F0).
+        let sender = telefone::do_jid(sender_jid);
 
         if sender.is_empty() {
             return Err(
