@@ -29,9 +29,10 @@ hmac       = { workspace = true }
 sha2       = { workspace = true }
 hex        = { workspace = true }
 subtle     = { workspace = true }
+# F0: a regra única do telefone (`telefone::do_jid`); o teste da tradução da
+# Meta também usa o MESMO parser do worker.
+domain_whatsapp = { path = "../../crates/domain_whatsapp" }
 
 [dev-dependencies]
-# O teste da tradução da Meta usa o MESMO parser do worker.
-domain_whatsapp = { path = "../../crates/domain_whatsapp" }
 tokio = { workspace = true, features = ["full"] }
 tower = { workspace = true }
