@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, atendimento_id, tipo, conteudo, remetente,\n                      timestamp, message_id_whatsapp, metadados, respondida, lido,\n                      resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,\n                      arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,\n                      quoted_preview, status_envio, data_entregue, data_lida,\n                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em\n               FROM oraculo_mensagem\n               WHERE tenant_id = $1 AND atendimento_id = $2\n               ORDER BY timestamp ASC, id ASC\n               LIMIT $3 OFFSET $4",
+  "query": "SELECT id, tenant_id, atendimento_id, tipo, conteudo, remetente,\n                      timestamp, message_id_whatsapp, metadados, respondida, lido,\n                      resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,\n                      arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,\n                      quoted_preview, status_envio, data_entregue, data_lida,\n                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura\n               FROM oraculo_mensagem\n               WHERE tenant_id = $1 AND atendimento_id = $2\n               ORDER BY timestamp ASC, id ASC\n               LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -310,6 +310,17 @@
             "name": "midia_purgada_em"
           }
         }
+      },
+      {
+        "ordinal": 28,
+        "name": "arquivo_miniatura",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oraculo_mensagem",
+            "name": "arquivo_miniatura"
+          }
+        }
       }
     ],
     "parameters": {
@@ -348,8 +359,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "fb2c743ad2b6415236dda5303be9444ce7fed66cbb4ea9c24f08dd9e98e3457d"
+  "hash": "f4d13cc52e5331cebffa25137dcb814c72f4aa4734f44a9b8251aa2f4001d4c0"
 }
