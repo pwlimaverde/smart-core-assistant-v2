@@ -536,7 +536,10 @@ impl ContatoRepository for PostgresContatoRepository {
         // tela mostra é exatamente o que "todos desta busca" alcança.
         //
         // F4: a miniatura é a última imagem que o próprio contato mandou, já
-        // no R2 e não purgada, numa conversa de fluxo que quem lista pode ver.
+        // no R2 e não purgada, numa conversa não excluída de fluxo que quem
+        // lista pode ver (sem fluxo atribuído = visível, como no quadro). Usa
+        // a miniatura JPEG da F5 quando existe: a lista mostra 40x40 e não
+        // precisa da foto inteira.
         // Quem só tem `clientes:read` vê a lista sem miniatura: a imagem é
         // conteúdo de conversa, não cadastro.
         let pode_ver_conversas =
@@ -550,18 +553,20 @@ impl ContatoRepository for PostgresContatoRepository {
                       foto_verificada_em, ia_ativa, mi.miniatura_chave
                FROM oraculo_contato c
                LEFT JOIN LATERAL (
-                   SELECT m.arquivo_midia AS miniatura_chave
+                   SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave
                      FROM oraculo_mensagem m
                      JOIN oraculo_atendimento a
                        ON a.id = m.atendimento_id AND a.tenant_id = m.tenant_id
                     WHERE $4
                       AND m.tenant_id = c.tenant_id
                       AND a.contato_id = c.id
+                      AND a.excluido_em IS NULL
                       AND m.tipo = 'imagem'
                       AND m.remetente NOT IN ('atendente', 'bot')
                       AND m.arquivo_midia IS NOT NULL
                       AND m.midia_purgada_em IS NULL
-                      AND ($5 OR a.fluxo_atendimento_id = ANY($6::int[]))
+                      AND ($5 OR a.fluxo_atendimento_id IS NULL
+                           OR a.fluxo_atendimento_id = ANY($6::int[]))
                     ORDER BY m.timestamp DESC, m.id DESC
                     LIMIT 1
                ) mi ON TRUE

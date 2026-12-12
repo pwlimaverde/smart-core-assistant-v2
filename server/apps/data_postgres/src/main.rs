@@ -12078,6 +12078,16 @@ async fn handler_criar_numero_ignorado(
             &env,
         );
     }
+    // F0 (revisão) — gravado no formato da ingestão (só dígitos, com DDI): o
+    // remetente chega pelo JID, e "(11) 99999-8888" nunca casaria com ele.
+    let Some(telefone) = normalizar_telefone(&telefone) else {
+        return erro(
+            error_core::AppError::Validation(
+                "informe um telefone com DDD, por exemplo 11 99999-8888".into(),
+            ),
+            &env,
+        );
+    };
 
     let ctx = contexto_do_envelope(&env);
     match store.criar_numero_ignorado(&ctx, &nome, &telefone).await {
@@ -12135,6 +12145,16 @@ async fn handler_atualizar_numero_ignorado(
             &env,
         );
     }
+    // F0 (revisão) — gravado no formato da ingestão (só dígitos, com DDI): o
+    // remetente chega pelo JID, e "(11) 99999-8888" nunca casaria com ele.
+    let Some(telefone) = normalizar_telefone(&telefone) else {
+        return erro(
+            error_core::AppError::Validation(
+                "informe um telefone com DDD, por exemplo 11 99999-8888".into(),
+            ),
+            &env,
+        );
+    };
     // Sem default: "não mandou" é erro de contrato, não "desligue a regra".
     let ativo = match payload.get("ativo").and_then(|v| v.as_bool()) {
         Some(v) => v,
@@ -16461,5 +16481,75 @@ mod tests_ia_em_lote_unit {
         let err = resp.error.unwrap();
         assert_eq!(err.code, "CONFLICT");
         assert!(err.message.contains("refine a busca"));
+    }
+}
+
+/// Revisão do plano bot-por-contato-e-miniatura — o número ignorado é gravado
+/// no mesmo formato da ingestão, e o que não é telefone é recusado sem tocar o
+/// banco.
+#[cfg(test)]
+mod tests_numero_ignorado_normalizado_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockWhatsappStore};
+
+    fn envelope(method: &str, payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: method.to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn criar_grava_o_telefone_normalizado() {
+        let mut store = MockWhatsappStore::new();
+        store
+            .expect_criar_numero_ignorado()
+            .withf(|_, _, telefone| telefone == "5511999998888")
+            .times(1)
+            .returning(|_, _, _| Err(infrastructure_postgres::DbError::NotFound));
+        let audit = MockAuditPort::new();
+
+        handler_criar_numero_ignorado(
+            &store,
+            &audit,
+            envelope(
+                "CriarNumeroIgnorado",
+                serde_json::json!({ "nome": "Fornecedor", "telefone": "(11) 99999-8888" }),
+            ),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn texto_que_nao_e_telefone_e_recusado() {
+        let mut store = MockWhatsappStore::new();
+        store.expect_criar_numero_ignorado().never();
+        store.expect_atualizar_numero_ignorado().never();
+        let audit = MockAuditPort::new();
+
+        let criar = handler_criar_numero_ignorado(
+            &store,
+            &audit,
+            envelope(
+                "CriarNumeroIgnorado",
+                serde_json::json!({ "telefone": "Maria" }),
+            ),
+        )
+        .await;
+        assert_eq!(criar.error.unwrap().code, "VALIDATION_FAILED");
+
+        let atualizar = handler_atualizar_numero_ignorado(
+            &store,
+            &audit,
+            envelope(
+                "AtualizarNumeroIgnorado",
+                serde_json::json!({ "id": 1, "telefone": "123", "ativo": true }),
+            ),
+        )
+        .await;
+        assert_eq!(atualizar.error.unwrap().code, "VALIDATION_FAILED");
     }
 }
