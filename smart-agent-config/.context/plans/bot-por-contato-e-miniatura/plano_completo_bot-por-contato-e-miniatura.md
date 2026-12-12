@@ -437,3 +437,37 @@ teste; "Ativar todos" desfaz.
 - Código de erro da corrida revisto contra a doc atual do tonic (`Aborted` ×
   `FailedPrecondition`); optou-se por resposta tipada (decisão 8).
 - Ordem de entrega: F6 entra após F3.
+
+## Execução (fase E, 2026-12-12)
+
+Aprovação: o dono aprovou a execução na conversa de 2026-12-12 ("Execute o
+plano de ponta a ponta..."); registrada no workflow dotcontext (R → E).
+
+Decisões tomadas na execução (motivo em uma linha):
+
+- F0: além de normalizar o número digitado, o repositório procura o contato
+  pelas variantes com e sem o nono dígito (`domain_whatsapp::telefone::variantes`),
+  porque na dev 175 contatos do DDD 88 vieram do JID sem o nove e o operador
+  digita com ele; o formato gravado de cada linha não muda (sem juntar duplicados).
+- F2: `ia_contato_novo` é lido e gravado pela configuração avançada
+  (`UpdateMyConfigAvancada`, escopo `configuracoes:write`), que já é parcial e
+  não sobrescreve campos ausentes; a 0056 também cria a linha de configuração
+  (com `TRUE`) para tenant existente sem linha.
+- F4: conforme a orientação de execução do dono, a "miniatura na lista" é a da
+  última imagem que o contato mandou (não a foto de perfil, que já estava na
+  lista): imagem do contato, no R2, não purgada, de conversa não excluída e de
+  fluxo visível; só com `atendimentos:read`/`tenant:admin`. Usa a miniatura
+  JPEG da F5 quando existe.
+- F5: a miniatura vai ao R2 como `<chave da mídia>-miniatura` e entra no mesmo
+  ponteiro da imagem; o app a mostra até o primeiro quadro da imagem completa.
+- Filtro da busca como macro + `concat!`: o sqlx 0.9 só aceita SQL estático.
+
+Code review (todas as fases): corrigidos em `fix/revisao-bot-por-contato` —
+conversa excluída na miniatura, conversa sem fluxo, miniatura JPEG e
+`cacheWidth` na lista, índice `(tenant_id, contato_id)` (0058), número ignorado
+normalizado na gravação, texto de permissão negada no interruptor. Descartados:
+gravar a miniatura antes do download (sem o ponteiro da mídia a bolha não tem
+o que mostrar; exigiria estado novo na UI, fora do plano); fila de foto com
+`foto_verificada_em` nulo e linha estreita em celular (mesma regra do quadro /
+app é desktop); purga de miniatura compartilhada (mesmo padrão já aceito para a
+mídia content-addressable).
