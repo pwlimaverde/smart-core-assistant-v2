@@ -650,6 +650,13 @@ fn chave_de_foto(valor: &str) -> Option<&str> {
     (v.starts_with("contatos/") && !v.contains("://")).then_some(v)
 }
 
+/// F4 — chave de mídia de mensagem no R2 (`media/<tenant>/…`), ou `None` para
+/// o que não é uma (vazio ou qualquer URL).
+fn chave_de_midia(valor: &str) -> Option<&str> {
+    let v = valor.trim();
+    (v.starts_with("media/") && !v.contains("://")).then_some(v)
+}
+
 /// P6 — a foto do contato precisa ser sincronizada de novo? Nunca verificada,
 /// mais de 7 dias, ou `forcar` com mais de 10 minutos da última verificação.
 ///
@@ -2192,12 +2199,52 @@ impl AdminFacade {
         req: &Request<T>,
         destino: &transport::MuxClient,
         metodo: &str,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, Status> {
+        self.encaminhar_tenant_interno(req, destino, metodo, payload, false)
+            .await
+    }
+
+    /// F4 — [`Self::encaminhar_tenant`] com as permissões de fluxo do usuário
+    /// no envelope, para a rota que filtra conteúdo de conversa por fluxo
+    /// (a miniatura da lista de contatos). As permissões vêm do banco pelo
+    /// usuário das claims, nunca do request.
+    async fn encaminhar_tenant_com_fluxos<T>(
+        &self,
+        req: &Request<T>,
+        destino: &transport::MuxClient,
+        metodo: &str,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, Status> {
+        self.encaminhar_tenant_interno(req, destino, metodo, payload, true)
+            .await
+    }
+
+    async fn encaminhar_tenant_interno<T>(
+        &self,
+        req: &Request<T>,
+        destino: &transport::MuxClient,
+        metodo: &str,
         mut payload: serde_json::Value,
+        com_fluxos: bool,
     ) -> Result<serde_json::Value, Status> {
         let claims = exigir_autenticado_do_metadata(&self.deps, req).await?;
         exigir_escopo_de_rota(&claims, metodo)?;
         let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
             .map_err(|_| Status::invalid_argument("sessão sem tenant válido"))?;
+        let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
+        // Superusuário vê todos os fluxos pelo coringa `*` dos escopos.
+        let flow_permissions = if com_fluxos && !claims.is_superuser {
+            resolver_flow_permissions_web(
+                &self.deps,
+                &claims.tenant_id,
+                auth_user_id,
+                &traceparent_do_metadata(req),
+            )
+            .await
+        } else {
+            Vec::new()
+        };
 
         // O `tenant_id` também entra no corpo: alguns handlers o leem de lá.
         if let Some(obj) = payload.as_object_mut() {
@@ -2217,9 +2264,10 @@ impl AdminFacade {
             kind: MessageKind::Request as i32,
             method: metodo.to_string(),
             payload: serde_json::to_vec(&payload).unwrap_or_default(),
-            auth_user_id: claims.sub.parse::<i32>().unwrap_or(0),
+            auth_user_id,
             auth_scopes: claims.scopes.clone(),
             auth_is_superuser: claims.is_superuser,
+            flow_permissions,
             // N13.7: o `user_agent` viaja até o `audit_log`, e é ele que
             // distingue ação de agente de IA (`SmartCoreAssistant-MCP/<tool>`)
             // de ação humana no painel. Antes saía vazio nestas 41 rotas, e a
@@ -5845,8 +5893,10 @@ impl AdminService for AdminFacade {
         req: Request<ListMyContatosRequest>,
     ) -> Result<Response<ListMyContatosResponse>, Status> {
         let inner = req.get_ref().clone();
+        // F4 — com os fluxos: a miniatura da última imagem só sai de conversa
+        // de fluxo que o usuário pode ver.
         let corpo = self
-            .encaminhar_tenant(
+            .encaminhar_tenant_com_fluxos(
                 &req,
                 &self.deps.pg,
                 "ListContatos",
@@ -5886,16 +5936,24 @@ impl AdminService for AdminFacade {
             tracing::Instrument::instrument(pedidos, span).await;
         }
 
-        // A foto de cada contato (chave do R2 em `foto_perfil`), assinada numa
-        // chamada só. Storage fora do ar = lista sem foto, nunca erro.
+        // A foto de cada contato (chave do R2 em `foto_perfil`) e a miniatura da
+        // última imagem (F4, chave da mídia em `miniatura_chave`), assinadas
+        // numa chamada só. Storage fora do ar = lista sem foto e sem
+        // miniatura, nunca erro.
         let chaves: Vec<Option<&str>> = itens
             .iter()
             .map(|c| c.get("foto_perfil").and_then(|v| v.as_str()))
             .map(|v| v.and_then(chave_de_foto))
             .collect();
+        let miniaturas: Vec<Option<&str>> = itens
+            .iter()
+            .map(|c| c.get("miniatura_chave").and_then(|v| v.as_str()))
+            .map(|v| v.and_then(chave_de_midia))
+            .collect();
         let mut vistas = std::collections::HashSet::new();
         let pedidos: Vec<serde_json::Value> = chaves
             .iter()
+            .chain(miniaturas.iter())
             .flatten()
             .filter(|c| vistas.insert(**c))
             .map(|c| serde_json::json!({ "file_name": c }))
@@ -5910,9 +5968,14 @@ impl AdminService for AdminFacade {
                 .await
             {
                 Some(urls) => {
-                    for (contato, chave) in contatos.iter_mut().zip(&chaves) {
+                    for ((contato, chave), miniatura) in
+                        contatos.iter_mut().zip(&chaves).zip(&miniaturas)
+                    {
                         if let Some(url) = chave.and_then(|c| urls.get(c)) {
                             contato.foto_url = url.clone();
+                        }
+                        if let Some(url) = miniatura.and_then(|c| urls.get(c)) {
+                            contato.miniatura_url = url.clone();
                         }
                     }
                 }
@@ -11643,6 +11706,8 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         // F2 — ausente (data_postgres antigo ou resposta que não traz a
         // coluna) fica ausente: o app trata como ligada.
         ia_ativa: v.get("ia_ativa").and_then(|x| x.as_bool()),
+        // F4 — só a lista assina a miniatura (`list_my_contatos`).
+        miniatura_url: String::new(),
     }
 }
 
@@ -12920,6 +12985,17 @@ mod tests {
         let agendados = contatos_para_sincronizar_foto(&muitos);
         assert_eq!(agendados.len(), TETO_SYNC_FOTO_POR_LISTAGEM);
         assert_eq!(agendados.first(), Some(&1), "a ordem da lista é mantida");
+    }
+
+    #[test]
+    fn chave_de_midia_aceita_so_chave_de_midia_do_r2() {
+        assert_eq!(
+            chave_de_midia(" media/t/181/image/abc "),
+            Some("media/t/181/image/abc")
+        );
+        assert_eq!(chave_de_midia(""), None);
+        assert_eq!(chave_de_midia("contatos/7/avatar.jpg"), None);
+        assert_eq!(chave_de_midia("https://cdn/media/x"), None);
     }
 
     #[test]

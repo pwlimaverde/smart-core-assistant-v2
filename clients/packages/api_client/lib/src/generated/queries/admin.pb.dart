@@ -16375,6 +16375,7 @@ class MyContato extends $pb.GeneratedMessage {
     $core.String? observacoes,
     $core.String? fotoUrl,
     $core.bool? iaAtiva,
+    $core.String? miniaturaUrl,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -16391,6 +16392,7 @@ class MyContato extends $pb.GeneratedMessage {
     if (observacoes != null) result.observacoes = observacoes;
     if (fotoUrl != null) result.fotoUrl = fotoUrl;
     if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (miniaturaUrl != null) result.miniaturaUrl = miniaturaUrl;
     return result;
   }
 
@@ -16421,6 +16423,7 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOS(11, _omitFieldNames ? '' : 'observacoes')
     ..aOS(12, _omitFieldNames ? '' : 'fotoUrl')
     ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOS(14, _omitFieldNames ? '' : 'miniaturaUrl')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16565,6 +16568,18 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasIaAtiva() => $_has(12);
   @$pb.TagNumber(13)
   void clearIaAtiva() => $_clearField(13);
+
+  /// F4 — URL assinada (TTL de 3600 s) da última imagem que o contato mandou,
+  /// para a miniatura da lista. Vazia sem imagem, sem permissão de ver
+  /// conversas (ou o fluxo daquela conversa) ou com o storage fora do ar.
+  @$pb.TagNumber(14)
+  $core.String get miniaturaUrl => $_getSZ(13);
+  @$pb.TagNumber(14)
+  set miniaturaUrl($core.String value) => $_setString(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasMiniaturaUrl() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearMiniaturaUrl() => $_clearField(14);
 }
 
 /// F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.

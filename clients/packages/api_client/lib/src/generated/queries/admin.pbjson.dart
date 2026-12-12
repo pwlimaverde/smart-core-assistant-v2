@@ -4226,6 +4226,7 @@ const MyContato$json = {
       '10': 'iaAtiva',
       '17': true
     },
+    {'1': 'miniatura_url', '3': 14, '4': 1, '5': 9, '10': 'miniaturaUrl'},
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -4241,7 +4242,8 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'cmFjYW8SIwoNY2FkYXN0cmFkb19lbRgIIAEoA1IMY2FkYXN0cmFkb0VtEhQKBWNhcmdvGAkgAS'
     'gJUgVjYXJnbxIaCghzZWdtZW50bxgKIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZXMYCyAB'
     'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJsEh4KCGlhX2F0aXZhGA'
-    '0gASgISABSB2lhQXRpdmGIAQFCCwoJX2lhX2F0aXZh');
+    '0gASgISABSB2lhQXRpdmGIAQESIwoNbWluaWF0dXJhX3VybBgOIAEoCVIMbWluaWF0dXJhVXJs'
+    'QgsKCV9pYV9hdGl2YQ==');
 
 @$core.Deprecated('Use definirIaDoContatoRequestDescriptor instead')
 const DefinirIaDoContatoRequest$json = {

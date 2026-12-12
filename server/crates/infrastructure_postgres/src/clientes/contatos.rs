@@ -57,6 +57,11 @@ pub struct ContatoDaLista {
     pub foto_verificada_em: Option<DateTime<Utc>>,
     /// F2 — a IA responde a este contato? (`oraculo_contato.ia_ativa`)
     pub ia_ativa: bool,
+    /// F4 — chave no R2 da última imagem que o contato mandou (não purgada),
+    /// para a miniatura da lista. `None` sem imagem, ou quando quem lista não
+    /// pode ver conversas (`atendimentos:read`/`tenant:admin`) ou o fluxo da
+    /// conversa daquela imagem.
+    pub miniatura_chave: Option<String>,
 }
 
 impl std::ops::Deref for ContatoDaLista {
@@ -529,12 +534,37 @@ impl ContatoRepository for PostgresContatoRepository {
         //
         // F6: o filtro é o `filtro_da_busca!`, o mesmo do lote de IA — o que a
         // tela mostra é exatamente o que "todos desta busca" alcança.
+        //
+        // F4: a miniatura é a última imagem que o próprio contato mandou, já
+        // no R2 e não purgada, numa conversa de fluxo que quem lista pode ver.
+        // Quem só tem `clientes:read` vê a lista sem miniatura: a imagem é
+        // conteúdo de conversa, não cadastro.
+        let pode_ver_conversas =
+            ctx.has_permission("atendimentos:read") || ctx.has_permission("tenant:admin");
+        let todos_os_fluxos =
+            ctx.has_permission("tenant:admin") || ctx.has_permission("kanban:admin");
         let sql = concat!(
             "SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
-                      foto_verificada_em, ia_ativa
-               FROM oraculo_contato
+                      foto_verificada_em, ia_ativa, mi.miniatura_chave
+               FROM oraculo_contato c
+               LEFT JOIN LATERAL (
+                   SELECT m.arquivo_midia AS miniatura_chave
+                     FROM oraculo_mensagem m
+                     JOIN oraculo_atendimento a
+                       ON a.id = m.atendimento_id AND a.tenant_id = m.tenant_id
+                    WHERE $4
+                      AND m.tenant_id = c.tenant_id
+                      AND a.contato_id = c.id
+                      AND m.tipo = 'imagem'
+                      AND m.remetente NOT IN ('atendente', 'bot')
+                      AND m.arquivo_midia IS NOT NULL
+                      AND m.midia_purgada_em IS NULL
+                      AND ($5 OR a.fluxo_atendimento_id = ANY($6::int[]))
+                    ORDER BY m.timestamp DESC, m.id DESC
+                    LIMIT 1
+               ) mi ON TRUE
                WHERE ",
             filtro_da_busca!(),
             "
@@ -545,6 +575,9 @@ impl ContatoRepository for PostgresContatoRepository {
             .bind(ctx.tenant_id)
             .bind(busca)
             .bind(limite)
+            .bind(pode_ver_conversas)
+            .bind(todos_os_fluxos)
+            .bind(&ctx.flow_permissions)
             .fetch_all(&mut **tx)
             .await?;
         Ok(rows)
