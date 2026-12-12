@@ -881,6 +881,60 @@ void main() {
   });
 
   // ─── P5: excluir anotação ────────────────────────────────────────────────
+  // F3 — a IA do contato desligada cala o bot em todas as conversas dele; a
+  // ficha avisa, senão o interruptor da conversa ligado não explica o silêncio.
+  group('aviso da IA do contato (F3)', () {
+    Future<void> montarCom(WidgetTester tester, ContatoDaConversa contato) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = controllerSobre(FakeAtendimentoGateway());
+      addTearDown(controller.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PainelFicha(controller: controller, contato: contato),
+          ),
+        ),
+      );
+      await controller.abrir(7);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('IA do contato desligada mostra o aviso', (tester) async {
+      await montarCom(
+        tester,
+        const ContatoDaConversa(
+          contatoId: 1,
+          nome: 'Maria',
+          telefone: '5511999998888',
+          fotoUrl: '',
+          iaAtiva: false,
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('aviso-ia-do-contato')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('desligada para este contato'), findsOneWidget);
+    });
+
+    testWidgets('IA do contato ligada não mostra aviso', (tester) async {
+      await montarCom(
+        tester,
+        const ContatoDaConversa(
+          contatoId: 1,
+          nome: 'Maria',
+          telefone: '5511999998888',
+          fotoUrl: '',
+        ),
+      );
+
+      expect(find.byKey(const ValueKey('aviso-ia-do-contato')), findsNothing);
+    });
+  });
+
   testWidgets('excluir anotação pede confirmação e vai ao servidor', (
     tester,
   ) async {

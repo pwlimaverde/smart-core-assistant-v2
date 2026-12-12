@@ -430,6 +430,13 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<DefinirIaDoContatoUsecase>(
+      () => DefinirIaDoContatoUsecase(
+        repository: DefinirIaDoContatoRepository(
+          datasource: DefinirIaDoContatoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
 
     // ── pagamento da assinatura (pós-login) ───────────────────────────────
     i.lazySingleton<QuitarAssinaturaUsecase>(

@@ -23,6 +23,11 @@ final class ContatoDaConversa {
   final int clienteId;
   final String clienteNome;
 
+  /// F3 — a IA responde a este contato? Desligada vale para todas as conversas
+  /// dele; a ficha avisa, porque o interruptor da conversa sozinho não explica
+  /// o silêncio do bot.
+  final bool iaAtiva;
+
   const ContatoDaConversa({
     required this.contatoId,
     required this.nome,
@@ -36,6 +41,7 @@ final class ContatoDaConversa {
     this.camposPelaIa = const [],
     this.clienteId = 0,
     this.clienteNome = '',
+    this.iaAtiva = true,
   });
 
   String get nomeParaExibir => nome.isNotEmpty

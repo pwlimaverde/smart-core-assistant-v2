@@ -76,3 +76,15 @@ final class DefinirContatoAtivoRepository
     DefinirContatoAtivoParameters p,
   ) => _traduzir(e, 'definir contato ativo');
 }
+
+final class DefinirIaDoContatoRepository
+    extends RepositoryBase<Unit, DefinirIaDoContatoParameters, ContatosError> {
+  const DefinirIaDoContatoRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    DefinirIaDoContatoParameters p,
+  ) => _traduzir(e, 'definir IA do contato');
+}

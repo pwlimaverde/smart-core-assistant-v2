@@ -21,6 +21,10 @@ class Contato {
   /// lista mostra as iniciais.
   final String fotoUrl;
 
+  /// F2/F3 — a IA responde a este contato? Desligada, ele não recebe resposta
+  /// automática em nenhuma conversa; o operador atende normalmente.
+  final bool iaAtiva;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -31,7 +35,22 @@ class Contato {
     required this.ultimaInteracao,
     required this.cadastradoEm,
     this.fotoUrl = '',
+    this.iaAtiva = true,
   });
+
+  /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
+  Contato comIa(bool iaAtiva) => Contato(
+    id: id,
+    telefone: telefone,
+    nomeContato: nomeContato,
+    nomePerfilWhatsapp: nomePerfilWhatsapp,
+    email: email,
+    ativo: ativo,
+    ultimaInteracao: ultimaInteracao,
+    cadastradoEm: cadastradoEm,
+    fotoUrl: fotoUrl,
+    iaAtiva: iaAtiva,
+  );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,
   /// telefone. Nunca vazio — uma linha sem identificação nenhuma seria pior

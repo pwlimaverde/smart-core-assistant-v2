@@ -206,6 +206,8 @@ class _LinhaContato extends StatelessWidget {
               context,
             ).textTheme.bodySmall?.copyWith(color: muted),
           ),
+          const SizedBox(width: AppSpacing.sm),
+          _InterruptorDeIa(item: item, controller: controller),
           if (sessaoPodeAlterar('/tenant/contatos')) ...[
             IconButton(
               icon: const Icon(Icons.edit_outlined),
@@ -239,6 +241,73 @@ class _LinhaContato extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// F3 — a IA deste contato: interruptor para quem pode alterar o cadastro
+/// (`clientes:write`), ícone somente-leitura para quem só consulta.
+///
+/// Sem diálogo de confirmação: o efeito é de um contato só, está à vista na
+/// linha e se desfaz no mesmo clique. Ligar a IA do contato não religa a
+/// conversa que um humano assumiu — isso continua sendo feito na ficha.
+class _InterruptorDeIa extends StatelessWidget {
+  final Contato item;
+  final ContatosController controller;
+
+  const _InterruptorDeIa({required this.item, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final ligada = item.iaAtiva;
+    final dica = ligada
+        ? 'IA ligada: responde a este contato'
+        : 'IA desligada: este contato não recebe resposta automática';
+    if (!sessaoPodeAlterar('/tenant/contatos')) {
+      return Tooltip(
+        message: dica,
+        child: Icon(
+          ligada ? Icons.smart_toy_outlined : Icons.smart_toy,
+          key: ValueKey('ia-somente-leitura-${item.id}'),
+          size: 20,
+          color: ligada ? context.colors.accent : context.colors.fgMuted,
+        ),
+      );
+    }
+    return Tooltip(
+      message: dica,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'IA',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: ligada ? context.colors.fg : context.colors.fgMuted,
+            ),
+          ),
+          Switch(
+            key: ValueKey('ia-contato-${item.id}'),
+            value: ligada,
+            onChanged: (v) => _alternar(context, v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _alternar(BuildContext context, bool habilitado) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final erro = await controller.definirIa(id: item.id, habilitado: habilitado);
+    if (erro == null) return;
+    // A mensagem é a do erro da feature, sem detalhe técnico; a linha já
+    // voltou ao estado anterior.
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Não foi possível ${habilitado ? 'ligar' : 'desligar'} a IA: '
+          '${erro.message}',
+        ),
       ),
     );
   }

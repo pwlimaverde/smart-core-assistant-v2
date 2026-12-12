@@ -16,6 +16,8 @@ Contato _contato(proto.MyContato c) => Contato(
   ),
   cadastradoEm: DateTime.fromMillisecondsSinceEpoch(c.cadastradoEm.toInt()),
   fotoUrl: c.fotoUrl,
+  // Servidor anterior ao campo não o manda: todo contato tinha a IA ligada.
+  iaAtiva: c.hasIaAtiva() ? c.iaAtiva : true,
 );
 
 final class ListarContatosDatasource
@@ -97,6 +99,28 @@ final class DefinirContatoAtivoDatasource
       proto.DefinirMyContatoAtivoRequest(
         id: parameters.id,
         ativo: parameters.ativo,
+      ),
+    );
+    return unit;
+  }
+}
+
+/// F3 — liga ou desliga a IA de um contato.
+final class DefinirIaDoContatoDatasource
+    implements Datasource<Unit, DefinirIaDoContatoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const DefinirIaDoContatoDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<Unit> call(DefinirIaDoContatoParameters parameters) async {
+    await _client.definirIaDoContato(
+      proto.DefinirIaDoContatoRequest(
+        id: parameters.id,
+        habilitado: parameters.habilitado,
       ),
     );
     return unit;

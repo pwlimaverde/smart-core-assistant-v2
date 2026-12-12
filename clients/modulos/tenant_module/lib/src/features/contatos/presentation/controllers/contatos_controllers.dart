@@ -14,6 +14,7 @@ final class ContatosController extends BaseController<List<Contato>> {
   final CriarContatoUsecase _criar;
   final AtualizarContatoUsecase _atualizar;
   final DefinirContatoAtivoUsecase _definirAtivo;
+  final DefinirIaDoContatoUsecase _definirIa;
 
   /// O que está filtrando a lista agora. Guardado aqui para que recarregar
   /// (botão ou volta de outra tela) não perca o filtro que a pessoa digitou.
@@ -24,10 +25,12 @@ final class ContatosController extends BaseController<List<Contato>> {
     required CriarContatoUsecase criar,
     required AtualizarContatoUsecase atualizar,
     required DefinirContatoAtivoUsecase definirAtivo,
+    required DefinirIaDoContatoUsecase definirIa,
   }) : _listar = listar,
        _criar = criar,
        _atualizar = atualizar,
-       _definirAtivo = definirAtivo;
+       _definirAtivo = definirAtivo,
+       _definirIa = definirIa;
 
   String get busca => _busca;
 
@@ -93,5 +96,35 @@ final class ContatosController extends BaseController<List<Contato>> {
     if (res case Failure(:final error)) return error;
     await carregar();
     return null;
+  }
+
+  /// F3 — liga ou desliga a IA de um contato, com atualização otimista.
+  ///
+  /// A linha muda na hora (o interruptor responde ao toque); se o servidor
+  /// recusar, ela volta ao estado anterior e o erro é devolvido para a tela
+  /// avisar. Não recarrega a lista: ela continua onde a pessoa estava.
+  Future<ContatosError?> definirIa({
+    required int id,
+    required bool habilitado,
+  }) async {
+    _trocarIa(id, habilitado);
+    final res = await _definirIa(
+      DefinirIaDoContatoParameters(id: id, habilitado: habilitado),
+    );
+    if (res case Failure(:final error)) {
+      _trocarIa(id, !habilitado);
+      return error;
+    }
+    return null;
+  }
+
+  void _trocarIa(int id, bool iaAtiva) {
+    if (state case SuccessState(:final data)) {
+      emit(
+        SuccessState(
+          [for (final c in data) c.id == id ? c.comIa(iaAtiva) : c],
+        ),
+      );
+    }
   }
 }
