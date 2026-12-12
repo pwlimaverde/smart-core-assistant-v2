@@ -70,7 +70,7 @@ Artefatos detalhados:
 |---|---|---|---|
 | F0 | `fix/telefone-canonico` | Normalização única do telefone (cadastro e webhook na mesma linha) | — |
 | F1 | `feature/foto-garantida-lista` | `foto_url` sempre que há foto; sincronização ao listar | plano de avatares (concluído) |
-| F2 | `feature/ia-por-contato-servidor` | `oraculo_contato.ia_ativa` (0055), barreira no worker, `DefinirIaDoContato`, auditoria `contato.ia_alterada` | F0 |
+| F2 | `feature/ia-por-contato-servidor` | `oraculo_contato.ia_ativa` (0055; backfill `TRUE`, default de coluna `FALSE`) + `tenants_tenantconfig.ia_contato_novo` (fábrica `FALSE`), barreira no worker, `DefinirIaDoContato`, auditoria `contato.ia_alterada` | F0 |
 | F3 | `feature/ia-por-contato-app` | Interruptor por linha na lista de contatos | F2 |
 | F6 | `feature/ia-em-massa-contatos` | `DefinirIaDosContatosEmLote` (simulação + confirmação), menu e diálogo na tela, auditoria `contato.ia_alterada_em_lote` | F2, F3 |
 | F4 | `feature/miniatura-lista-contatos` | `AvatarDoContato` na lista | F1 |
@@ -85,7 +85,7 @@ Artefatos detalhados:
 - Permissão `clientes:write`, igual ao interruptor individual.
 - Uma transação com trava consultiva por tenant; corrida devolve `aplicado = false` com as contagens novas.
 - Um evento de auditoria por lote com `contato_ids`, sem telefone, nome ou texto da busca.
-- Não religa conversa assumida por humano; contato novo nasce com IA ligada.
+- Não religa conversa assumida por humano; contato novo nasce conforme o padrão do tenant (`ia_contato_novo`, fábrica desligada; tenants existentes migram com `TRUE`; contatos existentes não mudam).
 
 ## Critérios de aceite
 
