@@ -174,6 +174,18 @@ async fn test_whitelist_crud() {
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0].id, wl.id);
 
+    // F0: o remetente chega pelo JID sem o nono dígito; o número ignorado foi
+    // digitado com ele. É o mesmo celular, e tem de ser ignorado.
+    whitelist_repo
+        .criar(&mut tx, &ctx, "Celular antigo", "5511987654321", None)
+        .await
+        .expect("Falha ao criar whitelist");
+    let pelo_jid = whitelist_repo
+        .esta_na_lista(&mut tx, &ctx, "551187654321")
+        .await
+        .unwrap();
+    assert!(pelo_jid, "a forma sem o nono dígito também está na lista");
+
     tx.rollback().await.unwrap();
 }
 
