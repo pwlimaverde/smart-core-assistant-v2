@@ -5,6 +5,22 @@ use uuid::Uuid;
 
 use crate::{errors::DbError, security::RequestContext};
 
+/// F6 — o `WHERE` da busca da tela de contatos, único para a lista e o lote.
+///
+/// `$1` = tenant, `$2` = texto da busca (`NULL` = sem filtro). Excluídos nunca
+/// entram. Macro, e não `const`: o `sqlx` só aceita SQL estático
+/// (`&'static str`) e `concat!` monta a consulta em tempo de compilação — o
+/// dado do usuário segue sempre como parâmetro (`$2`).
+macro_rules! filtro_da_busca {
+    () => {
+        "tenant_id = $1 AND excluido_em IS NULL
+                 AND ($2::text IS NULL
+                      OR nome_contato ILIKE '%' || $2 || '%'
+                      OR telefone ILIKE '%' || $2 || '%'
+                      OR nome_perfil_whatsapp ILIKE '%' || $2 || '%')"
+    };
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Contato {
     pub id: i32,
@@ -511,19 +527,21 @@ impl ContatoRepository for PostgresContatoRepository {
         // Inativos aparecem (com o selo, e podem ser reativados); excluídos não
         // aparecem nunca — seguem no banco só para a auditoria.
         //
-        // F6: o filtro é o `FILTRO_DA_BUSCA`, o mesmo do lote de IA — o que a
+        // F6: o filtro é o `filtro_da_busca!`, o mesmo do lote de IA — o que a
         // tela mostra é exatamente o que "todos desta busca" alcança.
-        let sql = format!(
-            r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
+        let sql = concat!(
+            "SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
                       foto_verificada_em, ia_ativa
                FROM oraculo_contato
-               WHERE {FILTRO_DA_BUSCA}
+               WHERE ",
+            filtro_da_busca!(),
+            "
                ORDER BY ultima_interacao DESC
-               LIMIT $3"#
+               LIMIT $3"
         );
-        let rows = sqlx::query_as::<_, ContatoDaLista>(&sql)
+        let rows = sqlx::query_as::<_, ContatoDaLista>(sql)
             .bind(ctx.tenant_id)
             .bind(busca)
             .bind(limite)
@@ -532,17 +550,6 @@ impl ContatoRepository for PostgresContatoRepository {
         Ok(rows)
     }
 }
-
-/// F6 — o `WHERE` da busca da tela de contatos, único para a lista e o lote.
-///
-/// `$1` = tenant, `$2` = texto da busca (`NULL` = sem filtro). Excluídos nunca
-/// entram. É `const` e entra na consulta por `format!` — nunca leva dado do
-/// usuário, que segue como parâmetro (`$2`).
-const FILTRO_DA_BUSCA: &str = "tenant_id = $1 AND excluido_em IS NULL
-                 AND ($2::text IS NULL
-                      OR nome_contato ILIKE '%' || $2 || '%'
-                      OR telefone ILIKE '%' || $2 || '%'
-                      OR nome_perfil_whatsapp ILIKE '%' || $2 || '%')";
 
 /// F6 — teto de contatos alterados por lote. Acima disso nada muda e a tela
 /// pede para refinar a busca: mantém a transação curta e a auditoria (que
@@ -614,16 +621,17 @@ pub async fn ia_em_lote(
         .execute(&mut **tx)
         .await?;
 
-    let sql = format!(
+    let sql = concat!(
         "SELECT COUNT(*) FILTER (WHERE ativo) AS total_no_filtro,
                 COUNT(*) FILTER (WHERE ativo AND ia_ativa <> $3) AS a_alterar,
                 COUNT(*) FILTER (WHERE ativo AND ia_ativa = $3) AS ja_no_estado,
                 COUNT(*) FILTER (WHERE NOT ativo) AS ignorados_inativos
            FROM oraculo_contato
-          WHERE {FILTRO_DA_BUSCA}"
+          WHERE ",
+        filtro_da_busca!()
     );
     let (total_no_filtro, a_alterar, ja_no_estado, ignorados_inativos) =
-        sqlx::query_as::<_, (i64, i64, i64, i64)>(&sql)
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(sql)
             .bind(ctx.tenant_id)
             .bind(busca)
             .bind(alvo)
@@ -646,12 +654,14 @@ pub async fn ia_em_lote(
         return Ok(DesfechoIaLote::Divergente(contagem));
     }
 
-    let sql = format!(
+    let sql = concat!(
         "UPDATE oraculo_contato SET ia_ativa = $3
-          WHERE {FILTRO_DA_BUSCA} AND ativo AND ia_ativa <> $3
+          WHERE ",
+        filtro_da_busca!(),
+        " AND ativo AND ia_ativa <> $3
       RETURNING id"
     );
-    let mut alterados: Vec<i32> = sqlx::query_scalar::<_, i32>(&sql)
+    let mut alterados: Vec<i32> = sqlx::query_scalar::<_, i32>(sql)
         .bind(ctx.tenant_id)
         .bind(busca)
         .bind(alvo)
