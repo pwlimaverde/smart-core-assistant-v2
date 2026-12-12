@@ -239,6 +239,8 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
       clienteId: resp.clienteId,
       clienteNome: resp.clienteNome,
       camposPelaIa: resp.camposPelaIa.toList(),
+      // Servidor anterior ao campo: todo contato tinha a IA ligada.
+      iaAtiva: resp.hasIaAtiva() ? resp.iaAtiva : true,
     );
   }
 

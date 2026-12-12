@@ -92,6 +92,11 @@ class ConfigAvancada {
   final bool? pesquisaSatisfacaoEfetiva;
   final bool? transcricaoEfetiva;
 
+  /// F2/F3 (decisão 13) — o contato que chega pela primeira vez já recebe
+  /// resposta da IA? Padrão de fábrica desligado. Não muda contatos
+  /// existentes. `null` = servidor anterior ao campo.
+  final bool? iaContatoNovo;
+
   const ConfigAvancada({
     this.tiposDeEntidadeJson = '',
     this.prompts = const {},
@@ -107,6 +112,7 @@ class ConfigAvancada {
     this.analisePreviaEfetiva,
     this.pesquisaSatisfacaoEfetiva,
     this.transcricaoEfetiva,
+    this.iaContatoNovo,
   });
 }
 

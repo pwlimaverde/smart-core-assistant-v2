@@ -309,6 +309,15 @@ const GetTenantConfigResponse$json = {
       '10': 'transcricaoEfetiva',
       '17': true
     },
+    {
+      '1': 'ia_contato_novo',
+      '3': 39,
+      '4': 1,
+      '5': 8,
+      '9': 7,
+      '10': 'iaContatoNovo',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_analise_previa_habilitada'},
@@ -318,6 +327,7 @@ const GetTenantConfigResponse$json = {
     {'1': '_pesquisa_satisfacao_efetiva'},
     {'1': '_analise_previa_efetiva'},
     {'1': '_transcricao_efetiva'},
+    {'1': '_ia_contato_novo'},
   ],
 };
 
@@ -355,11 +365,12 @@ final $typed_data.Uint8List getTenantConfigResponseDescriptor = $convert.base64D
     'EoCVIMbW90b3JBbmFsaXNlEkMKG3Blc3F1aXNhX3NhdGlzZmFjYW9fZWZldGl2YRgkIAEoCEgE'
     'UhlwZXNxdWlzYVNhdGlzZmFjYW9FZmV0aXZhiAEBEjkKFmFuYWxpc2VfcHJldmlhX2VmZXRpdm'
     'EYJSABKAhIBVIUYW5hbGlzZVByZXZpYUVmZXRpdmGIAQESNAoTdHJhbnNjcmljYW9fZWZldGl2'
-    'YRgmIAEoCEgGUhJ0cmFuc2NyaWNhb0VmZXRpdmGIAQFCHAoaX2FuYWxpc2VfcHJldmlhX2hhYm'
-    'lsaXRhZGFCHAoaX3Blc3F1aXNhX3NhdGlzZmFjYW9fYXRpdmFCHgocX21pbnV0b3NfaW5hdGl2'
-    'aWRhZGVfZW5jZXJyYUIYChZfdHJhbnNjcmlwdGlvbl9lbmFibGVkQh4KHF9wZXNxdWlzYV9zYX'
-    'Rpc2ZhY2FvX2VmZXRpdmFCGQoXX2FuYWxpc2VfcHJldmlhX2VmZXRpdmFCFgoUX3RyYW5zY3Jp'
-    'Y2FvX2VmZXRpdmE=');
+    'YRgmIAEoCEgGUhJ0cmFuc2NyaWNhb0VmZXRpdmGIAQESKwoPaWFfY29udGF0b19ub3ZvGCcgAS'
+    'gISAdSDWlhQ29udGF0b05vdm+IAQFCHAoaX2FuYWxpc2VfcHJldmlhX2hhYmlsaXRhZGFCHAoa'
+    'X3Blc3F1aXNhX3NhdGlzZmFjYW9fYXRpdmFCHgocX21pbnV0b3NfaW5hdGl2aWRhZGVfZW5jZX'
+    'JyYUIYChZfdHJhbnNjcmlwdGlvbl9lbmFibGVkQh4KHF9wZXNxdWlzYV9zYXRpc2ZhY2FvX2Vm'
+    'ZXRpdmFCGQoXX2FuYWxpc2VfcHJldmlhX2VmZXRpdmFCFgoUX3RyYW5zY3JpY2FvX2VmZXRpdm'
+    'FCEgoQX2lhX2NvbnRhdG9fbm92bw==');
 
 @$core.Deprecated('Use updateTenantConfigRequestDescriptor instead')
 const UpdateTenantConfigRequest$json = {
@@ -587,6 +598,15 @@ const UpdateMyConfigAvancadaRequest$json = {
       '10': 'transcriptionEnabled',
       '17': true
     },
+    {
+      '1': 'ia_contato_novo',
+      '3': 13,
+      '4': 1,
+      '5': 8,
+      '9': 11,
+      '10': 'iaContatoNovo',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_entity_types_json'},
@@ -600,6 +620,7 @@ const UpdateMyConfigAvancadaRequest$json = {
     {'1': '_msg_pesquisa_satisfacao'},
     {'1': '_minutos_inatividade_encerra'},
     {'1': '_transcription_enabled'},
+    {'1': '_ia_contato_novo'},
   ],
 };
 
@@ -617,11 +638,12 @@ final $typed_data.Uint8List updateMyConfigAvancadaRequestDescriptor = $convert.b
     'Rpc2ZhY2FvGAogASgJSAhSFW1zZ1Blc3F1aXNhU2F0aXNmYWNhb4gBARJDChttaW51dG9zX2lu'
     'YXRpdmlkYWRlX2VuY2VycmEYCyABKAVICVIZbWludXRvc0luYXRpdmlkYWRlRW5jZXJyYYgBAR'
     'I4ChV0cmFuc2NyaXB0aW9uX2VuYWJsZWQYDCABKAhIClIUdHJhbnNjcmlwdGlvbkVuYWJsZWSI'
-    'AQFCFAoSX2VudGl0eV90eXBlc19qc29uQg0KC19icmFuZF9uYW1lQhAKDl9wcmltYXJ5X2NvbG'
-    '9yQhIKEF9zZWNvbmRhcnlfY29sb3JCCwoJX3RpbWV6b25lQhAKDl9sYW5ndWFnZV9jb2RlQhwK'
-    'Gl9hbmFsaXNlX3ByZXZpYV9oYWJpbGl0YWRhQhwKGl9wZXNxdWlzYV9zYXRpc2ZhY2FvX2F0aX'
-    'ZhQhoKGF9tc2dfcGVzcXVpc2Ffc2F0aXNmYWNhb0IeChxfbWludXRvc19pbmF0aXZpZGFkZV9l'
-    'bmNlcnJhQhgKFl90cmFuc2NyaXB0aW9uX2VuYWJsZWQ=');
+    'AQESKwoPaWFfY29udGF0b19ub3ZvGA0gASgISAtSDWlhQ29udGF0b05vdm+IAQFCFAoSX2VudG'
+    'l0eV90eXBlc19qc29uQg0KC19icmFuZF9uYW1lQhAKDl9wcmltYXJ5X2NvbG9yQhIKEF9zZWNv'
+    'bmRhcnlfY29sb3JCCwoJX3RpbWV6b25lQhAKDl9sYW5ndWFnZV9jb2RlQhwKGl9hbmFsaXNlX3'
+    'ByZXZpYV9oYWJpbGl0YWRhQhwKGl9wZXNxdWlzYV9zYXRpc2ZhY2FvX2F0aXZhQhoKGF9tc2df'
+    'cGVzcXVpc2Ffc2F0aXNmYWNhb0IeChxfbWludXRvc19pbmF0aXZpZGFkZV9lbmNlcnJhQhgKFl'
+    '90cmFuc2NyaXB0aW9uX2VuYWJsZWRCEgoQX2lhX2NvbnRhdG9fbm92bw==');
 
 @$core.Deprecated('Use updateTenantConfigResponseDescriptor instead')
 const UpdateTenantConfigResponse$json = {
@@ -1835,6 +1857,18 @@ const ObterContatoDoAtendimentoResponse$json = {
     {'1': 'cliente_id', '3': 10, '4': 1, '5': 5, '10': 'clienteId'},
     {'1': 'cliente_nome', '3': 11, '4': 1, '5': 9, '10': 'clienteNome'},
     {'1': 'campos_pela_ia', '3': 12, '4': 3, '5': 9, '10': 'camposPelaIa'},
+    {
+      '1': 'ia_ativa',
+      '3': 13,
+      '4': 1,
+      '5': 8,
+      '9': 0,
+      '10': 'iaAtiva',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_ia_ativa'},
   ],
 };
 
@@ -1847,7 +1881,8 @@ final $typed_data.Uint8List obterContatoDoAtendimentoResponseDescriptor = $conve
     'GAcgASgJUgVjYXJnbxIaCghzZWdtZW50bxgIIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZX'
     'MYCSABKAlSC29ic2VydmFjb2VzEh0KCmNsaWVudGVfaWQYCiABKAVSCWNsaWVudGVJZBIhCgxj'
     'bGllbnRlX25vbWUYCyABKAlSC2NsaWVudGVOb21lEiQKDmNhbXBvc19wZWxhX2lhGAwgAygJUg'
-    'xjYW1wb3NQZWxhSWE=');
+    'xjYW1wb3NQZWxhSWESHgoIaWFfYXRpdmEYDSABKAhIAFIHaWFBdGl2YYgBAUILCglfaWFfYXRp'
+    'dmE=');
 
 @$core.Deprecated('Use listAtendimentosRequestDescriptor instead')
 const ListAtendimentosRequest$json = {
@@ -4182,6 +4217,18 @@ const MyContato$json = {
     {'1': 'segmento', '3': 10, '4': 1, '5': 9, '10': 'segmento'},
     {'1': 'observacoes', '3': 11, '4': 1, '5': 9, '10': 'observacoes'},
     {'1': 'foto_url', '3': 12, '4': 1, '5': 9, '10': 'fotoUrl'},
+    {
+      '1': 'ia_ativa',
+      '3': 13,
+      '4': 1,
+      '5': 8,
+      '9': 0,
+      '10': 'iaAtiva',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_ia_ativa'},
   ],
 };
 
@@ -4193,7 +4240,23 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'F0aXZvGAYgASgIUgVhdGl2bxIpChB1bHRpbWFfaW50ZXJhY2FvGAcgASgDUg91bHRpbWFJbnRl'
     'cmFjYW8SIwoNY2FkYXN0cmFkb19lbRgIIAEoA1IMY2FkYXN0cmFkb0VtEhQKBWNhcmdvGAkgAS'
     'gJUgVjYXJnbxIaCghzZWdtZW50bxgKIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZXMYCyAB'
-    'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJs');
+    'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJsEh4KCGlhX2F0aXZhGA'
+    '0gASgISABSB2lhQXRpdmGIAQFCCwoJX2lhX2F0aXZh');
+
+@$core.Deprecated('Use definirIaDoContatoRequestDescriptor instead')
+const DefinirIaDoContatoRequest$json = {
+  '1': 'DefinirIaDoContatoRequest',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'habilitado', '3': 2, '4': 1, '5': 8, '10': 'habilitado'},
+  ],
+};
+
+/// Descriptor for `DefinirIaDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirIaDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'ChlEZWZpbmlySWFEb0NvbnRhdG9SZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBIeCgpoYWJpbGl0YW'
+        'RvGAIgASgIUgpoYWJpbGl0YWRv');
 
 @$core.Deprecated('Use opcaoCampoDescriptor instead')
 const OpcaoCampo$json = {

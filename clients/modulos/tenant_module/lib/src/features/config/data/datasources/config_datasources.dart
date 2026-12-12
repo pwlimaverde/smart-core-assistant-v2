@@ -66,6 +66,7 @@ final class GetMyTenantConfigDatasource
         transcricaoEfetiva: resp.hasTranscricaoEfetiva()
             ? resp.transcricaoEfetiva
             : null,
+        iaContatoNovo: resp.hasIaContatoNovo() ? resp.iaContatoNovo : null,
       ),
     );
   }
@@ -149,6 +150,7 @@ final class UpdateConfigAvancadaDatasource
         pesquisaSatisfacaoAtiva: a.pesquisaSatisfacao,
         msgPesquisaSatisfacao: a.msgPesquisaSatisfacao,
         transcriptionEnabled: a.transcricao,
+        iaContatoNovo: a.iaContatoNovo,
       ),
     );
     return unit;

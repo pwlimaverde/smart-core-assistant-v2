@@ -625,6 +625,7 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
     $core.bool? pesquisaSatisfacaoEfetiva,
     $core.bool? analisePreviaEfetiva,
     $core.bool? transcricaoEfetiva,
+    $core.bool? iaContatoNovo,
   }) {
     final result = create();
     if (dadosEmpresa != null) result.dadosEmpresa = dadosEmpresa;
@@ -679,6 +680,7 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
       result.analisePreviaEfetiva = analisePreviaEfetiva;
     if (transcricaoEfetiva != null)
       result.transcricaoEfetiva = transcricaoEfetiva;
+    if (iaContatoNovo != null) result.iaContatoNovo = iaContatoNovo;
     return result;
   }
 
@@ -736,6 +738,7 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
     ..aOB(36, _omitFieldNames ? '' : 'pesquisaSatisfacaoEfetiva')
     ..aOB(37, _omitFieldNames ? '' : 'analisePreviaEfetiva')
     ..aOB(38, _omitFieldNames ? '' : 'transcricaoEfetiva')
+    ..aOB(39, _omitFieldNames ? '' : 'iaContatoNovo')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1098,6 +1101,18 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
   $core.bool hasTranscricaoEfetiva() => $_has(37);
   @$pb.TagNumber(38)
   void clearTranscricaoEfetiva() => $_clearField(38);
+
+  /// F2 (decisão 13) — a IA nasce ligada no contato novo? Fábrica FALSE;
+  /// tenants que existiam antes da 0056 vieram com TRUE. Não muda contato
+  /// existente. Ausente = servidor anterior ao campo.
+  @$pb.TagNumber(39)
+  $core.bool get iaContatoNovo => $_getBF(38);
+  @$pb.TagNumber(39)
+  set iaContatoNovo($core.bool value) => $_setBool(38, value);
+  @$pb.TagNumber(39)
+  $core.bool hasIaContatoNovo() => $_has(38);
+  @$pb.TagNumber(39)
+  void clearIaContatoNovo() => $_clearField(39);
 }
 
 class UpdateTenantConfigRequest extends $pb.GeneratedMessage {
@@ -1509,6 +1524,7 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
     $core.String? msgPesquisaSatisfacao,
     $core.int? minutosInatividadeEncerra,
     $core.bool? transcriptionEnabled,
+    $core.bool? iaContatoNovo,
   }) {
     final result = create();
     if (entityTypesJson != null) result.entityTypesJson = entityTypesJson;
@@ -1528,6 +1544,7 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
       result.minutosInatividadeEncerra = minutosInatividadeEncerra;
     if (transcriptionEnabled != null)
       result.transcriptionEnabled = transcriptionEnabled;
+    if (iaContatoNovo != null) result.iaContatoNovo = iaContatoNovo;
     return result;
   }
 
@@ -1558,6 +1575,7 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
     ..aOS(10, _omitFieldNames ? '' : 'msgPesquisaSatisfacao')
     ..aI(11, _omitFieldNames ? '' : 'minutosInatividadeEncerra')
     ..aOB(12, _omitFieldNames ? '' : 'transcriptionEnabled')
+    ..aOB(13, _omitFieldNames ? '' : 'iaContatoNovo')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1684,6 +1702,16 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
   $core.bool hasTranscriptionEnabled() => $_has(11);
   @$pb.TagNumber(12)
   void clearTranscriptionEnabled() => $_clearField(12);
+
+  /// F2 (decisão 13) — padrão da IA no contato novo. Ausente = não mexe.
+  @$pb.TagNumber(13)
+  $core.bool get iaContatoNovo => $_getBF(12);
+  @$pb.TagNumber(13)
+  set iaContatoNovo($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasIaContatoNovo() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearIaContatoNovo() => $_clearField(13);
 }
 
 class UpdateTenantConfigResponse extends $pb.GeneratedMessage {
@@ -6702,6 +6730,7 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     $core.int? clienteId,
     $core.String? clienteNome,
     $core.Iterable<$core.String>? camposPelaIa,
+    $core.bool? iaAtiva,
   }) {
     final result = create();
     if (contatoId != null) result.contatoId = contatoId;
@@ -6717,6 +6746,7 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     if (clienteId != null) result.clienteId = clienteId;
     if (clienteNome != null) result.clienteNome = clienteNome;
     if (camposPelaIa != null) result.camposPelaIa.addAll(camposPelaIa);
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
     return result;
   }
 
@@ -6747,6 +6777,7 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     ..aI(10, _omitFieldNames ? '' : 'clienteId')
     ..aOS(11, _omitFieldNames ? '' : 'clienteNome')
     ..pPS(12, _omitFieldNames ? '' : 'camposPelaIa')
+    ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6874,6 +6905,16 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(12)
   $pb.PbList<$core.String> get camposPelaIa => $_getList(11);
+
+  /// F2 — a IA responde a este contato? Ausente = servidor anterior (ligada).
+  @$pb.TagNumber(13)
+  $core.bool get iaAtiva => $_getBF(12);
+  @$pb.TagNumber(13)
+  set iaAtiva($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasIaAtiva() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearIaAtiva() => $_clearField(13);
 }
 
 class ListAtendimentosRequest extends $pb.GeneratedMessage {
@@ -16333,6 +16374,7 @@ class MyContato extends $pb.GeneratedMessage {
     $core.String? segmento,
     $core.String? observacoes,
     $core.String? fotoUrl,
+    $core.bool? iaAtiva,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -16348,6 +16390,7 @@ class MyContato extends $pb.GeneratedMessage {
     if (segmento != null) result.segmento = segmento;
     if (observacoes != null) result.observacoes = observacoes;
     if (fotoUrl != null) result.fotoUrl = fotoUrl;
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
     return result;
   }
 
@@ -16377,6 +16420,7 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOS(10, _omitFieldNames ? '' : 'segmento')
     ..aOS(11, _omitFieldNames ? '' : 'observacoes')
     ..aOS(12, _omitFieldNames ? '' : 'fotoUrl')
+    ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16509,6 +16553,88 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasFotoUrl() => $_has(11);
   @$pb.TagNumber(12)
   void clearFotoUrl() => $_clearField(12);
+
+  /// F2 — a IA responde a este contato? `optional`: servidor anterior não manda
+  /// o campo, e o app trata a ausência como "ligada" (o estado de todo contato
+  /// antes da coluna existir).
+  @$pb.TagNumber(13)
+  $core.bool get iaAtiva => $_getBF(12);
+  @$pb.TagNumber(13)
+  set iaAtiva($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasIaAtiva() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearIaAtiva() => $_clearField(13);
+}
+
+/// F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.
+class DefinirIaDoContatoRequest extends $pb.GeneratedMessage {
+  factory DefinirIaDoContatoRequest({
+    $core.int? id,
+    $core.bool? habilitado,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (habilitado != null) result.habilitado = habilitado;
+    return result;
+  }
+
+  DefinirIaDoContatoRequest._();
+
+  factory DefinirIaDoContatoRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirIaDoContatoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirIaDoContatoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aOB(2, _omitFieldNames ? '' : 'habilitado')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDoContatoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDoContatoRequest copyWith(
+          void Function(DefinirIaDoContatoRequest) updates) =>
+      super.copyWith((message) => updates(message as DefinirIaDoContatoRequest))
+          as DefinirIaDoContatoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDoContatoRequest create() => DefinirIaDoContatoRequest._();
+  @$core.override
+  DefinirIaDoContatoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDoContatoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirIaDoContatoRequest>(create);
+  static DefinirIaDoContatoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  /// Sem default no servidor: "não mandou" é erro de contrato, não "desligue".
+  @$pb.TagNumber(2)
+  $core.bool get habilitado => $_getBF(1);
+  @$pb.TagNumber(2)
+  set habilitado($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasHabilitado() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearHabilitado() => $_clearField(2);
 }
 
 class OpcaoCampo extends $pb.GeneratedMessage {

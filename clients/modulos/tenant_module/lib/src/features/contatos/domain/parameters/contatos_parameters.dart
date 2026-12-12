@@ -51,3 +51,14 @@ final class DefinirContatoAtivoParameters extends Parameters {
 
   const DefinirContatoAtivoParameters({required this.id, required this.ativo});
 }
+
+/// F3 — o interruptor da IA de um contato.
+final class DefinirIaDoContatoParameters extends Parameters {
+  final int id;
+  final bool habilitado;
+
+  const DefinirIaDoContatoParameters({
+    required this.id,
+    required this.habilitado,
+  });
+}

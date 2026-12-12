@@ -150,7 +150,15 @@ class _Conteudo extends StatelessWidget {
         // quando o bot parou de responder só nesta thread.
         _Secao(
           titulo: 'Resposta automática',
-          child: _BotDaConversa(ficha: ficha, controller: controller),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // F3 — a IA do CONTATO desligada cala o bot em todas as
+              // conversas dele, mesmo com o interruptor da conversa ligado.
+              if (painel.contato?.iaAtiva == false) const _AvisoIaDoContato(),
+              _BotDaConversa(ficha: ficha, controller: controller),
+            ],
+          ),
         ),
         _Secao(
           titulo: 'Etiquetas',
@@ -1023,6 +1031,36 @@ class _BotDaConversa extends StatelessWidget {
           onChanged: (v) => _definirBot(context, controller, v),
         ),
       ],
+    );
+  }
+}
+
+/// F3 — aviso de que a IA está desligada para este contato.
+///
+/// Sem interruptor aqui: ligar a IA do contato é cadastro (`clientes:write`)
+/// e fica na tela Contatos; a ficha só explica por que o bot não responde.
+class _AvisoIaDoContato extends StatelessWidget {
+  const _AvisoIaDoContato();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        key: const ValueKey('aviso-ia-do-contato'),
+        children: [
+          Icon(Icons.info_outline, size: 16, color: colors.warning),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'A IA está desligada para este contato, em todas as conversas. '
+              'Para ligar, use a tela Contatos.',
+              style: TextStyle(fontSize: 12, color: colors.warning),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

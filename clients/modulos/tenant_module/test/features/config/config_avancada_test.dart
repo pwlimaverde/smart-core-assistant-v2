@@ -118,6 +118,41 @@ void main() {
     );
   });
 
+  // F3 (decisão 13) — o padrão da IA no contato novo.
+  test('o padrão da IA no contato novo vem e vai pela configuração', () async {
+    when(() => client.getMyTenantConfig(any())).thenAnswer(
+      (_) => respostaGrpc(proto.GetTenantConfigResponse(iaContatoNovo: false)),
+    );
+    when(
+      () => client.updateMyConfigAvancada(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+
+    final c = _controller(client);
+    await c.fetchConfig();
+    final a = (c.state as dynamic).data.avancada as ConfigAvancada;
+    expect(a.iaContatoNovo, isFalse);
+
+    await c.updateAvancada(const ConfigAvancada(iaContatoNovo: true));
+    final req =
+        verify(
+              () => client.updateMyConfigAvancada(captureAny()),
+            ).captured.single
+            as proto.UpdateMyConfigAvancadaRequest;
+    expect(req.hasIaContatoNovo(), isTrue);
+    expect(req.iaContatoNovo, isTrue);
+  });
+
+  test('servidor sem o campo deixa o padrão como desconhecido', () async {
+    when(
+      () => client.getMyTenantConfig(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.GetTenantConfigResponse()));
+
+    final c = _controller(client);
+    await c.fetchConfig();
+    final a = (c.state as dynamic).data.avancada as ConfigAvancada;
+    expect(a.iaContatoNovo, isNull);
+  });
+
   group('formulário', () {
     Future<List<(ConfigAvancada, Set<String>)>> montar(
       WidgetTester tester,

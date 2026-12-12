@@ -27,7 +27,10 @@ void main() {
   late _MockAdminClient client;
   final getIt = GetIt.instance;
 
-  setUpAll(() => registerFallbackValue(proto.ListMyContatosRequest()));
+  setUpAll(() {
+    registerFallbackValue(proto.ListMyContatosRequest());
+    registerFallbackValue(proto.DefinirIaDoContatoRequest());
+  });
   setUp(() => client = _MockAdminClient());
   tearDown(() => getIt.reset());
 
@@ -93,7 +96,7 @@ void main() {
   });
 
   group('ContatosPage', () {
-    void registrar() {
+    void registrar({List<String>? escopos}) {
       getIt.registerSingleton<ContatosController>(
         ContatosController(
           listar: ListarContatosUsecase(
@@ -116,10 +119,26 @@ void main() {
               datasource: DefinirContatoAtivoDatasource(client: client),
             ),
           ),
+          definirIa: DefinirIaDoContatoUsecase(
+            repository: DefinirIaDoContatoRepository(
+              datasource: DefinirIaDoContatoDatasource(client: client),
+            ),
+          ),
         ),
       );
       final auth = _MockAuthService();
-      when(() => auth.currentSession).thenReturn(null);
+      when(() => auth.currentSession).thenReturn(
+        escopos == null
+            ? null
+            : Session(
+                accessToken: 'a',
+                refreshToken: 'r',
+                expiresAt: DateTime(2030),
+                tenantId: 't-1',
+                scopes: escopos,
+                isSuperuser: false,
+              ),
+      );
       getIt.registerSingleton<AuthService>(auth);
     }
 
@@ -137,9 +156,11 @@ void main() {
       bool ativo = true,
       int diasAtras = 0,
       String fotoUrl = '',
+      bool? iaAtiva,
     }) => proto.MyContato(
       id: id,
       fotoUrl: fotoUrl,
+      iaAtiva: iaAtiva,
       telefone: telefone,
       nomeContato: nome,
       nomePerfilWhatsapp: perfil,
@@ -240,6 +261,90 @@ void main() {
       expect(enviados, hasLength(2));
       expect(find.text('MS'), findsOneWidget);
       expect(find.text('JS'), findsOneWidget);
+    });
+
+    // F3 — interruptor da IA por contato.
+    group('IA do contato', () {
+      Finder interruptor(int id) => find.byKey(ValueKey('ia-contato-$id'));
+
+      testWidgets('a linha mostra o estado e desliga com um toque', (
+        tester,
+      ) async {
+        responde([
+          pb(id: 1, nome: 'Maria', iaAtiva: true),
+          pb(id: 2, nome: 'João', iaAtiva: false),
+        ]);
+        when(() => client.definirIaDoContato(any())).thenAnswer(
+          (_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)),
+        );
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Switch>(interruptor(1)).value, isTrue);
+        expect(tester.widget<Switch>(interruptor(2)).value, isFalse);
+
+        await tester.tap(interruptor(1));
+        await tester.pumpAndSettle();
+
+        final enviado =
+            verify(
+                  () => client.definirIaDoContato(captureAny()),
+                ).captured.single
+                as proto.DefinirIaDoContatoRequest;
+        expect(enviado.id, 1);
+        expect(enviado.habilitado, isFalse);
+        expect(tester.widget<Switch>(interruptor(1)).value, isFalse);
+        // Não recarrega a lista: só a montagem a pediu.
+        verify(() => client.listMyContatos(any())).called(1);
+      });
+
+      testWidgets('erro do servidor devolve o interruptor e avisa', (
+        tester,
+      ) async {
+        responde([pb(id: 1, nome: 'Maria', iaAtiva: true)]);
+        when(() => client.definirIaDoContato(any())).thenAnswer(
+          (_) => falhaGrpc(proto.GrpcError.permissionDenied('sem escopo')),
+        );
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(interruptor(1));
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Switch>(interruptor(1)).value, isTrue);
+        expect(find.textContaining('Não foi possível desligar'), findsOneWidget);
+        // Sem detalhe técnico: a mensagem é a da feature, não a do gRPC.
+        expect(find.textContaining('sem escopo'), findsNothing);
+      });
+
+      testWidgets('sem clientes:write não há interruptor, só o estado', (
+        tester,
+      ) async {
+        responde([pb(id: 1, nome: 'Maria', iaAtiva: false)]);
+        registrar(escopos: const ['clientes:read']);
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Switch), findsNothing);
+        expect(
+          find.byKey(const ValueKey('ia-somente-leitura-1')),
+          findsOneWidget,
+        );
+      });
+
+      test('servidor sem o campo vale como IA ligada', () async {
+        responde([pb(nome: 'Maria')]);
+
+        final contatos = await ListarContatosDatasource(
+          client: client,
+        )(const ListarContatosParameters());
+
+        expect(contatos.single.iaAtiva, isTrue);
+      });
     });
 
     test('a URL da foto vem do servidor para o modelo', () async {

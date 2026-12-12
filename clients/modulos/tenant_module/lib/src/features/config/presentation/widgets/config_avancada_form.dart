@@ -52,6 +52,7 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
   late bool? _analisePrevia = widget.avancada.analisePrevia;
   late bool? _pesquisa = widget.avancada.pesquisaSatisfacao;
   late bool? _transcricao = widget.avancada.transcricao;
+  late bool? _iaContatoNovo = widget.avancada.iaContatoNovo;
 
   /// Um controller por prompt, na ordem em que aparecem.
   late final Map<String, TextEditingController> _prompts = {
@@ -126,6 +127,7 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
         pesquisaSatisfacao: _pesquisa,
         msgPesquisaSatisfacao: _msgPesquisa.text,
         transcricao: _transcricao,
+        iaContatoNovo: _iaContatoNovo,
       ),
       null,
     );
@@ -278,6 +280,16 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
             _transcricao,
             (v) => setState(() => _transcricao = v),
             widget.avancada.transcricaoEfetiva,
+          ),
+          // F3 (decisão 13) — o padrão do contato novo. Fábrica desligada:
+          // o "padrão do sistema" mostrado quando o campo falta é desligado.
+          _interruptor(
+            'IA ligada em contatos novos',
+            'Quem escreve pela primeira vez já recebe resposta automática. '
+                'Não muda os contatos que já existem',
+            _iaContatoNovo,
+            (v) => setState(() => _iaContatoNovo = v),
+            false,
           ),
           _interruptor(
             'Pesquisa de satisfação',

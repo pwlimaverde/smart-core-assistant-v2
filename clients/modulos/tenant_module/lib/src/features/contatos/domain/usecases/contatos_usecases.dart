@@ -100,3 +100,24 @@ final class DefinirContatoAtivoUsecase
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('definir contato ativo', e, s);
 }
+
+/// F3 — liga ou desliga a IA de um contato.
+final class DefinirIaDoContatoUsecase
+    extends
+        UsecaseBaseCallData<
+          Unit,
+          Unit,
+          DefinirIaDoContatoParameters,
+          ContatosError
+        > {
+  const DefinirIaDoContatoUsecase({required super.repository});
+
+  @override
+  ProcessData<Unit, Unit, DefinirIaDoContatoParameters, ContatosError>
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('definir IA do contato', e, s);
+}
