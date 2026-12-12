@@ -707,3 +707,50 @@ async fn test_telefone_com_e_sem_nono_digito_cai_na_mesma_linha() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F1 — a linha da lista traz a última verificação da foto, e o JSON sai
+/// achatado (os campos do contato no mesmo nível), como o `runtime_api` lê.
+#[tokio::test]
+async fn test_lista_de_contatos_traz_a_verificacao_da_foto() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F1 Foto").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = repo
+        .salvar(&mut tx, &ctx, "5511955554444", Some("Com Foto"))
+        .await
+        .unwrap();
+
+    let lista = repo
+        .listar_por_tenant(&mut tx, &ctx, None, 50)
+        .await
+        .unwrap();
+    let linha = lista.iter().find(|c| c.id == contato.id).unwrap();
+    assert!(linha.foto_verificada_em.is_none(), "nunca verificada");
+
+    let json = serde_json::to_value(linha).unwrap();
+    assert_eq!(json["id"], serde_json::json!(contato.id));
+    assert!(json.get("contato").is_none(), "o contato sai achatado");
+    assert!(json.get("foto_verificada_em").is_some());
+
+    sqlx::query(
+        "UPDATE oraculo_contato SET foto_verificada_em = NOW() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.id)
+    .bind(contato.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let lista = repo
+        .listar_por_tenant(&mut tx, &ctx, None, 50)
+        .await
+        .unwrap();
+    let linha = lista.iter().find(|c| c.id == contato.id).unwrap();
+    assert!(linha.foto_verificada_em.is_some());
+
+    tx.rollback().await.unwrap();
+}

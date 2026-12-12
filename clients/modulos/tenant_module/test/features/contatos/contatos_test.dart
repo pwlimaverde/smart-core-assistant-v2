@@ -208,6 +208,40 @@ void main() {
       expect(find.text('MS'), findsOneWidget);
     });
 
+    // F1 — a URL assinada vence em 1 h: a foto que não abre pede a lista de
+    // novo (URLs novas), uma vez só, mesmo com várias falhando juntas e mesmo
+    // que a URL nova também falhe (em teste o `Image.network` sempre falha).
+    testWidgets('foto que não abre recarrega a lista uma vez, sem laço', (
+      tester,
+    ) async {
+      responde([
+        pb(
+          nome: 'Maria Silva',
+          fotoUrl: 'https://r2.exemplo/contatos/1/avatar-a.jpg?X-Amz-Signature=1',
+        ),
+        pb(
+          id: 2,
+          nome: 'João Souza',
+          fotoUrl: 'https://r2.exemplo/contatos/2/avatar-b.jpg?X-Amz-Signature=2',
+        ),
+      ]);
+      registrar();
+
+      await montar(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      final enviados = verify(
+        () => client.listMyContatos(captureAny()),
+      ).captured.cast<proto.ListMyContatosRequest>();
+      // Uma na montagem e uma pela foto vencida; a segunda falha (URL nova
+      // que também não abre) fica nas iniciais.
+      expect(enviados, hasLength(2));
+      expect(find.text('MS'), findsOneWidget);
+      expect(find.text('JS'), findsOneWidget);
+    });
+
     test('a URL da foto vem do servidor para o modelo', () async {
       responde([pb(nome: 'Maria', fotoUrl: 'https://r2.exemplo/a.jpg')]);
 

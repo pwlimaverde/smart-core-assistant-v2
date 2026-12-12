@@ -155,6 +155,8 @@ class _LinhaContato extends StatelessWidget {
             nome: item.exibicao,
             fotoUrl: item.fotoUrl,
             raio: 20,
+            // F1 — URL vencida: pede a lista de novo (URLs novas), uma vez.
+            aoFalharFoto: controller.recarregarPorFotoQueFalhou,
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
