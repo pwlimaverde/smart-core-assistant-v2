@@ -19,6 +19,7 @@ Contato _contato(proto.MyContato c) => Contato(
   fotoUrl: c.fotoUrl,
   // Servidor anterior ao campo não o manda: todo contato tinha a IA ligada.
   iaAtiva: c.hasIaAtiva() ? c.iaAtiva : true,
+  miniaturaUrl: c.miniaturaUrl,
 );
 
 final class ListarContatosDatasource

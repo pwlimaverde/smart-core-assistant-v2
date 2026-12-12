@@ -1144,3 +1144,172 @@ async fn test_ia_em_lote_conta_confirma_e_respeita_o_escopo() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F4 — a miniatura da lista é a última imagem que o contato mandou, já no
+/// R2 e não purgada, e só aparece para quem vê conversas do fluxo dela.
+#[tokio::test]
+async fn test_miniatura_da_lista_respeita_imagem_purga_e_fluxo() {
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        AtendimentoRepository, PostgresAtendimentoRepository,
+    };
+    use infrastructure_postgres::operacional::departamentos::{
+        DepartamentoRepository, PostgresDepartamentoRepository,
+    };
+    use infrastructure_postgres::operacional::fluxos::{
+        FluxoAtendimentoRepository, PostgresFluxoAtendimentoRepository,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F4 Miniatura").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let admin = criar_contexto_teste(tenant.id);
+
+    let depto = PostgresDepartamentoRepository
+        .criar(&mut tx, &admin, "Vendas", None)
+        .await
+        .unwrap();
+    let fluxo_a = PostgresFluxoAtendimentoRepository
+        .criar(&mut tx, &admin, depto.id, "Fluxo A", None)
+        .await
+        .unwrap();
+    let fluxo_b = PostgresFluxoAtendimentoRepository
+        .criar(&mut tx, &admin, depto.id, "Fluxo B", None)
+        .await
+        .unwrap();
+    let com_imagem = repo
+        .salvar(&mut tx, &admin, "5511960000001", Some("Com Imagem"))
+        .await
+        .unwrap();
+    let sem_imagem = repo
+        .salvar(&mut tx, &admin, "5511960000002", Some("Sem Imagem"))
+        .await
+        .unwrap();
+    let conversa = PostgresAtendimentoRepository
+        .criar(
+            &mut tx,
+            &admin,
+            com_imagem.id,
+            Some(depto.id),
+            Some(fluxo_a.id),
+            None,
+        )
+        .await
+        .unwrap();
+
+    // (tipo, remetente, chave, minutos atrás, purgada)
+    let mensagens = [
+        (
+            "imagem",
+            "5511960000001",
+            "media/t/1/image/velha",
+            30,
+            false,
+        ),
+        ("imagem", "5511960000001", "media/t/1/image/nova", 20, false),
+        // Mandada pelo atendente: não é imagem do contato.
+        (
+            "imagem",
+            "atendente",
+            "media/t/1/image/do-atendente",
+            10,
+            false,
+        ),
+        // Mais nova, mas purgada pela retenção.
+        (
+            "imagem",
+            "5511960000001",
+            "media/t/1/image/purgada",
+            5,
+            true,
+        ),
+        // Documento não vira miniatura.
+        (
+            "documento",
+            "5511960000001",
+            "media/t/1/document/doc",
+            1,
+            false,
+        ),
+    ];
+    for (tipo, remetente, chave, minutos, purgada) in mensagens {
+        sqlx::query(
+            "INSERT INTO oraculo_mensagem
+                 (tenant_id, atendimento_id, tipo, conteudo, remetente, arquivo_midia,
+                  timestamp, midia_purgada_em)
+             VALUES ($1, $2, $3, '', $4, $5, NOW() - ($6::text || ' minutes')::interval,
+                     CASE WHEN $7 THEN NOW() END)",
+        )
+        .bind(tenant.id)
+        .bind(conversa.id)
+        .bind(tipo)
+        .bind(remetente)
+        .bind(chave)
+        .bind(minutos.to_string())
+        .bind(purgada)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+
+    async fn miniatura_de(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        ctx: &infrastructure_postgres::RequestContext,
+        contato_id: i32,
+    ) -> Option<String> {
+        PostgresContatoRepository
+            .listar_por_tenant(tx, ctx, None, 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == contato_id)
+            .expect("contato na lista")
+            .miniatura_chave
+    }
+
+    // Administrador: a última imagem do contato, não purgada.
+    assert_eq!(
+        miniatura_de(&mut tx, &admin, com_imagem.id)
+            .await
+            .as_deref(),
+        Some("media/t/1/image/nova")
+    );
+    assert_eq!(miniatura_de(&mut tx, &admin, sem_imagem.id).await, None);
+
+    // Só cadastro (`clientes:read`): lista sem miniatura.
+    let so_cadastro = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["clientes:read".into()],
+        flow_permissions: vec![fluxo_a.id],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert_eq!(
+        miniatura_de(&mut tx, &so_cadastro, com_imagem.id).await,
+        None
+    );
+
+    // Atendente de outro fluxo: sem miniatura; do fluxo da conversa: com.
+    let outro_fluxo = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["atendimentos:read".into()],
+        flow_permissions: vec![fluxo_b.id],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert_eq!(
+        miniatura_de(&mut tx, &outro_fluxo, com_imagem.id).await,
+        None
+    );
+    let mesmo_fluxo = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["atendimentos:read".into()],
+        flow_permissions: vec![fluxo_a.id],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert_eq!(
+        miniatura_de(&mut tx, &mesmo_fluxo, com_imagem.id)
+            .await
+            .as_deref(),
+        Some("media/t/1/image/nova")
+    );
+
+    tx.rollback().await.unwrap();
+}

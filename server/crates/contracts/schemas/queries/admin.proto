@@ -1817,6 +1817,10 @@ message MyContato {
   // o campo, e o app trata a ausência como "ligada" (o estado de todo contato
   // antes da coluna existir).
   optional bool ia_ativa = 13;
+  // F4 — URL assinada (TTL de 3600 s) da última imagem que o contato mandou,
+  // para a miniatura da lista. Vazia sem imagem, sem permissão de ver
+  // conversas (ou o fluxo daquela conversa) ou com o storage fora do ar.
+  string miniatura_url = 14;
 }
 
 // F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.

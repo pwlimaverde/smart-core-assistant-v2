@@ -163,10 +163,12 @@ void main() {
       int diasAtras = 0,
       String fotoUrl = '',
       bool? iaAtiva,
+      String miniaturaUrl = '',
     }) => proto.MyContato(
       id: id,
       fotoUrl: fotoUrl,
       iaAtiva: iaAtiva,
+      miniaturaUrl: miniaturaUrl,
       telefone: telefone,
       nomeContato: nome,
       nomePerfilWhatsapp: perfil,
@@ -522,6 +524,40 @@ void main() {
 
         expect(find.byKey(const ValueKey('menu-ia-em-lote')), findsNothing);
       });
+    });
+
+    // F4 — miniatura da última imagem do contato na lista.
+    testWidgets('miniatura aparece quando há imagem e some quando não há', (
+      tester,
+    ) async {
+      responde([
+        pb(
+          id: 1,
+          nome: 'Com Imagem',
+          miniaturaUrl: 'https://r2.exemplo/media/t/1/image/a?X-Amz-Signature=1',
+        ),
+        pb(id: 2, nome: 'Sem Imagem'),
+      ]);
+      registrar();
+
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('miniatura-1')), findsOneWidget);
+      // Miniatura ausente: nada na linha (nem espaço reservado).
+      expect(find.byKey(const ValueKey('miniatura-2')), findsNothing);
+      // Em teste o `Image.network` falha: a miniatura some sem ícone de erro.
+      expect(find.byIcon(Icons.broken_image), findsNothing);
+    });
+
+    test('a URL da miniatura vem do servidor para o modelo', () async {
+      responde([pb(nome: 'Maria', miniaturaUrl: 'https://r2.exemplo/m.jpg')]);
+
+      final contatos = await ListarContatosDatasource(
+        client: client,
+      )(const ListarContatosParameters());
+
+      expect(contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
     });
 
     test('a URL da foto vem do servidor para o modelo', () async {

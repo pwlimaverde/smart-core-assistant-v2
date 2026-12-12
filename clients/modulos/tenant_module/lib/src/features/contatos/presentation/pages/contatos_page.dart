@@ -223,6 +223,15 @@ class _LinhaContato extends StatelessWidget {
               ],
             ),
           ),
+          // F4 — a última imagem que o contato mandou, quando há e quem lista
+          // pode ver a conversa. Sem imagem (ou URL que não abre), nada.
+          if (item.miniaturaUrl.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.md),
+            _MiniaturaDaImagem(
+              key: ValueKey('miniatura-${item.id}'),
+              url: item.miniaturaUrl,
+            ),
+          ],
           const SizedBox(width: AppSpacing.md),
           Text(
             _quando(item.ultimaInteracao),
@@ -265,6 +274,34 @@ class _LinhaContato extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// F4 — miniatura da última imagem do contato na lista.
+///
+/// A URL é assinada (vale 1 h): quando não abre, some em silêncio — a foto de
+/// perfil já pede a recarga da lista, e um ícone de erro no meio da linha não
+/// ajuda ninguém. A URL nunca vai para log.
+class _MiniaturaDaImagem extends StatelessWidget {
+  final String url;
+
+  const _MiniaturaDaImagem({super.key, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Última imagem enviada pelo contato',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Image.network(
+          url,
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
       ),
     );
   }

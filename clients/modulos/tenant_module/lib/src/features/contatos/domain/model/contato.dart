@@ -25,6 +25,10 @@ class Contato {
   /// automática em nenhuma conversa; o operador atende normalmente.
   final bool iaAtiva;
 
+  /// F4 — URL assinada (vale 1 h) da última imagem que o contato mandou.
+  /// Vazia sem imagem ou sem permissão de ver aquela conversa.
+  final String miniaturaUrl;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -36,6 +40,7 @@ class Contato {
     required this.cadastradoEm,
     this.fotoUrl = '',
     this.iaAtiva = true,
+    this.miniaturaUrl = '',
   });
 
   /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
@@ -50,6 +55,7 @@ class Contato {
     cadastradoEm: cadastradoEm,
     fotoUrl: fotoUrl,
     iaAtiva: iaAtiva,
+    miniaturaUrl: miniaturaUrl,
   );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,
