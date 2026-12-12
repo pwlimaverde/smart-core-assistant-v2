@@ -369,6 +369,22 @@ async fn processar_midia_expirada(state: &AppState) -> anyhow::Result<usize> {
             );
             continue;
         }
+        // F5 — a miniatura vai junto com a mídia. A falha aqui não segura a
+        // purga da mídia: só registra (o lifecycle do bucket é a rede de
+        // segurança, e a miniatura tem poucos KB).
+        if let Some(miniatura) = item
+            .get("arquivo_miniatura")
+            .and_then(|v| v.as_str())
+            .filter(|m| !m.is_empty())
+        {
+            if let Err(e) = publicar_media_purge(state, &tenant_id, miniatura).await {
+                tracing::error!(
+                    mensagem_id = mensagem_id,
+                    "scheduler: falha ao publicar a purga da miniatura: {:?}",
+                    e
+                );
+            }
+        }
 
         let acao_payload = serde_json::json!({ "mensagem_id": mensagem_id });
         let marcado = chamar_rpc(

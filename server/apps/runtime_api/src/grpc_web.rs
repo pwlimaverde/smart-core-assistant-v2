@@ -494,6 +494,12 @@ fn midia_do_item(item: &serde_json::Value) -> Option<ProtoMidiaMensagem> {
         size_bytes: m.get("size_bytes").and_then(|v| v.as_i64()).unwrap_or(0),
         seconds: m.get("seconds").and_then(|v| v.as_i64()).map(|v| v as i32),
         is_ptt: m.get("is_ptt").and_then(|v| v.as_bool()),
+        // F5 — mesma credencial temporária: não logar.
+        miniatura_url: m
+            .get("miniatura_url_assinada")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
@@ -532,7 +538,7 @@ async fn assinar_midias_da_pagina(
     // Chaves únicas, na ordem em que aparecem (a mesma mídia reenviada é a mesma
     // chave content-addressable: assina uma vez só).
     let mut vistas = std::collections::HashSet::new();
-    let itens: Vec<serde_json::Value> = blocos
+    let mut itens: Vec<serde_json::Value> = blocos
         .iter()
         .filter_map(|b| {
             let chave = b.get("chave").and_then(|v| v.as_str())?.trim();
@@ -546,6 +552,19 @@ async fn assinar_midias_da_pagina(
             Some(serde_json::json!({ "file_name": chave, "content_type": content_type }))
         })
         .collect();
+    // F5 — as miniaturas das imagens entram no mesmo lote (sempre JPEG).
+    for b in blocos.iter() {
+        let Some(chave) = b
+            .get("chave_miniatura")
+            .and_then(|v| v.as_str())
+            .and_then(chave_de_midia)
+        else {
+            continue;
+        };
+        if vistas.insert(chave.to_string()) {
+            itens.push(serde_json::json!({ "file_name": chave, "content_type": "image/jpeg" }));
+        }
+    }
     if itens.is_empty() {
         return true;
     }
@@ -568,8 +587,22 @@ async fn assinar_midias_da_pagina(
             .map(str::trim)
             .and_then(|c| urls.get(c))
             .cloned();
-        if let (Some(url), Some(obj)) = (url, bloco.as_object_mut()) {
-            obj.insert("url_assinada".to_string(), serde_json::Value::String(url));
+        let miniatura = bloco
+            .get("chave_miniatura")
+            .and_then(|v| v.as_str())
+            .and_then(chave_de_midia)
+            .and_then(|c| urls.get(c))
+            .cloned();
+        if let Some(obj) = bloco.as_object_mut() {
+            if let Some(url) = url {
+                obj.insert("url_assinada".to_string(), serde_json::Value::String(url));
+            }
+            if let Some(url) = miniatura {
+                obj.insert(
+                    "miniatura_url_assinada".to_string(),
+                    serde_json::Value::String(url),
+                );
+            }
         }
     }
     true
@@ -12985,6 +13018,25 @@ mod tests {
         let agendados = contatos_para_sincronizar_foto(&muitos);
         assert_eq!(agendados.len(), TETO_SYNC_FOTO_POR_LISTAGEM);
         assert_eq!(agendados.first(), Some(&1), "a ordem da lista é mantida");
+    }
+
+    /// F5 — a miniatura assinada acompanha a mídia; sem ela, o campo vem vazio.
+    #[test]
+    fn midia_da_thread_leva_a_miniatura_quando_assinada() {
+        let com = serde_json::json!({ "midia": {
+            "kind": "image",
+            "url_assinada": "https://r2/img?sig=1",
+            "miniatura_url_assinada": "https://r2/img-miniatura?sig=2",
+        }});
+        let m = midia_do_item(&com).unwrap();
+        assert_eq!(m.url_assinada, "https://r2/img?sig=1");
+        assert_eq!(m.miniatura_url, "https://r2/img-miniatura?sig=2");
+
+        let sem = serde_json::json!({ "midia": {
+            "kind": "image",
+            "url_assinada": "https://r2/img?sig=1",
+        }});
+        assert!(midia_do_item(&sem).unwrap().miniatura_url.is_empty());
     }
 
     #[test]

@@ -4056,6 +4056,62 @@ fn ponteiro_da_midia(
     })
 }
 
+/// F5 — chave da miniatura no R2: a da mídia com sufixo fixo. Fica no mesmo
+/// prefixo do tenant e da conexão, e a mesma imagem reenviada reaproveita o
+/// objeto (a chave da mídia já é o hash do conteúdo).
+fn chave_da_miniatura(file_key: &str) -> String {
+    format!("{file_key}-miniatura")
+}
+
+/// F5 — grava a miniatura JPEG da imagem (`JPEGThumbnail`) e devolve a chave.
+///
+/// Só imagem; miniatura ausente, grande demais (> 16 KB) ou que não é JPEG fica
+/// de fora com `debug` (o conteúdo nunca vai para log). Falha do storage não
+/// derruba nada: a mensagem segue sem miniatura.
+async fn gravar_miniatura(
+    state: &AppState,
+    tenant_str: &str,
+    file_key: &str,
+    media_type: &domain_whatsapp::MediaType,
+    media_payload: &serde_json::Value,
+    causation_id: &str,
+    traceparent: &str,
+) -> Option<String> {
+    if !matches!(media_type, domain_whatsapp::MediaType::Image) {
+        return None;
+    }
+    let bytes = match domain_whatsapp::miniatura::da_imagem(media_payload) {
+        domain_whatsapp::miniatura::Miniatura::Jpeg(b) => b,
+        domain_whatsapp::miniatura::Miniatura::Ausente => return None,
+        domain_whatsapp::miniatura::Miniatura::Descartada(motivo) => {
+            tracing::debug!(motivo, "miniatura da imagem descartada");
+            return None;
+        }
+    };
+    let chave = chave_da_miniatura(file_key);
+    let conteudo = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+    match chamar_rpc(
+        &state.storage_client,
+        tenant_str,
+        "PutFile",
+        serde_json::json!({
+            "file_name": chave,
+            "content_base64": conteudo,
+            "content_type": "image/jpeg",
+        }),
+        causation_id,
+        traceparent,
+    )
+    .await
+    {
+        Ok(_) => Some(chave),
+        Err(e) => {
+            tracing::warn!(erro = %e, "falha ao gravar a miniatura da imagem; segue sem ela");
+            None
+        }
+    }
+}
+
 /// Pipeline de mídia (N6.1/P2a): baixa o binário da mídia da Evolution (via
 /// `data_whatsapp`), grava no R2 (via `data_storage`, com `Content-Type`), grava
 /// **logo em seguida** o ponteiro + metadados na mensagem (via `data_postgres`) e
@@ -4232,10 +4288,27 @@ async fn processar_pipeline_midia(
     // transferência fica livre antes da IA.
     drop(vaga);
 
+    // 2a. F5 — a miniatura que o WhatsApp manda junto com a imagem vai ao R2 ao
+    // lado da mídia e entra no mesmo ponteiro: o chat a mostra enquanto a
+    // imagem completa baixa. Best-effort: sem ela, a bolha é a de sempre.
+    let chave_miniatura = gravar_miniatura(
+        state,
+        tenant_str,
+        &file_key,
+        &media_type,
+        &media_payload,
+        causation_id,
+        traceparent,
+    )
+    .await;
+
     // 2b. P2a — ponteiro + metadados na mensagem ANTES da IA, e aviso ao realtime:
     // a bolha mostra o anexo assim que ele existe. Se esta gravação falhar, a
     // segunda chamada (depois da IA) leva o ponteiro de novo.
-    let ponteiro = ponteiro_da_midia(&file_key, &mime, tamanho, &media_type, &media_payload);
+    let mut ponteiro = ponteiro_da_midia(&file_key, &mime, tamanho, &media_type, &media_payload);
+    if let Some(chave) = &chave_miniatura {
+        ponteiro["arquivo_miniatura"] = serde_json::json!(chave);
+    }
     let ponteiro_gravado = match chamar_rpc(
         &state.pg_client,
         tenant_str,
@@ -7507,6 +7580,166 @@ mod tests {
         pg_handle.abort();
         wa_handle.abort();
         st_handle.abort();
+    }
+
+    /// F5 — imagem com `JPEGThumbnail`: a miniatura sobe ao storage ao lado da
+    /// mídia (mesma chave com sufixo, `image/jpeg`) e entra no ponteiro.
+    #[tokio::test]
+    async fn pipeline_de_imagem_grava_a_miniatura_e_a_poe_no_ponteiro() {
+        let _guard = WORKER_TEST_MUTEX.lock().await;
+        let pg_addr = "tcp://127.0.0.1:29452";
+        let wa_addr = "tcp://127.0.0.1:29453";
+        let st_addr = "tcp://127.0.0.1:29454";
+        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", pg_addr);
+        std::env::set_var("SMARTCORE_DATA_WHATSAPP_ENDPOINT", wa_addr);
+        std::env::set_var("SMARTCORE_DATA_STORAGE_ENDPOINT", st_addr);
+
+        let anexos: Arc<std::sync::Mutex<Vec<serde_json::Value>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let anexos_c = anexos.clone();
+        let puts: Arc<std::sync::Mutex<Vec<serde_json::Value>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let puts_c = puts.clone();
+
+        let pg_server = Server::new(Endpoint::parse(pg_addr).unwrap(), "flatbuffers")
+            .route("ResolverConfigIa", |env| {
+                Box::pin(async move {
+                    let reply = serde_json::json!({ "transcription_enabled": false });
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: serde_json::to_vec(&reply).unwrap(),
+                        ..env
+                    }
+                })
+            })
+            .route("AnexarAnaliseMidia", move |env| {
+                let anexos = anexos_c.clone();
+                Box::pin(async move {
+                    let payload: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    anexos.lock().unwrap().push(payload);
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: serde_json::to_vec(&serde_json::json!({ "status": "ok" }))
+                            .unwrap(),
+                        ..env
+                    }
+                })
+            });
+        let wa_server = Server::new(Endpoint::parse(wa_addr).unwrap(), "flatbuffers").route(
+            "DownloadWhatsappMedia",
+            |env| {
+                Box::pin(async move {
+                    let reply = serde_json::json!({ "base64": "QUJD", "mime_type": "image/jpeg" });
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: serde_json::to_vec(&reply).unwrap(),
+                        ..env
+                    }
+                })
+            },
+        );
+        let st_server = Server::new(Endpoint::parse(st_addr).unwrap(), "flatbuffers").route(
+            "PutFile",
+            move |env| {
+                let puts = puts_c.clone();
+                Box::pin(async move {
+                    let mut payload: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    // O conteúdo não interessa ao teste; só a chave e o tipo.
+                    payload["content_base64"] = serde_json::Value::Null;
+                    puts.lock().unwrap().push(payload);
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: serde_json::to_vec(&serde_json::json!({ "uri": "r2://k" }))
+                            .unwrap(),
+                        ..env
+                    }
+                })
+            },
+        );
+
+        let pg_handle = tokio::spawn(async move { pg_server.run().await.unwrap() });
+        let wa_handle = tokio::spawn(async move { wa_server.run().await.unwrap() });
+        let st_handle = tokio::spawn(async move { st_server.run().await.unwrap() });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let pg_client = Arc::new(transport::conectar_cliente("data_postgres").await.unwrap());
+        let whatsapp_client = Arc::new(transport::conectar_cliente("data_whatsapp").await.unwrap());
+        let storage_client = Arc::new(transport::conectar_cliente("data_storage").await.unwrap());
+        let state = AppState {
+            redis_conn: None,
+            bus_conn: None,
+            audit_logger: observability::AuditLogger::new_dummy("worker"),
+            pg_client,
+            whatsapp_client,
+            storage_client,
+            ia_client: Arc::new(ia_engine::MockIaEngineClient::new()),
+            fluxos_cache: FluxosCache::novo(),
+            ia_client_jev: None,
+            intents_cache: IntentsCache::novo(),
+        };
+
+        // JPEG mínimo (FF D8 FF E0 …) em base64, como a evolution-go manda.
+        let miniatura = "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==";
+        let sub = serde_json::json!({
+            "url": "http://x/i.jpg",
+            "mimetype": "image/jpeg",
+            "JPEGThumbnail": miniatura,
+        });
+        let tenant = Uuid::new_v4();
+        let raw_event = serde_json::json!({
+            "data": {
+                "key": { "remoteJid": "5511999998888@s.whatsapp.net", "id": "MSGI" },
+                "message": { "imageMessage": sub.clone() }
+            }
+        });
+
+        processar_pipeline_midia(
+            &state,
+            tenant,
+            &tenant.to_string(),
+            42,
+            99,
+            9,
+            domain_whatsapp::MediaType::Image,
+            Some("image/jpeg".to_string()),
+            sub,
+            &raw_event,
+            "causation-3",
+            "00-trace-pipe-03-01",
+            false,
+        )
+        .await;
+
+        let puts = puts.lock().unwrap().clone();
+        assert_eq!(puts.len(), 2, "mídia e miniatura: {puts:?}");
+        let chave_midia = puts[0]["file_name"].as_str().unwrap().to_string();
+        let chave_mini = puts[1]["file_name"].as_str().unwrap().to_string();
+        assert_eq!(chave_mini, format!("{chave_midia}-miniatura"));
+        assert_eq!(puts[1]["content_type"].as_str(), Some("image/jpeg"));
+        let anexos = anexos.lock().unwrap().clone();
+        assert!(!anexos.is_empty());
+        assert_eq!(
+            anexos[0]["arquivo_midia"].as_str(),
+            Some(chave_midia.as_str())
+        );
+        assert_eq!(
+            anexos[0]["arquivo_miniatura"].as_str(),
+            Some(chave_mini.as_str())
+        );
+
+        pg_handle.abort();
+        wa_handle.abort();
+        st_handle.abort();
+    }
+
+    #[test]
+    fn imagem_sem_miniatura_nao_gera_chave_e_a_chave_tem_sufixo_fixo() {
+        assert_eq!(
+            chave_da_miniatura("media/t/1/image/h"),
+            "media/t/1/image/h-miniatura"
+        );
     }
 
     /// N6.4 (passo 4) — kill-switch de transcrição POR TENANT: com a flag desligada,

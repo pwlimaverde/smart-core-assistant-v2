@@ -1948,6 +1948,7 @@ const MidiaMensagem$json = {
       '17': true
     },
     {'1': 'is_ptt', '3': 7, '4': 1, '5': 8, '9': 1, '10': 'isPtt', '17': true},
+    {'1': 'miniatura_url', '3': 8, '4': 1, '5': 9, '10': 'miniaturaUrl'},
   ],
   '8': [
     {'1': '_seconds'},
@@ -1960,8 +1961,8 @@ final $typed_data.Uint8List midiaMensagemDescriptor = $convert.base64Decode(
     'Cg1NaWRpYU1lbnNhZ2VtEhIKBGtpbmQYASABKAlSBGtpbmQSIQoMdXJsX2Fzc2luYWRhGAIgAS'
     'gJUgt1cmxBc3NpbmFkYRIaCghtaW1ldHlwZRgDIAEoCVIIbWltZXR5cGUSGgoIZmlsZW5hbWUY'
     'BCABKAlSCGZpbGVuYW1lEh0KCnNpemVfYnl0ZXMYBSABKANSCXNpemVCeXRlcxIdCgdzZWNvbm'
-    'RzGAYgASgFSABSB3NlY29uZHOIAQESGgoGaXNfcHR0GAcgASgISAFSBWlzUHR0iAEBQgoKCF9z'
-    'ZWNvbmRzQgkKB19pc19wdHQ=');
+    'RzGAYgASgFSABSB3NlY29uZHOIAQESGgoGaXNfcHR0GAcgASgISAFSBWlzUHR0iAEBEiMKDW1p'
+    'bmlhdHVyYV91cmwYCCABKAlSDG1pbmlhdHVyYVVybEIKCghfc2Vjb25kc0IJCgdfaXNfcHR0');
 
 @$core.Deprecated('Use mensagemThreadDescriptor instead')
 const MensagemThread$json = {

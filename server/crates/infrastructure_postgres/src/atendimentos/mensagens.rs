@@ -53,6 +53,11 @@ pub struct Mensagem {
     #[sqlx(default)]
     #[serde(default)]
     pub midia_purgada_em: Option<DateTime<Utc>>,
+    /// F5 — chave no R2 da miniatura JPEG da imagem (`JPEGThumbnail`). Vale
+    /// enquanto a mídia vale: purgada junto (`midia_purgada_em`).
+    #[sqlx(default)]
+    #[serde(default)]
+    pub arquivo_miniatura: Option<String>,
 }
 
 /// P2a — o que o pipeline de mídia grava numa mensagem já persistida.
@@ -74,6 +79,8 @@ pub struct AnexoMidia {
     /// Nota de voz (PTT) do WhatsApp. Não tem coluna própria: vai para
     /// `metadados.ptt`, de onde a leitura da thread monta o `is_ptt` da mídia.
     pub is_ptt: Option<bool>,
+    /// F5 — chave no R2 da miniatura JPEG da imagem.
+    pub arquivo_miniatura: Option<String>,
 }
 
 /// Dados de criação de uma mensagem no thread de um atendimento.
@@ -310,7 +317,7 @@ impl MensagemRepository for PostgresMensagemRepository {
                          resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                          arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                          quoted_preview, status_envio, data_entregue, data_lida,
-                         mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em"#,
+                         mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura"#,
         )
         .bind(ctx.tenant_id)
         .bind(nova.atendimento_id)
@@ -342,7 +349,7 @@ impl MensagemRepository for PostgresMensagemRepository {
                       resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                       arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                       quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em
+                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
                FROM oraculo_mensagem
                WHERE tenant_id = $1 AND message_id_whatsapp = $2
                ORDER BY id DESC
@@ -372,7 +379,7 @@ impl MensagemRepository for PostgresMensagemRepository {
                       resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                       arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                       quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em
+                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
                FROM oraculo_mensagem
                WHERE tenant_id = $1 AND atendimento_id = $2
                ORDER BY timestamp ASC, id ASC
@@ -482,7 +489,8 @@ impl MensagemRepository for PostgresMensagemRepository {
                       m.resposta_bot, m.intent_detectado, m.entidades_extraidas, m.confianca_resposta,
                       m.arquivo_midia, m.analise_midia, m.resumo_midia, m.gerado_por_ia, m.mensagem_citada_id,
                       m.quoted_preview, m.status_envio, m.data_entregue, m.data_lida,
-                      m.mimetype_midia, m.nome_arquivo_midia, m.tamanho_midia
+                      m.mimetype_midia, m.nome_arquivo_midia, m.tamanho_midia,
+                      m.arquivo_miniatura
                FROM oraculo_mensagem m
                LEFT JOIN tenants_subscription s ON s.tenant_id = m.tenant_id
                LEFT JOIN tenants_plan p ON p.id = s.plan_id
@@ -770,7 +778,8 @@ impl MensagemRepository for PostgresMensagemRepository {
                    metadados = CASE
                        WHEN $9::boolean IS NULL THEN metadados
                        ELSE jsonb_set(COALESCE(metadados, '{}'::jsonb), '{ptt}', to_jsonb($9::boolean))
-                   END
+                   END,
+                   arquivo_miniatura  = COALESCE($10, arquivo_miniatura)
                WHERE tenant_id = $1 AND id = $2"#,
         )
         .bind(ctx.tenant_id)
@@ -782,6 +791,7 @@ impl MensagemRepository for PostgresMensagemRepository {
         .bind(anexo.tamanho_midia)
         .bind(anexo.nome_arquivo_midia.as_deref())
         .bind(anexo.is_ptt)
+        .bind(anexo.arquivo_miniatura.as_deref())
         .execute(&mut **tx)
         .await?;
         Ok(())
@@ -952,7 +962,7 @@ pub async fn listar_anteriores_a(
                       resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                       arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                       quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em
+                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
                  FROM oraculo_mensagem
                 WHERE tenant_id = $1 AND atendimento_id = $2 AND id < $3
                 ORDER BY timestamp DESC, id DESC
