@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, email)\n               VALUES ($1, $2, $3, $4)\n               RETURNING id, tenant_id, telefone, nome_contato, slug, email,\n                         nome_perfil_whatsapp, data_cadastro, ultima_interacao,\n                         ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes",
+  "query": "INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, email, ia_ativa)\n               VALUES ($1, $2, $3, $4,\n                       COALESCE((SELECT ia_contato_novo FROM tenants_tenantconfig\n                                  WHERE tenant_id = $1), FALSE))\n               RETURNING id, tenant_id, telefone, nome_contato, slug, email,\n                         nome_perfil_whatsapp, data_cadastro, ultima_interacao,\n                         ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes",
   "describe": {
     "columns": [
       {
@@ -207,5 +207,5 @@
       true
     ]
   },
-  "hash": "a4912b3e12ebececc5fd25d7c919bb0a9f15c9020c085ef5c276ee02c16fbee8"
+  "hash": "a77b1127230924a21103efe2e041aad879cb7218243c5f43c68d80b377dbdf92"
 }

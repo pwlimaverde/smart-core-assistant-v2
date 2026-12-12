@@ -299,7 +299,7 @@ impl OperacionalStore for PgOperacionalStore {
              vector_distance_threshold, confianca_minima_transferencia, confianca_minima_automatica, api_keys, \
              entity_types, prompts, brand_name, primary_color, secondary_color, timezone, language_code, \
              analise_previa_habilitada, pesquisa_satisfacao_ativa, msg_pesquisa_satisfacao, \
-             minutos_inatividade_encerra, transcription_enabled \
+             minutos_inatividade_encerra, transcription_enabled, ia_contato_novo \
              FROM tenants_tenantconfig WHERE tenant_id = $1",
         )
         .bind(tenant_id)
@@ -412,6 +412,8 @@ impl OperacionalStore for PgOperacionalStore {
             "pesquisa_satisfacao_efetiva": pesquisa_satisfacao_efetiva,
             "analise_previa_efetiva": analise_previa_efetiva,
             "transcricao_efetiva": transcricao_efetiva,
+            // F2 (decisão 13) — padrão da IA no contato novo.
+            "ia_contato_novo": row.get::<bool, _>("ia_contato_novo"),
         })))
     }
 

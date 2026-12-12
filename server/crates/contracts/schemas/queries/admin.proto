@@ -94,6 +94,10 @@ message GetTenantConfigResponse {
   optional bool pesquisa_satisfacao_efetiva = 36;
   optional bool analise_previa_efetiva = 37;
   optional bool transcricao_efetiva = 38;
+  // F2 (decisão 13) — a IA nasce ligada no contato novo? Fábrica FALSE;
+  // tenants que existiam antes da 0056 vieram com TRUE. Não muda contato
+  // existente. Ausente = servidor anterior ao campo.
+  optional bool ia_contato_novo = 39;
 }
 
 message UpdateTenantConfigRequest {
@@ -147,6 +151,8 @@ message UpdateMyConfigAvancadaRequest {
   // 0 ou negativo = volta a herdar o global.
   optional int32 minutos_inatividade_encerra = 11;
   optional bool transcription_enabled = 12;
+  // F2 (decisão 13) — padrão da IA no contato novo. Ausente = não mexe.
+  optional bool ia_contato_novo = 13;
 }
 
 message UpdateTenantConfigResponse {
@@ -571,6 +577,8 @@ message ObterContatoDoAtendimentoResponse {
   int32 cliente_id = 10;
   string cliente_nome = 11;
   repeated string campos_pela_ia = 12; // ex.: email, preenchido pela conversa
+  // F2 — a IA responde a este contato? Ausente = servidor anterior (ligada).
+  optional bool ia_ativa = 13;
 }
 
 message ListAtendimentosRequest {
@@ -1582,6 +1590,8 @@ service AdminService {
   // sem saída — não há como ver o estado, reconectar nem trocar de aparelho.
   rpc ListMyWhatsappInstances(ListMyWhatsappInstancesRequest) returns (ListMyWhatsappInstancesResponse);
   rpc DefinirRespostaBotInstancia(DefinirRespostaBotInstanciaRequest) returns (DefinirRespostaBotInstanciaResponse);
+  // F2 — interruptor da IA por contato (escopo `clientes:write`).
+  rpc DefinirIaDoContato(DefinirIaDoContatoRequest) returns (SimpleOkResponse);
   rpc DefinirBotDaConversa(DefinirBotDaConversaRequest) returns (DefinirBotDaConversaResponse);
   // B6 (N9/E4): abrir a conversa e chegar ao fim dela marca o que o contato mandou.
   rpc MarcarAtendimentoLido(MarcarAtendimentoLidoRequest) returns (MarcarAtendimentoLidoResponse);
@@ -1800,6 +1810,17 @@ message MyContato {
   // URL assinada do avatar no R2 (TTL de 3600 s). Vazia quando não há foto
   // ou o storage falhou: o app mostra as iniciais.
   string foto_url = 12;
+  // F2 — a IA responde a este contato? `optional`: servidor anterior não manda
+  // o campo, e o app trata a ausência como "ligada" (o estado de todo contato
+  // antes da coluna existir).
+  optional bool ia_ativa = 13;
+}
+
+// F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.
+message DefinirIaDoContatoRequest {
+  int32 id = 1;
+  // Sem default no servidor: "não mandou" é erro de contrato, não "desligue".
+  bool habilitado = 2;
 }
 
 // --- N9 E13: campos do cartao de atendimento -----------------------------

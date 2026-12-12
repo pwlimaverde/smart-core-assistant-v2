@@ -468,6 +468,7 @@ async fn main() -> anyhow::Result<()> {
     let s_contato_criar = state_clone.clone();
     let s_contato_update = state_clone.clone();
     let s_contato_ativo = state_clone.clone();
+    let s_contato_ia = state_clone.clone();
     let s_excluir_item = state_clone.clone();
     let s_item_ativo = state_clone.clone();
     let s_excluidos = state_clone.clone();
@@ -1380,6 +1381,13 @@ async fn main() -> anyhow::Result<()> {
             let state = s_contato_update.clone();
             Box::pin(async move {
                 handler_update_contato(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        .route("DefinirIaDoContato", move |env| {
+            let state = s_contato_ia.clone();
+            Box::pin(async move {
+                handler_definir_ia_do_contato(state.cliente.as_ref(), state.audit.as_ref(), env)
+                    .await
             })
         })
         .route("DefinirContatoAtivo", move |env| {
@@ -3789,7 +3797,7 @@ async fn handler_resolve_atendimento_para_contato(
         .resolver_atendimento_para_contato(&ctx, phone, push_name)
         .await
     {
-        Ok((contato_id, atendimento, is_new)) => {
+        Ok((contato_id, atendimento, is_new, contato_ia_ativa)) => {
             // Sem este vínculo o envio do atendente não sabe por qual conexão
             // responder e a mensagem vai para dead-letter. Falhar aqui não pode
             // perder a mensagem recebida: só registra e segue.
@@ -3815,6 +3823,8 @@ async fn handler_resolve_atendimento_para_contato(
                     "atendimento_id": atendimento.id,
                     "bot_pode_atender": atendimento.bot_pode_atender,
                     "instancia_responde_bot": instancia_responde_bot,
+                    // F2 — barreira do contato (`oraculo_contato.ia_ativa`).
+                    "contato_ia_ativa": contato_ia_ativa,
                     "atendente_humano_id": atendimento.atendente_humano_id,
                     "is_new": is_new,
                 }),
@@ -7782,6 +7792,64 @@ async fn handler_definir_contato_ativo(
     }
 }
 
+/// F2 — liga ou desliga a IA de um contato (`DefinirIaDoContato`).
+///
+/// No molde do `DefinirRespostaBotInstancia`: `habilitado` sem default
+/// (ausente é erro de contrato, não "desligue"), contato inexistente ou de
+/// outro tenant responde igual, e a auditoria `contato.ia_alterada` sai só
+/// quando algo mudou. Nada de telefone ou nome na trilha nem no span.
+#[tracing::instrument(skip_all, fields(rpc = "DefinirIaDoContato", tenant_id = %env.tenant_id))]
+async fn handler_definir_ia_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let id = payload.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    if id <= 0 {
+        return erro(
+            error_core::AppError::Validation("contato não informado".into()),
+            &env,
+        );
+    }
+    let Some(habilitado) = payload.get("habilitado").and_then(|v| v.as_bool()) else {
+        return erro(
+            error_core::AppError::Validation("habilitado ausente".into()),
+            &env,
+        );
+    };
+
+    let ctx = contexto_do_envelope(&env);
+    match store.definir_ia_do_contato(&ctx, id, habilitado).await {
+        Ok(true) => {
+            audit
+                .publish(
+                    &env,
+                    "contato.ia_alterada",
+                    if habilitado {
+                        format!("IA LIGADA para o contato {id}")
+                    } else {
+                        format!("IA DESLIGADA para o contato {id}")
+                    },
+                    serde_json::json!({ "contato_id": id, "habilitado": habilitado }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "DefinirIaDoContatoReply",
+                serde_json::json!({ "sucesso": true, "habilitado": habilitado }),
+            )
+        }
+        // Contato de outro tenant (ou inexistente) responde o mesmo: quem
+        // chuta um id não descobre se ele existe.
+        Ok(false) => erro(
+            error_core::AppError::Validation("contato não encontrado".into()),
+            &env,
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
 // --- Exclusão definitiva (doc 39) ---
 //
 // Excluir é definitivo para o usuário: o item some do painel, das seleções, da
@@ -10378,6 +10446,7 @@ async fn handler_update_config_avancada(
             .and_then(|v| v.as_i64())
             .map(|v| v as i32),
         transcription_enabled: booleano("transcription_enabled"),
+        ia_contato_novo: booleano("ia_contato_novo"),
     };
     // Prompt inválido é erro de quem pediu, não do banco: valida antes.
     if let Err(msg) = ca::mesclar_prompts(&serde_json::json!({}), &pedido.prompts) {
@@ -13365,7 +13434,7 @@ mod tests_atendimento_cliente_unit {
         store
             .expect_resolver_atendimento_para_contato()
             .times(1)
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), false)));
+            .returning(|_, _, _| Ok((569, atendimento_fake(466), false, true)));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp
             .expect_buscar_instancia()
@@ -13393,7 +13462,7 @@ mod tests_atendimento_cliente_unit {
         let mut store = MockAtendimentoStore::new();
         store
             .expect_resolver_atendimento_para_contato()
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), false)));
+            .returning(|_, _, _| Ok((569, atendimento_fake(466), false, true)));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp
             .expect_buscar_instancia()
@@ -13419,7 +13488,7 @@ mod tests_atendimento_cliente_unit {
         let mut store = MockAtendimentoStore::new();
         store
             .expect_resolver_atendimento_para_contato()
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), true)));
+            .returning(|_, _, _| Ok((569, atendimento_fake(466), true, false)));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp.expect_vincular_contato().times(0);
         let env = envelope_com_payload(
@@ -15846,5 +15915,106 @@ mod tests_exclusao_unit {
         let resp = handler_listar_excluidos(&store, env).await;
 
         assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+}
+
+/// F2 — `DefinirIaDoContato`: validação, auditoria só quando muda e a mesma
+/// resposta para inexistente e de outro tenant.
+#[cfg(test)]
+mod tests_ia_do_contato_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockClienteStore};
+
+    fn envelope(payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: "DefinirIaDoContato".to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            auth_user_id: 7,
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn habilitado_ausente_e_erro_de_contrato_sem_tocar_o_banco() {
+        let mut store = MockClienteStore::new();
+        store.expect_definir_ia_do_contato().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp =
+            handler_definir_ia_do_contato(&store, &audit, envelope(serde_json::json!({ "id": 5 })))
+                .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.error.unwrap().code, "VALIDATION_FAILED");
+    }
+
+    #[tokio::test]
+    async fn contato_ausente_e_recusado() {
+        let mut store = MockClienteStore::new();
+        store.expect_definir_ia_do_contato().never();
+        let audit = MockAuditPort::new();
+
+        let resp = handler_definir_ia_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "habilitado": false })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    #[tokio::test]
+    async fn desligar_grava_e_audita_uma_vez_sem_pii() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_do_contato()
+            .withf(|_, id, habilitado| *id == 5 && !*habilitado)
+            .times(1)
+            .returning(|_, _, _| Ok(true));
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, meta| {
+                evento == "contato.ia_alterada"
+                    && meta["contato_id"] == 5
+                    && meta["habilitado"] == false
+                    && meta.as_object().map(|m| m.len()) == Some(2)
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+
+        let resp = handler_definir_ia_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "id": 5, "habilitado": false })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    #[tokio::test]
+    async fn contato_de_outro_tenant_responde_como_inexistente_sem_auditoria() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_do_contato()
+            .times(1)
+            .returning(|_, _, _| Ok(false));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_ia_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "id": 99, "habilitado": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert!(resp.error.unwrap().message.contains("não encontrado"));
     }
 }

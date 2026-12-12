@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato)\n               VALUES ($1, $2, $3)\n               ON CONFLICT (tenant_id, telefone) WHERE excluido_em IS NULL DO UPDATE\n                   SET nome_contato = COALESCE(EXCLUDED.nome_contato, oraculo_contato.nome_contato),\n                       ultima_interacao = NOW()\n               RETURNING id, tenant_id, telefone, nome_contato, slug, email,\n                         nome_perfil_whatsapp, data_cadastro, ultima_interacao,\n                         ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes",
+  "query": "INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, ia_ativa)\n               VALUES ($1, $2, $3,\n                       COALESCE((SELECT ia_contato_novo FROM tenants_tenantconfig\n                                  WHERE tenant_id = $1), FALSE))\n               ON CONFLICT (tenant_id, telefone) WHERE excluido_em IS NULL DO UPDATE\n                   SET nome_contato = COALESCE(EXCLUDED.nome_contato, oraculo_contato.nome_contato),\n                       ultima_interacao = NOW()\n               RETURNING id, tenant_id, telefone, nome_contato, slug, email,\n                         nome_perfil_whatsapp, data_cadastro, ultima_interacao,\n                         ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes",
   "describe": {
     "columns": [
       {
@@ -206,5 +206,5 @@
       true
     ]
   },
-  "hash": "5357c73419d91b25232ef3bdc55081517c96db2772e798e6cf84c2411521d403"
+  "hash": "ca4aeb92afe0642bb820f49d8618e920dae2e39f0a50bd2c68ec48ba3248797d"
 }

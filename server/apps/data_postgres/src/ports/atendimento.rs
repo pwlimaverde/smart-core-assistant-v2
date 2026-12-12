@@ -524,12 +524,15 @@ pub trait AtendimentoStore: Send + Sync {
     async fn contar_conversas_abertas_hoje(&self, ctx: &RequestContext) -> Result<i64, DbError>;
 
     /// Busca ou cria um contato pelo telefone, e busca ou cria um atendimento ativo para esse contato.
+    ///
+    /// Devolve `(contato_id, atendimento, é_novo, ia_ativa_do_contato)`; o
+    /// último é a barreira do contato do worker (F2).
     async fn resolver_atendimento_para_contato(
         &self,
         ctx: &RequestContext,
         telefone: &str,
         push_name: Option<String>,
-    ) -> Result<(i32, Atendimento, bool), DbError>;
+    ) -> Result<(i32, Atendimento, bool, bool), DbError>;
 
     /// Atualiza o status de leitura/entrega de uma mensagem pelo ID do WhatsApp.
     /// Devolve `(mensagem_id, atendimento_id)` da linha atualizada (P1.1-B).

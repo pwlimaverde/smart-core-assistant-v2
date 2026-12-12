@@ -754,3 +754,198 @@ async fn test_lista_de_contatos_traz_a_verificacao_da_foto() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F2 — liga o padrão de IA do contato novo do tenant pela configuração
+/// avançada (o mesmo caminho do painel).
+async fn definir_padrao_ia_contato_novo(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: uuid::Uuid,
+    valor: bool,
+) {
+    use infrastructure_postgres::tenants::config_avancada::{atualizar, ConfigAvancada};
+    atualizar(
+        tx,
+        tenant_id,
+        &ConfigAvancada {
+            ia_contato_novo: Some(valor),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("falha ao gravar o padrão de IA do contato novo");
+}
+
+async fn ia_de(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ctx: &infrastructure_postgres::RequestContext,
+    contato_id: i32,
+) -> Option<bool> {
+    infrastructure_postgres::clientes::contatos::ia_ativa_do_contato(tx, ctx, contato_id)
+        .await
+        .unwrap()
+}
+
+/// F2 (decisão 13) — o contato NOVO nasce com a IA conforme o padrão do
+/// tenant; tenant sem linha de configuração é fábrica (desligada); contato
+/// existente nunca muda de estado ao receber mensagem.
+#[tokio::test]
+async fn test_contato_novo_nasce_com_o_padrao_de_ia_do_tenant() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    // Tenant sem linha de configuração: fábrica, desligada.
+    let sem_config = criar_tenant_para_teste(&mut tx, "Tenant F2 sem config").await;
+    configurar_tenant_transacao(&mut tx, sem_config.id).await;
+    let ctx = criar_contexto_teste(sem_config.id);
+    let c = repo
+        .salvar(&mut tx, &ctx, "5511900000001", None)
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx, c.id).await, Some(false));
+
+    // Tenant com o padrão desligado: salvar e criar_manual nascem desligados.
+    let desligado = criar_tenant_para_teste(&mut tx, "Tenant F2 desligado").await;
+    configurar_tenant_transacao(&mut tx, desligado.id).await;
+    definir_padrao_ia_contato_novo(&mut tx, desligado.id, false).await;
+    let ctx_d = criar_contexto_teste(desligado.id);
+    let pela_mensagem = repo
+        .salvar(&mut tx, &ctx_d, "5511900000002", None)
+        .await
+        .unwrap();
+    let manual = repo
+        .criar_manual(&mut tx, &ctx_d, "5511900000003", Some("Manual"), None)
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_d, pela_mensagem.id).await, Some(false));
+    assert_eq!(ia_de(&mut tx, &ctx_d, manual.id).await, Some(false));
+
+    // A nova mensagem do mesmo contato (ON CONFLICT) não liga a IA dele.
+    repo.salvar(&mut tx, &ctx_d, "5511900000002", Some("Nome"))
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_d, pela_mensagem.id).await, Some(false));
+
+    // Mudar o padrão do tenant não altera contato existente.
+    definir_padrao_ia_contato_novo(&mut tx, desligado.id, true).await;
+    assert_eq!(ia_de(&mut tx, &ctx_d, pela_mensagem.id).await, Some(false));
+    assert_eq!(ia_de(&mut tx, &ctx_d, manual.id).await, Some(false));
+
+    // Com o padrão ligado, o contato novo nasce ligado (salvar e manual).
+    let novo = repo
+        .salvar(&mut tx, &ctx_d, "5511900000004", None)
+        .await
+        .unwrap();
+    let novo_manual = repo
+        .criar_manual(&mut tx, &ctx_d, "5511900000005", None, None)
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_d, novo.id).await, Some(true));
+    assert_eq!(ia_de(&mut tx, &ctx_d, novo_manual.id).await, Some(true));
+
+    // ...e a mensagem seguinte (ON CONFLICT) não desliga um contato ligado,
+    // mesmo depois de o padrão voltar a FALSE.
+    definir_padrao_ia_contato_novo(&mut tx, desligado.id, false).await;
+    repo.salvar(&mut tx, &ctx_d, "5511900000004", None)
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_d, novo.id).await, Some(true));
+
+    // RLS: o padrão ligado do tenant A não vale para o tenant B (sem config).
+    let tenant_a = criar_tenant_para_teste(&mut tx, "Tenant F2 A").await;
+    configurar_tenant_transacao(&mut tx, tenant_a.id).await;
+    definir_padrao_ia_contato_novo(&mut tx, tenant_a.id, true).await;
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F2 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    let do_b = repo
+        .salvar(&mut tx, &ctx_b, "5511900000006", None)
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_b, do_b.id).await, Some(false));
+
+    tx.rollback().await.unwrap();
+}
+
+/// F2 — o interruptor por contato: grava, aparece na lista e respeita a RLS
+/// (o tenant B não altera o contato do tenant A, e a resposta é a mesma de
+/// um id inexistente).
+#[tokio::test]
+async fn test_definir_ia_do_contato_com_rls() {
+    use infrastructure_postgres::clientes::contatos::definir_ia;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    let tenant_a = criar_tenant_para_teste(&mut tx, "Tenant F2 RLS A").await;
+    configurar_tenant_transacao(&mut tx, tenant_a.id).await;
+    definir_padrao_ia_contato_novo(&mut tx, tenant_a.id, true).await;
+    let ctx_a = criar_contexto_teste(tenant_a.id);
+    let contato = repo
+        .salvar(&mut tx, &ctx_a, "5511911112222", Some("Cliente A"))
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx_a, contato.id).await, Some(true));
+
+    assert!(definir_ia(&mut tx, &ctx_a, contato.id, false)
+        .await
+        .unwrap());
+    assert_eq!(ia_de(&mut tx, &ctx_a, contato.id).await, Some(false));
+    let lista = repo
+        .listar_por_tenant(&mut tx, &ctx_a, None, 50)
+        .await
+        .unwrap();
+    let linha = lista.iter().find(|c| c.id == contato.id).unwrap();
+    assert!(!linha.ia_ativa, "a lista mostra a IA desligada");
+    let json = serde_json::to_value(linha).unwrap();
+    assert_eq!(json["ia_ativa"], serde_json::json!(false));
+
+    // Id inexistente: false, sem erro.
+    assert!(!definir_ia(&mut tx, &ctx_a, i32::MAX, true).await.unwrap());
+
+    // Tenant B tenta religar o contato do A: não acha, e o A fica desligado.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F2 RLS B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert!(!definir_ia(&mut tx, &ctx_b, contato.id, true).await.unwrap());
+    assert_eq!(ia_de(&mut tx, &ctx_b, contato.id).await, None);
+    configurar_tenant_transacao(&mut tx, tenant_a.id).await;
+    assert_eq!(ia_de(&mut tx, &ctx_a, contato.id).await, Some(false));
+
+    // Sem `clientes:write` (nem admin) não altera.
+    let leitor = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["clientes:read".into()],
+        ..criar_contexto_teste(tenant_a.id)
+    };
+    assert!(definir_ia(&mut tx, &leitor, contato.id, true)
+        .await
+        .is_err());
+
+    tx.rollback().await.unwrap();
+}
+
+/// F2 — a fábrica da coluna: uma linha que nenhum caminho de código decidir
+/// nasce com a IA desligada, e o padrão do tenant nasce desligado.
+#[tokio::test]
+async fn test_fabrica_da_ia_do_contato_e_desligada() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+
+    let padroes: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT table_name::text, column_default::text
+           FROM information_schema.columns
+          WHERE (table_name = 'oraculo_contato' AND column_name = 'ia_ativa')
+             OR (table_name = 'tenants_tenantconfig' AND column_name = 'ia_contato_novo')
+          ORDER BY table_name",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(padroes.len(), 2, "as duas colunas existem: {padroes:?}");
+    for (tabela, padrao) in padroes {
+        assert_eq!(padrao.as_deref(), Some("false"), "fábrica de {tabela}");
+    }
+
+    tx.rollback().await.unwrap();
+}

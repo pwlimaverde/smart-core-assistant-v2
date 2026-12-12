@@ -39,6 +39,8 @@ pub struct ContatoDaLista {
     /// F1 — última verificação da foto no provedor. `None` = nunca: a lista
     /// pede a sincronização (com teto por listagem, no `runtime_api`).
     pub foto_verificada_em: Option<DateTime<Utc>>,
+    /// F2 — a IA responde a este contato? (`oraculo_contato.ia_ativa`)
+    pub ia_ativa: bool,
 }
 
 impl std::ops::Deref for ContatoDaLista {
@@ -242,10 +244,16 @@ impl ContatoRepository for PostgresContatoRepository {
         let gravado = telefone_gravado(tx, ctx, telefone, None).await?;
         let telefone = gravado.as_deref().unwrap_or(telefone);
         // ON CONFLICT atualiza apenas nome_contato e ultima_interacao
+        // F2 — o contato NOVO nasce com a IA conforme o padrão do tenant
+        // (`ia_contato_novo`, fábrica desligada; tenant sem linha de
+        // configuração = fábrica). O `DO UPDATE` não toca `ia_ativa`: contato
+        // que já existe nunca muda de estado por receber mensagem.
         let row = sqlx::query_as!(
             Contato,
-            r#"INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato)
-               VALUES ($1, $2, $3)
+            r#"INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, ia_ativa)
+               VALUES ($1, $2, $3,
+                       COALESCE((SELECT ia_contato_novo FROM tenants_tenantconfig
+                                  WHERE tenant_id = $1), FALSE))
                ON CONFLICT (tenant_id, telefone) WHERE excluido_em IS NULL DO UPDATE
                    SET nome_contato = COALESCE(EXCLUDED.nome_contato, oraculo_contato.nome_contato),
                        ultima_interacao = NOW()
@@ -285,10 +293,13 @@ impl ContatoRepository for PostgresContatoRepository {
                 "telefone já cadastrado em outra forma".into(),
             ));
         }
+        // F2 — mesmo padrão do tenant que o contato criado pela mensagem.
         let row = sqlx::query_as!(
             Contato,
-            r#"INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, email)
-               VALUES ($1, $2, $3, $4)
+            r#"INSERT INTO oraculo_contato (tenant_id, telefone, nome_contato, email, ia_ativa)
+               VALUES ($1, $2, $3, $4,
+                       COALESCE((SELECT ia_contato_novo FROM tenants_tenantconfig
+                                  WHERE tenant_id = $1), FALSE))
                RETURNING id, tenant_id, telefone, nome_contato, slug, email,
                          nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                          ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes"#,
@@ -503,7 +514,7 @@ impl ContatoRepository for PostgresContatoRepository {
             r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
-                      foto_verificada_em
+                      foto_verificada_em, ia_ativa
                FROM oraculo_contato
                WHERE tenant_id = $1 AND excluido_em IS NULL
                  AND ($2::text IS NULL
@@ -520,6 +531,55 @@ impl ContatoRepository for PostgresContatoRepository {
         .await?;
         Ok(rows)
     }
+}
+
+/// F2 — liga ou desliga a IA de um contato.
+///
+/// `false` quando o contato não existe, está excluído ou é de outro tenant: a
+/// RLS e o `tenant_id` explícito fazem os três casos responderem igual, e quem
+/// chama não descobre se o id existe em outro tenant. Contato inativo pode ter
+/// a IA alterada (o interruptor individual mexe nele; o lote, não).
+///
+/// Não toca `bot_pode_atender` de conversa nenhuma: ligar a IA do contato não
+/// religa a conversa que um humano assumiu (decisão 12 / D3).
+#[tracing::instrument(skip_all, fields(contato_id = id, habilitado = habilitado))]
+pub async fn definir_ia(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    id: i32,
+    habilitado: bool,
+) -> Result<bool, DbError> {
+    ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+    let afetadas = sqlx::query(
+        "UPDATE oraculo_contato SET ia_ativa = $3
+          WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL",
+    )
+    .bind(ctx.tenant_id)
+    .bind(id)
+    .bind(habilitado)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok(afetadas > 0)
+}
+
+/// F2 — a IA responde a este contato? Lido a cada mensagem pela resolução do
+/// contexto do bot (sem cache: o interruptor e o lote valem na próxima
+/// mensagem). `None` quando o contato não existe no tenant.
+#[tracing::instrument(skip_all, fields(contato_id = id))]
+pub async fn ia_ativa_do_contato(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    id: i32,
+) -> Result<Option<bool>, DbError> {
+    let valor = sqlx::query_scalar::<_, bool>(
+        "SELECT ia_ativa FROM oraculo_contato WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(ctx.tenant_id)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(valor)
 }
 
 /// P8 — nome de perfil vindo do evento `CONTACTS` do provedor.
