@@ -1129,13 +1129,14 @@ pub async fn buscar_ativo_por_telefone(
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
             WHERE a.tenant_id = $1
-              AND c.telefone = $2
+              AND c.telefone = ANY($2::text[])
               AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado')
             ORDER BY a.data_inicio DESC
             LIMIT 1"#,
     )
     .bind(ctx.tenant_id)
-    .bind(telefone)
+    // F0: a presença chega pelo JID; a linha pode ter o celular em outra forma.
+    .bind(domain_whatsapp::telefone::variantes(telefone))
     .fetch_optional(&mut **tx)
     .await?;
     Ok(row.map(|(id,)| id))

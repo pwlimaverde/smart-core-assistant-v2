@@ -1926,7 +1926,7 @@ fn telefone_do_contato_do_evento(contato: &serde_json::Value) -> String {
     } else {
         jid
     };
-    escolhido.split('@').next().unwrap_or("").to_string()
+    domain_whatsapp::telefone::do_jid(escolhido)
 }
 
 /// O telefone de quem trocou a foto (`events.Picture`): só JID de usuário
@@ -1934,10 +1934,9 @@ fn telefone_do_contato_do_evento(contato: &serde_json::Value) -> String {
 /// (`:12`). LID e grupo devolvem `None` — o contato é chaveado pelo telefone.
 fn telefone_da_foto_alterada(dados: &serde_json::Value) -> Option<String> {
     let jid = dados.get("JID").and_then(|v| v.as_str())?;
-    let usuario = jid.strip_suffix("@s.whatsapp.net")?;
-    let telefone = usuario.split(':').next().unwrap_or("");
-    (!telefone.is_empty() && telefone.chars().all(|c| c.is_ascii_digit()))
-        .then(|| telefone.to_string())
+    jid.strip_suffix("@s.whatsapp.net")?;
+    let telefone = domain_whatsapp::telefone::do_jid(jid);
+    (!telefone.is_empty() && telefone.chars().all(|c| c.is_ascii_digit())).then_some(telefone)
 }
 
 /// A foto de perfil de alguém mudou (evento `Picture` da evolution-go).

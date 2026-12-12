@@ -596,3 +596,114 @@ async fn test_valor_da_ia_e_sugestao_de_vinculo_na_mesma_transacao() {
         "valor que a IA não gravou não gera busca nem sugestão"
     );
 }
+
+/// F0 — telefone canônico: o mesmo celular com e sem o nono dígito é um
+/// contato só. O webhook grava o JID (`558897141275`, sem o nove em muitos
+/// DDDs) e o operador digita o número atual (`5588997141275`).
+#[tokio::test]
+async fn test_telefone_com_e_sem_nono_digito_cai_na_mesma_linha() {
+    use infrastructure_postgres::clientes::contatos::EdicaoContato;
+    use infrastructure_postgres::DbError;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    let tenant_a = criar_tenant_para_teste(&mut tx, "Tenant F0 A").await;
+    configurar_tenant_transacao(&mut tx, tenant_a.id).await;
+    let ctx_a = criar_contexto_teste(tenant_a.id);
+
+    // A mensagem chega primeiro, pelo JID sem o nove.
+    let pelo_webhook = repo
+        .salvar(&mut tx, &ctx_a, "558897141275", Some("Cliente"))
+        .await
+        .unwrap();
+
+    // A próxima mensagem com o nove (outra forma do mesmo número) cai na mesma
+    // linha, e o telefone gravado não muda.
+    let de_novo = repo
+        .salvar(&mut tx, &ctx_a, "5588997141275", None)
+        .await
+        .unwrap();
+    assert_eq!(de_novo.id, pelo_webhook.id);
+    assert_eq!(de_novo.telefone.as_deref(), Some("558897141275"));
+
+    // Busca pela forma digitada acha a linha do webhook.
+    let achado = repo
+        .buscar_por_telefone(&mut tx, &ctx_a, "5588997141275")
+        .await
+        .unwrap()
+        .expect("a forma com o nove acha o contato gravado sem ele");
+    assert_eq!(achado.id, pelo_webhook.id);
+
+    // Cadastro manual do mesmo número, digitado com o nove, é recusado como
+    // duplicado — não cria a segunda linha.
+    let manual = repo
+        .criar_manual(&mut tx, &ctx_a, "5588997141275", Some("Outro"), None)
+        .await;
+    assert!(
+        matches!(manual, Err(DbError::UniqueViolation(_))),
+        "o mesmo celular em outra forma tem de ser duplicado: {manual:?}"
+    );
+
+    // O nome de perfil do evento CONTACTS (JID com o nove) atualiza a mesma linha.
+    let perfil = infrastructure_postgres::clientes::contatos::atualizar_perfil_whatsapp(
+        &mut tx,
+        &ctx_a,
+        "5588997141275",
+        Some("Perfil"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(perfil, Some(pelo_webhook.id));
+
+    // Editar OUTRO contato para a forma equivalente também é duplicado; o
+    // próprio contato pode trocar para a forma com o nove.
+    let outro = repo
+        .salvar(&mut tx, &ctx_a, "5511977776666", None)
+        .await
+        .unwrap();
+    let edicao_alheia = repo
+        .atualizar(
+            &mut tx,
+            &ctx_a,
+            outro.id,
+            EdicaoContato {
+                telefone: Some("5588997141275".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(matches!(edicao_alheia, Err(DbError::UniqueViolation(_))));
+    let edicao_propria = repo
+        .atualizar(
+            &mut tx,
+            &ctx_a,
+            pelo_webhook.id,
+            EdicaoContato {
+                telefone: Some("5588997141275".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(edicao_propria);
+
+    // RLS: o tenant B, com a mesma forma, não enxerga nem herda a linha do A.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F0 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert!(repo
+        .buscar_por_telefone(&mut tx, &ctx_b, "558897141275")
+        .await
+        .unwrap()
+        .is_none());
+    let do_b = repo
+        .salvar(&mut tx, &ctx_b, "558897141275", None)
+        .await
+        .unwrap();
+    assert_ne!(do_b.id, pelo_webhook.id);
+    assert_eq!(do_b.tenant_id, tenant_b.id);
+
+    tx.rollback().await.unwrap();
+}
