@@ -669,6 +669,32 @@ fn idade_da_verificacao(v: &serde_json::Value, campo: &str) -> Option<chrono::Du
         .map(|d| chrono::Utc::now().signed_duration_since(d))
 }
 
+/// F1 — os contatos da lista cuja foto precisa ser verificada no provedor.
+///
+/// Nunca verificada ou com mais de 7 dias (a mesma regra do quadro), só
+/// contatos ativos, sem repetir, no máximo [`TETO_SYNC_FOTO_POR_LISTAGEM`]: a
+/// lista tem até 200 linhas, e o worker trava por contato de qualquer forma.
+/// A ordem é a da lista (mais recentes primeiro), então quem fala agora tem a
+/// foto antes.
+fn contatos_para_sincronizar_foto(itens: &[serde_json::Value]) -> Vec<i32> {
+    let mut agendar: Vec<i32> = Vec::new();
+    for item in itens {
+        if agendar.len() >= TETO_SYNC_FOTO_POR_LISTAGEM {
+            break;
+        }
+        let id = item.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let ativo = item.get("ativo").and_then(|v| v.as_bool()).unwrap_or(false);
+        if id > 0
+            && ativo
+            && !agendar.contains(&id)
+            && precisa_sincronizar_foto(idade_da_verificacao(item, "foto_verificada_em"), false)
+        {
+            agendar.push(id);
+        }
+    }
+    agendar
+}
+
 /// P6 — o `origem` do span de `ObterContatoDoAtendimento`: `agendada` quando
 /// pediu sincronização, `r2` quando devolve a foto guardada, `cache` quando
 /// não há foto e a verificação está em dia.
@@ -5834,6 +5860,27 @@ impl AdminService for AdminFacade {
             .cloned()
             .unwrap_or_default();
         let mut contatos: Vec<MyContato> = itens.iter().map(contato_do_json).collect();
+
+        // F1 — foto garantida: quem nunca teve a foto verificada (ou venceu o
+        // prazo) entra na fila do worker, com teto por listagem. A próxima
+        // listagem já traz a foto; o app recarrega quando a URL não abre.
+        if let Some(tenant_uuid) = tenant_do_token(&req) {
+            let agendar = contatos_para_sincronizar_foto(&itens);
+            let span = tracing::info_span!(
+                "runtime.fotos_da_lista",
+                tenant_id = %tenant_uuid,
+                qtd = itens.len(),
+                agendadas = agendar.len()
+            );
+            let traceparent = traceparent_do_metadata(&req);
+            let pedidos = async {
+                for contato_id in agendar {
+                    pedir_sincronizacao_da_foto(&self.bus, tenant_uuid, contato_id, &traceparent)
+                        .await;
+                }
+            };
+            tracing::Instrument::instrument(pedidos, span).await;
+        }
 
         // A foto de cada contato (chave do R2 em `foto_perfil`), assinada numa
         // chamada só. Storage fora do ar = lista sem foto, nunca erro.
@@ -12772,6 +12819,31 @@ mod tests {
         // `forcar` respeita o piso de 10 minutos.
         assert!(!precisa_sincronizar_foto(Some(minutos(5)), true));
         assert!(precisa_sincronizar_foto(Some(minutos(11)), true));
+    }
+
+    /// F1 — a lista pede a foto de quem nunca foi verificado ou venceu, só
+    /// ativos, sem repetir e com o teto de 20 por listagem.
+    #[test]
+    fn lista_agenda_foto_de_quem_precisa_com_teto() {
+        let agora = chrono::Utc::now();
+        let ontem = (agora - chrono::Duration::days(1)).to_rfc3339();
+        let antigo = (agora - chrono::Duration::days(30)).to_rfc3339();
+        let itens = vec![
+            serde_json::json!({ "id": 1, "ativo": true, "foto_verificada_em": null }),
+            serde_json::json!({ "id": 2, "ativo": true, "foto_verificada_em": ontem }),
+            serde_json::json!({ "id": 3, "ativo": true, "foto_verificada_em": antigo }),
+            serde_json::json!({ "id": 4, "ativo": false }),
+            serde_json::json!({ "id": 1, "ativo": true }),
+            serde_json::json!({ "id": 0, "ativo": true }),
+        ];
+        assert_eq!(contatos_para_sincronizar_foto(&itens), vec![1, 3]);
+
+        let muitos: Vec<serde_json::Value> = (1..=50)
+            .map(|id| serde_json::json!({ "id": id, "ativo": true }))
+            .collect();
+        let agendados = contatos_para_sincronizar_foto(&muitos);
+        assert_eq!(agendados.len(), TETO_SYNC_FOTO_POR_LISTAGEM);
+        assert_eq!(agendados.first(), Some(&1), "a ordem da lista é mantida");
     }
 
     #[test]

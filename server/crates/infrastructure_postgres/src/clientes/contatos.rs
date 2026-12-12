@@ -25,6 +25,30 @@ pub struct Contato {
     pub observacoes: Option<String>,
 }
 
+/// Uma linha da lista de contatos da tela (`ListContatos`).
+///
+/// É o [`Contato`] com o que só a lista precisa. Fica fora do `Contato` para
+/// não obrigar toda consulta que devolve o contato a carregar estes campos.
+/// O `Deref` mantém o acesso direto (`linha.id`, `linha.ativo`); no JSON os
+/// campos saem achatados, no mesmo nível dos do contato.
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
+pub struct ContatoDaLista {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub contato: Contato,
+    /// F1 — última verificação da foto no provedor. `None` = nunca: a lista
+    /// pede a sincronização (com teto por listagem, no `runtime_api`).
+    pub foto_verificada_em: Option<DateTime<Utc>>,
+}
+
+impl std::ops::Deref for ContatoDaLista {
+    type Target = Contato;
+
+    fn deref(&self) -> &Contato {
+        &self.contato
+    }
+}
+
 /// O que se pode mudar num contato já cadastrado (C4).
 ///
 /// `None` em qualquer campo é "não mexe nisso" — diferente de string vazia,
@@ -141,7 +165,7 @@ pub trait ContatoRepository: Send + Sync {
         ctx: &RequestContext,
         busca: Option<&str>,
         limite: i64,
-    ) -> Result<Vec<Contato>, DbError>;
+    ) -> Result<Vec<ContatoDaLista>, DbError>;
 
     async fn buscar_por_id(
         &self,
@@ -468,17 +492,18 @@ impl ContatoRepository for PostgresContatoRepository {
         ctx: &RequestContext,
         busca: Option<&str>,
         limite: i64,
-    ) -> Result<Vec<Contato>, DbError> {
+    ) -> Result<Vec<ContatoDaLista>, DbError> {
         ctx.exigir_qualquer(&["clientes:read", "atendimentos:read", "tenant:admin"])?;
         // `$2 IS NULL` no mesmo statement em vez de dois SQLs: a diferença é um
         // filtro, não uma consulta diferente.
         //
         // Inativos aparecem (com o selo, e podem ser reativados); excluídos não
         // aparecem nunca — seguem no banco só para a auditoria.
-        let rows = sqlx::query_as::<_, Contato>(
+        let rows = sqlx::query_as::<_, ContatoDaLista>(
             r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
-                      ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes
+                      ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
+                      foto_verificada_em
                FROM oraculo_contato
                WHERE tenant_id = $1 AND excluido_em IS NULL
                  AND ($2::text IS NULL

@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use sqlx::PgPool;
 
 use infrastructure_postgres::clientes::contatos::{
-    Contato, ContatoRepository, EdicaoContato, PostgresContatoRepository,
+    Contato, ContatoDaLista, ContatoRepository, EdicaoContato, PostgresContatoRepository,
 };
 use infrastructure_postgres::{run_in_tenant_transaction, DbError, RequestContext};
 
@@ -242,7 +242,7 @@ impl ClienteStore for PgClienteStore {
         ctx: &RequestContext,
         busca: Option<String>,
         limite: i64,
-    ) -> Result<Vec<Contato>, DbError> {
+    ) -> Result<Vec<ContatoDaLista>, DbError> {
         let repo = PostgresContatoRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;

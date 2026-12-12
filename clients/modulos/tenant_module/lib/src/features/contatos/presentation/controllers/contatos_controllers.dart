@@ -31,6 +31,31 @@ final class ContatosController extends BaseController<List<Contato>> {
 
   String get busca => _busca;
 
+  /// F1 — quando a última recarga pedida por foto aconteceu.
+  DateTime? _ultimaRecargaPorFoto;
+
+  /// F1 — intervalo mínimo entre recargas pedidas por foto. A URL assinada vale
+  /// 1 h: se a foto não abre logo depois de uma recarga, o problema é outro
+  /// (storage fora do ar) e recarregar de novo não ajuda.
+  static const intervaloRecargaPorFoto = Duration(minutes: 5);
+
+  /// F1 — a URL assinada da foto venceu (vale 1 h) ou não abriu.
+  ///
+  /// Recarrega a lista com a mesma busca, o que assina URLs novas. Vários
+  /// avatares falham juntos quando a tela fica aberta mais de uma hora: o
+  /// primeiro aviso recarrega e os seguintes, dentro do intervalo, são
+  /// ignorados. A recarga desmonta e remonta os avatares, então a trava fica
+  /// aqui, e não no avatar — sem ela, uma foto que nunca abre viraria laço.
+  void recarregarPorFotoQueFalhou() {
+    final agora = DateTime.now();
+    final ultima = _ultimaRecargaPorFoto;
+    if (ultima != null && agora.difference(ultima) < intervaloRecargaPorFoto) {
+      return;
+    }
+    _ultimaRecargaPorFoto = agora;
+    carregar();
+  }
+
   /// A busca é do servidor, não da lista já carregada: existe teto de linhas,
   /// e filtrar no cliente esconderia quem ficou além dele.
   Future<void> carregar({String? busca}) {

@@ -2,7 +2,7 @@
 //! O handler depende SOMENTE desta trait; a transação vive no adapter (DIP).
 
 use async_trait::async_trait;
-use infrastructure_postgres::clientes::contatos::{Contato, EdicaoContato};
+use infrastructure_postgres::clientes::contatos::{Contato, ContatoDaLista, EdicaoContato};
 use infrastructure_postgres::{DbError, RequestContext};
 
 /// Como terminou uma edição de contato.
@@ -44,7 +44,7 @@ pub trait ClienteStore: Send + Sync {
         ctx: &RequestContext,
         busca: Option<String>,
         limite: i64,
-    ) -> Result<Vec<Contato>, DbError>;
+    ) -> Result<Vec<ContatoDaLista>, DbError>;
 
     /// Cadastra um contato antes de qualquer mensagem (C4).
     ///
