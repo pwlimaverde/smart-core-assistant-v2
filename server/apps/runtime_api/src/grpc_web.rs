@@ -75,6 +75,7 @@ use contracts::grpc::queries::{
     DefinirBotDaConversaRequest,
     DefinirBotDaConversaResponse,
     DefinirDepartamentoDaConexaoRequest,
+    DefinirIaDoContatoRequest,
     DefinirMyClienteAtivoRequest,
     DefinirMyContatoAtivoRequest,
     DefinirMyItemAtivoRequest,
@@ -1445,6 +1446,7 @@ fn mapear_tenant_config_response(val: &serde_json::Value) -> GetTenantConfigResp
             .and_then(|v| v.as_bool()),
         analise_previa_efetiva: val.get("analise_previa_efetiva").and_then(|v| v.as_bool()),
         transcricao_efetiva: val.get("transcricao_efetiva").and_then(|v| v.as_bool()),
+        ia_contato_novo: val.get("ia_contato_novo").and_then(|v| v.as_bool()),
         // Preenchido pelo handler (vem do cache de config, não deste JSON).
         motor_analise: String::new(),
     }
@@ -5996,6 +5998,30 @@ impl AdminService for AdminFacade {
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
     }
 
+    /// F2 — liga ou desliga a IA de um contato. `tenant_id` das claims e
+    /// escopo `clientes:write` (via `encaminhar_tenant` e `rbac::MAPA`).
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "DefinirIaDoContato", traceparent)
+    )]
+    async fn definir_ia_do_contato(
+        &self,
+        req: Request<DefinirIaDoContatoRequest>,
+    ) -> Result<Response<SimpleOkResponse>, Status> {
+        let inner = *req.get_ref();
+        if inner.id <= 0 {
+            return Err(Status::invalid_argument("contato inválido"));
+        }
+        self.encaminhar_tenant(
+            &req,
+            &self.deps.pg,
+            "DefinirIaDoContato",
+            serde_json::json!({ "id": inner.id, "habilitado": inner.habilitado }),
+        )
+        .await?;
+        Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
     #[tracing::instrument(
         skip_all,
         fields(service = "runtime_api", rpc = "ExcluirMyItem", traceparent)
@@ -6929,6 +6955,7 @@ impl AdminService for AdminFacade {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0) as i32,
             cliente_nome: texto_do(&contato, "cliente_nome"),
+            ia_ativa: contato.get("ia_ativa").and_then(|v| v.as_bool()),
         }))
     }
 
@@ -11118,6 +11145,7 @@ impl AdminService for AdminFacade {
             ("analise_previa_habilitada", inner.analise_previa_habilitada),
             ("pesquisa_satisfacao_ativa", inner.pesquisa_satisfacao_ativa),
             ("transcription_enabled", inner.transcription_enabled),
+            ("ia_contato_novo", inner.ia_contato_novo),
         ] {
             if let Some(v) = v {
                 por(k, v.into());
@@ -11567,6 +11595,9 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         // Só a lista assina a foto (`list_my_contatos`); aqui a chave do R2
         // nunca vira URL.
         foto_url: String::new(),
+        // F2 — ausente (data_postgres antigo ou resposta que não traz a
+        // coluna) fica ausente: o app trata como ligada.
+        ia_ativa: v.get("ia_ativa").and_then(|x| x.as_bool()),
     }
 }
 

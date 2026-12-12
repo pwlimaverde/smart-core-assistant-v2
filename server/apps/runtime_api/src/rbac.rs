@@ -138,6 +138,8 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("CreateContato", &["clientes:write"]),
     ("UpdateContato", &["clientes:write"]),
     ("DefinirContatoAtivo", &["clientes:write"]),
+    // F2 — a IA do contato é parte do cadastro dele, como ativar/desativar.
+    ("DefinirIaDoContato", &["clientes:write"]),
     // Doc 39: o escopo certo depende do tipo, e é conferido de novo por tipo na
     // camada de banco (`TipoExcluivel::escopos`). Aqui entra qualquer escritor.
     (
@@ -266,6 +268,17 @@ mod tests {
             escopos_da_rota("DefinirBotDaConversa").unwrap(),
             false
         ));
+    }
+
+    #[test]
+    fn ia_do_contato_exige_clientes_write() {
+        // F2 — quem só atende (`atendimentos:write`) não liga nem desliga a IA
+        // de um contato: é cadastro, e muda o que a pessoa recebe em todas as
+        // conversas.
+        let rota = escopos_da_rota("DefinirIaDoContato").unwrap();
+        assert!(autorizado(&v(&["clientes:write"]), rota, false));
+        assert!(!autorizado(&v(&["atendimentos:write"]), rota, false));
+        assert!(!autorizado(&v(&["clientes:read"]), rota, false));
     }
 
     #[test]

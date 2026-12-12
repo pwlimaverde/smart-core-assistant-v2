@@ -3060,6 +3060,10 @@ async fn processar_mensagem_recebida(
             .and_then(|v| v.as_bool())
             .unwrap_or(true)
         && resolve_body
+            .get("contato_ia_ativa")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+        && resolve_body
             .get("atendente_humano_id")
             .and_then(|v| v.as_i64())
             .is_none();
@@ -3200,6 +3204,12 @@ async fn processar_mensagem_recebida(
         // coluna é TRUE, então isto só difere para quem desligou de propósito.
         instancia_responde_bot: resolve_body
             .get("instancia_responde_bot")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        // F2 — ausente resolve para "responde", pelo mesmo motivo da instância:
+        // um `data_postgres` anterior à 0055 não manda o campo.
+        contato_ia_ativa: resolve_body
+            .get("contato_ia_ativa")
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
         atendente_humano_id: resolve_body
@@ -3553,6 +3563,10 @@ struct ContextoBot {
     /// D3 — barreira da INSTÂNCIA: `false` cala a IA em todas as conversas
     /// daquele número. Precede o `bot_pode_atender` da conversa.
     instancia_responde_bot: bool,
+    /// F2 — barreira do CONTATO (`oraculo_contato.ia_ativa`): `false` cala a
+    /// IA para esta pessoa em qualquer conversa e em qualquer conexão. Fica
+    /// entre a instância e a conversa.
+    contato_ia_ativa: bool,
     atendente_humano_id: Option<i64>,
 }
 
@@ -3570,16 +3584,9 @@ async fn acionar_bot(
     let tenant_uuid = ctx.tenant_uuid;
     let atendimento_id = ctx.atendimento_id;
 
-    // Ordem das barreiras, da mais externa para a mais interna:
-    //  1. instância desligada  → nenhuma conversa daquele número é respondida;
-    //  2. conversa desligada   → `bot_pode_atender` (assumir o atendimento zera);
-    //  3. humano ativo         → `atendente_humano_id`;
-    //  4. sem texto            → mídia sem legenda, sticker, localização.
-    if ctx.instancia_responde_bot
-        && ctx.bot_pode_atender
-        && ctx.atendente_humano_id.is_none()
-        && texto_do_contato.is_some()
-    {
+    // Ordem das barreiras: ver `motivo_do_silencio`.
+    let motivo_silencio = motivo_do_silencio(ctx, texto_do_contato.is_none());
+    if motivo_silencio.is_none() {
         tracing::info!(
             atendimento_id = atendimento_id,
             sender = %mascarar_telefone(&ctx.sender),
@@ -3895,18 +3902,11 @@ async fn acionar_bot(
             serde_json::json!({
                 "atendimento_id": atendimento_id,
                 "instancia_responde_bot": ctx.instancia_responde_bot,
+                "contato_ia_ativa": ctx.contato_ia_ativa,
                 "bot_pode_atender": ctx.bot_pode_atender,
                 "humano_ativo": ctx.atendente_humano_id.is_some(),
                 "sem_texto": texto_do_contato.is_none(),
-                "motivo": if !ctx.instancia_responde_bot {
-                    "instancia_desligada"
-                } else if !ctx.bot_pode_atender {
-                    "conversa_desligada"
-                } else if ctx.atendente_humano_id.is_some() {
-                    "humano_ativo"
-                } else {
-                    "sem_texto"
-                },
+                "motivo": motivo_silencio.unwrap_or("sem_texto"),
             }),
             None,
             None,
@@ -3915,6 +3915,35 @@ async fn acionar_bot(
     }
 
     Ok(())
+}
+
+/// Por que o bot não responde, ou `None` quando responde.
+///
+/// Ordem das barreiras, da mais externa para a mais interna — a primeira que
+/// barra dá o motivo:
+///  1. `instancia_desligada` → nenhuma conversa daquele número é respondida;
+///  2. `contato`             → F2: a IA deste contato está desligada
+///     (`oraculo_contato.ia_ativa`), em qualquer conversa e conexão;
+///  3. `conversa_desligada`  → `bot_pode_atender` (assumir o atendimento zera);
+///  4. `humano_ativo`        → `atendente_humano_id`;
+///  5. `sem_texto`           → mídia sem legenda, sticker, localização.
+///
+/// O motivo vai para o `bot.silenciado`: "por que o bot não respondeu?" é a
+/// pergunta que chega ao suporte.
+fn motivo_do_silencio(ctx: &ContextoBot, sem_texto: bool) -> Option<&'static str> {
+    if !ctx.instancia_responde_bot {
+        Some("instancia_desligada")
+    } else if !ctx.contato_ia_ativa {
+        Some("contato")
+    } else if !ctx.bot_pode_atender {
+        Some("conversa_desligada")
+    } else if ctx.atendente_humano_id.is_some() {
+        Some("humano_ativo")
+    } else if sem_texto {
+        Some("sem_texto")
+    } else {
+        None
+    }
 }
 
 /// Rótulo curto e estável do tipo de mídia (usado no caminho da chave do R2 e no
@@ -6027,6 +6056,175 @@ mod tests {
         assert_eq!(vistas.len(), 1, "a mensagem do contato deve ser persistida");
 
         pg_handle.abort();
+    }
+
+    /// F2 — a barreira do contato cala o bot com a instância e a conversa
+    /// liberadas: o contato com a IA desligada não recebe resposta automática.
+    #[tokio::test]
+    async fn contato_com_ia_desligada_nao_aciona_a_ia() {
+        let _guard = WORKER_TEST_MUTEX.lock().await;
+        let pg_addr = "tcp://127.0.0.1:29451";
+        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", pg_addr);
+
+        let persistidas: Arc<std::sync::Mutex<Vec<serde_json::Value>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let persistidas_rota = persistidas.clone();
+
+        let pg_endpoint = Endpoint::parse(pg_addr).unwrap();
+        let pg_server = Server::new(pg_endpoint, "flatbuffers")
+            .route("ResolveAtendimentoParaContato", |env| {
+                Box::pin(async move {
+                    let reply = serde_json::json!({
+                        "status": "success",
+                        "contato_id": 10,
+                        "atendimento_id": 42,
+                        // Instância e conversa liberadas, humano ausente — só o
+                        // CONTATO está com a IA desligada (F2).
+                        "bot_pode_atender": true,
+                        "instancia_responde_bot": true,
+                        "contato_ia_ativa": false,
+                    });
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        method: "ResolveAtendimentoParaContatoReply".to_string(),
+                        payload: serde_json::to_vec(&reply).unwrap(),
+                        ..env
+                    }
+                })
+            })
+            .route("PersistMessage", move |env| {
+                let coletor = persistidas_rota.clone();
+                Box::pin(async move {
+                    if let Ok(p) = serde_json::from_slice::<serde_json::Value>(&env.payload) {
+                        coletor.lock().unwrap().push(p);
+                    }
+                    let reply = serde_json::json!({ "status": "success", "message_id": 100 });
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        method: "PersistMessageReply".to_string(),
+                        payload: serde_json::to_vec(&reply).unwrap(),
+                        ..env
+                    }
+                })
+            })
+            .route("SendWhatsappMessage", |env| {
+                Box::pin(async move {
+                    let reply = serde_json::json!({ "status": "success" });
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        method: "SendWhatsappMessageReply".to_string(),
+                        payload: serde_json::to_vec(&reply).unwrap(),
+                        ..env
+                    }
+                })
+            });
+        let pg_handle = tokio::spawn(async move {
+            pg_server.run().await.unwrap();
+        });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let pg_client = Arc::new(transport::conectar_cliente("data_postgres").await.unwrap());
+        let state = AppState {
+            redis_conn: None,
+            bus_conn: None,
+            audit_logger: observability::AuditLogger::new_dummy("worker"),
+            storage_client: pg_client.clone(),
+            fluxos_cache: FluxosCache::novo(),
+            ia_client_jev: None,
+            intents_cache: IntentsCache::novo(),
+            whatsapp_client: pg_client.clone(),
+            pg_client,
+            ia_client: std::sync::Arc::new(ia_engine::MockIaEngineClient::new()),
+        };
+
+        let evt = evento_message_received(&Uuid::new_v4().to_string());
+        let resultado = processar_mensagem_recebida(&state, evt).await;
+        assert!(resultado.is_ok(), "obteve: {:?}", resultado);
+
+        let vistas = persistidas.lock().unwrap().clone();
+        let do_bot: Vec<_> = vistas
+            .iter()
+            .filter(|p| p.get("sender_id").and_then(|v| v.as_str()) == Some(REMETENTE_BOT))
+            .collect();
+        assert!(
+            do_bot.is_empty(),
+            "contato com a IA desligada não pode receber resposta; persistidas: {vistas:?}"
+        );
+        // A mensagem do contato continua sendo registrada: desligar a IA do
+        // contato cala a resposta automática, não a conversa.
+        assert_eq!(vistas.len(), 1, "a mensagem do contato deve ser persistida");
+
+        pg_handle.abort();
+    }
+
+    /// F2 — a ordem das barreiras e o motivo do `bot.silenciado`.
+    fn contexto_de_teste() -> ContextoBot {
+        ContextoBot {
+            tenant_uuid: Uuid::nil(),
+            mensagem_id: None,
+            mensagens_origem_ids: vec![],
+            tenant_str: String::new(),
+            atendimento_id: 1,
+            instance_id: 1,
+            sender: String::new(),
+            event_id: String::new(),
+            traceparent: String::new(),
+            bot_pode_atender: true,
+            instancia_responde_bot: true,
+            contato_ia_ativa: true,
+            atendente_humano_id: None,
+        }
+    }
+
+    #[test]
+    fn barreira_do_contato_fica_entre_instancia_e_conversa() {
+        let liberado = contexto_de_teste();
+        assert_eq!(motivo_do_silencio(&liberado, false), None);
+        assert_eq!(motivo_do_silencio(&liberado, true), Some("sem_texto"));
+
+        let contato = ContextoBot {
+            contato_ia_ativa: false,
+            ..contexto_de_teste()
+        };
+        assert_eq!(motivo_do_silencio(&contato, false), Some("contato"));
+
+        // A instância desligada vem antes do contato.
+        let instancia_e_contato = ContextoBot {
+            instancia_responde_bot: false,
+            contato_ia_ativa: false,
+            ..contexto_de_teste()
+        };
+        assert_eq!(
+            motivo_do_silencio(&instancia_e_contato, false),
+            Some("instancia_desligada")
+        );
+
+        // O contato vem antes da conversa e do humano.
+        let contato_conversa_humano = ContextoBot {
+            contato_ia_ativa: false,
+            bot_pode_atender: false,
+            atendente_humano_id: Some(7),
+            ..contexto_de_teste()
+        };
+        assert_eq!(
+            motivo_do_silencio(&contato_conversa_humano, false),
+            Some("contato")
+        );
+
+        // Ligar a IA do contato não religa a conversa assumida por humano.
+        let conversa = ContextoBot {
+            bot_pode_atender: false,
+            ..contexto_de_teste()
+        };
+        assert_eq!(
+            motivo_do_silencio(&conversa, false),
+            Some("conversa_desligada")
+        );
+        let humano = ContextoBot {
+            atendente_humano_id: Some(7),
+            ..contexto_de_teste()
+        };
+        assert_eq!(motivo_do_silencio(&humano, false), Some("humano_ativo"));
     }
 
     #[tokio::test]

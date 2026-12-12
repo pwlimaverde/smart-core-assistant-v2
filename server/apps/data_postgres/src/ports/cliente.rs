@@ -161,4 +161,12 @@ pub trait ClienteStore: Send + Sync {
         id: i32,
         ativo: bool,
     ) -> Result<bool, DbError>;
+
+    /// F2 — liga ou desliga a IA do contato. `false` = não achou no tenant.
+    async fn definir_ia_do_contato(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        habilitado: bool,
+    ) -> Result<bool, DbError>;
 }

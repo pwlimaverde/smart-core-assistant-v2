@@ -339,4 +339,26 @@ impl ClienteStore for PgClienteStore {
         })
         .await
     }
+
+    #[tracing::instrument(
+        skip_all,
+        fields(tenant_id = %ctx.tenant_id, id = id, habilitado = habilitado)
+    )]
+    async fn definir_ia_do_contato(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        habilitado: bool,
+    ) -> Result<bool, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let achou = infrastructure_postgres::clientes::contatos::definir_ia(
+                &mut tx, &ctx, id, habilitado,
+            )
+            .await?;
+            Ok((achou, tx))
+        })
+        .await
+    }
 }

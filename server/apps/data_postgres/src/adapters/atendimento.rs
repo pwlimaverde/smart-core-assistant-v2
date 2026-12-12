@@ -1120,7 +1120,7 @@ impl AtendimentoStore for PgAtendimentoStore {
         ctx: &RequestContext,
         telefone: &str,
         push_name: Option<String>,
-    ) -> Result<(i32, Atendimento, bool), DbError> {
+    ) -> Result<(i32, Atendimento, bool, bool), DbError> {
         let repo_contato = PostgresContatoRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
@@ -1172,7 +1172,17 @@ impl AtendimentoStore for PgAtendimentoStore {
                 )
                 .await?;
 
-            Ok(((contato.id, atendimento, is_new), tx))
+            // F2 — a barreira do contato do worker: lida a cada mensagem, na
+            // mesma transação, para o interruptor e o lote valerem já na
+            // próxima. Sem linha (não acontece: o contato acabou de ser
+            // resolvido) vale "responde", como a instância.
+            let ia_ativa = infrastructure_postgres::clientes::contatos::ia_ativa_do_contato(
+                &mut tx, &ctx, contato.id,
+            )
+            .await?
+            .unwrap_or(true);
+
+            Ok(((contato.id, atendimento, is_new, ia_ativa), tx))
         })
         .await
     }

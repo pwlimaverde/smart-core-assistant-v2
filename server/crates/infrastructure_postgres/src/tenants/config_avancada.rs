@@ -29,6 +29,9 @@ pub struct ConfigAvancada {
     /// `Some(0)` ou negativo = volta a herdar o global (grava NULL).
     pub minutos_inatividade_encerra: Option<i32>,
     pub transcription_enabled: Option<bool>,
+    /// F2 (decisão 13) — padrão da IA no contato novo. Não altera contato
+    /// existente: vale só para quem ainda vai ser criado.
+    pub ia_contato_novo: Option<bool>,
 }
 
 /// Normaliza os tipos de entidade para o formato que a análise consome.
@@ -172,6 +175,7 @@ pub fn validar(pedido: &ConfigAvancada) -> Result<Vec<&'static str>, String> {
             "pesquisa_satisfacao_ativa",
         ),
         (pedido.transcription_enabled, "transcription_enabled"),
+        (pedido.ia_contato_novo, "ia_contato_novo"),
     ] {
         if v.is_some() {
             campos.push(nome);
@@ -226,6 +230,7 @@ pub async fn atualizar(
               msg_pesquisa_satisfacao = COALESCE($11, msg_pesquisa_satisfacao),
               minutos_inatividade_encerra = CASE WHEN $12 THEN $13 ELSE minutos_inatividade_encerra END,
               transcription_enabled = COALESCE($14, transcription_enabled),
+              ia_contato_novo = COALESCE($15, ia_contato_novo),
               updated_at = NOW()
             WHERE tenant_id = $1"#,
     )
@@ -243,6 +248,7 @@ pub async fn atualizar(
     .bind(mexer_minutos)
     .bind(minutos)
     .bind(pedido.transcription_enabled)
+    .bind(pedido.ia_contato_novo)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -316,5 +322,11 @@ mod testes {
             ..Default::default()
         };
         assert!(validar(&longo).is_err());
+        // F2 — o padrão da IA no contato novo entra na lista de campos.
+        let ia = ConfigAvancada {
+            ia_contato_novo: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(validar(&ia).unwrap(), vec!["ia_contato_novo"]);
     }
 }

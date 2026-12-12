@@ -1635,6 +1635,8 @@ pub struct ContatoComFoto {
     /// 0 = o contato não está vinculado a nenhum cliente.
     pub cliente_id: i32,
     pub cliente_nome: String,
+    /// F2 — a IA responde a este contato? A ficha avisa quando está desligada.
+    pub ia_ativa: bool,
 }
 
 #[tracing::instrument(skip_all, fields(atendimento_id = atendimento_id))]
@@ -1658,7 +1660,8 @@ pub async fn contato_do_atendimento(
                   COALESCE(c.observacoes, '') AS observacoes,
                   COALESCE(c.campos_pela_ia, '{}') AS campos_pela_ia,
                   COALESCE(cl.id, 0) AS cliente_id,
-                  COALESCE(cl.nome_fantasia, '') AS cliente_nome
+                  COALESCE(cl.nome_fantasia, '') AS cliente_nome,
+                  c.ia_ativa
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
