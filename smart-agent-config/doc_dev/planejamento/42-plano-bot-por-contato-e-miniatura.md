@@ -101,7 +101,18 @@ assinada não é logada.
 **Arquivos**
 - `server/crates/infrastructure_postgres/migrations/0055_ia_por_contato.sql`
   (número confirmado na execução: hoje o último é `0054`) —
-  `ALTER TABLE oraculo_contato ADD COLUMN IF NOT EXISTS ia_ativa BOOLEAN NOT NULL DEFAULT TRUE`.
+  em duas etapas, na mesma migração: (1) `ALTER TABLE oraculo_contato ADD COLUMN IF NOT EXISTS ia_ativa BOOLEAN NOT NULL DEFAULT TRUE`
+  (o backfill: todo contato **existente** fica com `TRUE`, o estado de hoje, e **nenhum muda**);
+  (2) `ALTER TABLE oraculo_contato ALTER COLUMN ia_ativa SET DEFAULT FALSE`
+  (fábrica: a linha nova que nenhum caminho de código decidir nasce desligada).
+  Padrão por tenant: `ALTER TABLE tenants_tenantconfig ADD COLUMN IF NOT EXISTS ia_contato_novo BOOLEAN NOT NULL DEFAULT FALSE`
+  (decisão 13) e, na mesma migração, `UPDATE tenants_tenantconfig SET ia_contato_novo = TRUE`
+  **só para os tenants que já existem** (preserva o comportamento deles; tenant criado depois nasce `FALSE`).
+  Escrita: `salvar` (primeira mensagem, `clientes/contatos.rs` ~linha 185) e `criar_manual`
+  (~linha 220) passam a gravar `ia_ativa = COALESCE((SELECT ia_contato_novo FROM tenants_tenantconfig WHERE tenant_id = $1), FALSE)`;
+  o `ON CONFLICT ... DO UPDATE` **não** toca `ia_ativa` (contato existente nunca muda de estado).
+  Leitura/escrita do padrão: campo `ia_contato_novo` no `TenantConfig` (query e update do tenant, `admin.proto`) com o escopo
+  de configuração do tenant já usado para `persona_bot`; sem escopo novo.
 - `server/crates/infrastructure_postgres/src/clientes/contatos.rs` —
   `definir_ia(&mut tx, ctx, id, habilitado) -> bool`; `ia_ativa` no `SELECT` da
   listagem (`listar_por_tenant`, linha ~421).
@@ -125,6 +136,12 @@ ação deliberada na ficha (plano `regras-do-bot-e-permissoes`, D3).
 
 **Aceite**: teste do worker para cada barreira; teste de integração do
 `definir_ia` com RLS (tenant B não altera contato do tenant A).
+Testes do padrão de contato novo (decisão 13), todos de integração com banco real no CI:
+- tenant com `ia_contato_novo = FALSE`: `salvar` de telefone novo grava `ia_ativa = FALSE`; com `TRUE`, grava `TRUE`; tenant sem linha em `tenants_tenantconfig`, `FALSE`;
+- `salvar` de telefone já existente (`ON CONFLICT`) **não altera** `ia_ativa`, nos dois sentidos;
+- migração: contatos existentes mantêm exatamente o valor anterior (`TRUE`), tenants existentes ficam com `ia_contato_novo = TRUE`, tenant criado depois nasce `FALSE`;
+- `criar_manual` segue o mesmo padrão do tenant; RLS: o padrão do tenant A não vale para o B;
+- worker: primeira mensagem de contato novo com padrão `FALSE` silencia (`bot.silenciado{motivo=contato}`) e o contato aparece na lista com IA desligada.
 
 **O&A**: a) span `DefinirIaDoContato` (`service`, `tenant_id`, `rpc`);
 `bot.silenciado{motivo=contato}`; b) auditoria `contato.ia_alterada`
@@ -181,7 +198,7 @@ ciclo (decisão D8 do projeto).
 | **Excluídos** | `excluido_em IS NOT NULL` nunca entram (já estão fora da lista). |
 | **Inativos** | `ativo = false` **não entram** no lote e são contados à parte (`ignorados_inativos`), para a confirmação dizer "2 inativos ficam de fora". O interruptor individual continua podendo mexer neles. |
 | **Já no estado pedido** | Não são tocados (o `UPDATE` filtra `ia_ativa <> alvo`) e são contados em `ja_no_estado`. Desativar todos quando 5 já estão desligados: os 5 continuam desligados, sem nova escrita, sem entrar na lista de alterados da auditoria. |
-| **Contatos novos depois do lote** | Nascem com `ia_ativa = TRUE` (default). "Desativar todos" não é um modo do tenant; para calar a IA de um número inteiro existe o interruptor da **conexão** (`DefinirRespostaBotInstancia`). O diálogo diz isso. |
+| **Contatos novos depois do lote** | Nascem conforme o **padrão do tenant** (`ia_contato_novo`, fábrica `FALSE` = desligada; decisão 13). O lote não muda esse padrão e o padrão não muda contatos existentes. "Desativar todos" não é um modo do tenant; para calar a IA de um número inteiro existe o interruptor da **conexão** (`DefinirRespostaBotInstancia`). O diálogo diz isso. |
 | **Conversas assumidas** | "Ativar todos" não religa `bot_pode_atender` de conversa assumida por humano (mesma regra de F2). |
 | **Confirmação** | Sempre em dois passos: simulação (conta) → confirmação explícita com a contagem exata no botão ("Desligar a IA de 37 contatos"). Vale para desativar **e** ativar (ligar a IA para muitos contatos também muda o que o cliente recebe). Nunca lote silencioso. Com `a_alterar = 0`, a tela informa "nada a mudar" e não pede confirmação. |
 | **Teto do lote** | 5.000 contatos **a alterar** (`a_alterar`) por operação. Acima disso o servidor recusa (`CONFLICT` → `FAILED_PRECONDITION`) com a mensagem "refine a busca"; nada é alterado. |
@@ -312,6 +329,7 @@ tempo real neste plano.
   simulação, busca longa demais; auditoria publicada uma vez quando aplica e
   nenhuma na simulação ou com `a_alterar = 0` (mock do `AuditPort`).
 - `rbac`: rota exige `clientes:write`; `atendimentos:write` sozinho é negado.
+- Contato criado depois do lote nasce conforme `ia_contato_novo` do tenant; o lote não altera `ia_contato_novo`; `ia_contato_novo` não altera contatos existentes.
 - Worker: depois do lote, a barreira de contato de F2 silencia (teste reusa o
   de F2 com o contato alterado em lote).
 - Flutter: widget test do diálogo (carregando → contagem → confirmar;
@@ -372,6 +390,7 @@ teste; "Ativar todos" desfaz.
 | Contagem mudar entre simulação e confirmação | `esperado` + recontagem na mesma transação; `aplicado = false` sem alterar nada |
 | Lote grande travar a tabela | Teto de 5.000, `UPDATE` único indexado por `tenant_id`, trava consultiva só do tenant |
 | Ativar todos religar conversa assumida | Lote não toca `bot_pode_atender` |
+| Padrão `FALSE` silenciar cliente novo sem o operador perceber | Contato novo aparece na lista com IA desligada; `bot.silenciado{motivo=contato}` no painel; tenants existentes migram com `TRUE`, só tenant novo nasce `FALSE`; ligar o padrão é um clique |
 | Operador achar que "desativar todos" vale para contatos novos | Aviso no diálogo e indicação do interruptor da conexão |
 | Auditoria grande | `contato_ids` limitado pelo teto (até ~30 KB de JSONB por evento) |
 | Campo proto editado à mão no Dart | Mesmo padrão dos vizinhos; `flutter analyze` + testes no CI |
@@ -381,7 +400,7 @@ teste; "Ativar todos" desfaz.
 - Código: `git revert -m 1 <merge>` da entrega na `dev` (deploy automático).
 - Dado: "Ativar todos" (ou o inverso) desfaz o lote; o `contato_ids` da
   auditoria permite restaurar exatamente os contatos de um lote.
-- A coluna `ia_ativa` tem default `TRUE`: reverter F6 não exige migração.
+- A coluna `ia_ativa` e o padrão `ia_contato_novo` ficam no banco: reverter F6 não exige migração. Reverter o padrão = pôr `ia_contato_novo = TRUE` no tenant (nenhum contato existente muda).
 
 ## Decisões (motivo em uma linha)
 
@@ -397,7 +416,12 @@ teste; "Ativar todos" desfaz.
 10. Permissão `clientes:write`, igual ao individual: é o cadastro do contato, e o dono pediu o mesmo escopo.
 11. Um evento de auditoria por lote com `contato_ids`, sem telefone nem busca: responde "quem desligou" sem expor PII.
 12. Ativar todos não religa conversa assumida: religar conversa é ação deliberada na ficha (D3).
-13. Contato novo nasce com IA ligada: "desligar tudo" de verdade é o interruptor da conexão, que já existe.
+13. (revista em 2026-12-12, por questionamento do dono) Padrão de IA do contato novo **configurável por tenant, com fábrica desligada** (`tenants_tenantconfig.ia_contato_novo`, default `FALSE`; opção c): a IA só responde a quem o operador liberou, e quem quer o comportamento de hoje liga o padrão com um clique, sem migração por contato.
+    - Descartada a opção a (default `FALSE` fixo, sem interruptor): obriga ligar contato a contato e silencia o cliente novo de um negócio que depende do auto-atendimento, sem saída.
+    - Descartada a opção b (ligado como hoje, com interruptor): mantém o padrão que o dono contestou.
+    - Tenants existentes recebem `TRUE` na migração (preservam o comportamento; o dono muda com um clique); tenants novos nascem `FALSE`. Contatos existentes não mudam de estado.
+    - Contato novo desligado fica **visível** na lista (linha com IA desligada) e a primeira mensagem dele gera `bot.silenciado{motivo=contato}`; o operador liga o contato, ou liga o padrão do tenant.
+    - O interruptor da conexão (`DefinirRespostaBotInstancia`) continua sendo o "desligar tudo" de verdade.
 14. Sem evento de tempo real para a lista: a tela não tem esse canal hoje e recarregar ao voltar basta.
 15. F6 vem depois de F3 e antes de F4/F5: é o pedido do dono e reusa a coluna, a barreira e o controller de F2/F3.
 
@@ -408,6 +432,7 @@ teste; "Ativar todos" desfaz.
 - Se a resolução de contexto do worker tem cache da linha do contato (F2 decide;
   F6 segue o mesmo caminho de invalidação).
 - O canal de tempo real da lista de contatos (assumido inexistente).
+- Se a ficha do tenant já tem uma tela de configuração onde o campo `ia_contato_novo` cabe (F3 decide o lugar; o servidor só expõe o campo).
 - O tamanho real do maior tenant em contatos (dev: 209 ativos); o teto de 5.000
   é margem, não medição de produção.
 - Formato e tamanho do `JPEGThumbnail` na evolution-go 0.7.3 (F5; a fonte
