@@ -949,3 +949,198 @@ async fn test_fabrica_da_ia_do_contato_e_desligada() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F6 — ativar/desativar a IA de todos os contatos da busca: contagens,
+/// dois passos, divergência, teto, excluídos e inativos fora, RLS e
+/// equivalência com a lista da tela.
+#[tokio::test]
+async fn test_ia_em_lote_conta_confirma_e_respeita_o_escopo() {
+    use infrastructure_postgres::clientes::contatos::{
+        definir_ia, ia_em_lote, ContagemIaLote, DesfechoIaLote,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F6 Lote").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    definir_padrao_ia_contato_novo(&mut tx, tenant.id, true).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let mut ids = Vec::new();
+    for (i, nome) in ["Lote Ana", "Lote Bia", "Lote Caio"].iter().enumerate() {
+        let c = repo
+            .salvar(&mut tx, &ctx, &format!("55119700000{i:02}"), Some(nome))
+            .await
+            .unwrap();
+        ids.push(c.id);
+    }
+    // Já desligado: conta em `ja_no_estado`, não é reescrito.
+    let ja_desligado = repo
+        .salvar(&mut tx, &ctx, "5511970000010", Some("Lote Dora"))
+        .await
+        .unwrap();
+    definir_ia(&mut tx, &ctx, ja_desligado.id, false)
+        .await
+        .unwrap();
+    // Inativo: fora do lote, contado à parte.
+    let inativo = repo
+        .salvar(&mut tx, &ctx, "5511970000011", Some("Lote Edu"))
+        .await
+        .unwrap();
+    repo.desativar(&mut tx, &ctx, inativo.id, false)
+        .await
+        .unwrap();
+    // Excluído: nunca entra.
+    let excluido = repo
+        .salvar(&mut tx, &ctx, "5511970000012", Some("Lote Fabi"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE oraculo_contato SET excluido_em = NOW() WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant.id)
+        .bind(excluido.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Fora da busca.
+    let fora = repo
+        .salvar(&mut tx, &ctx, "5511970000013", Some("Outro Gil"))
+        .await
+        .unwrap();
+
+    let esperado_simulado = ContagemIaLote {
+        total_no_filtro: 4,
+        a_alterar: 3,
+        ja_no_estado: 1,
+        ignorados_inativos: 1,
+    };
+
+    // 1. Simulação: as quatro contagens, nada alterado.
+    let sim = ia_em_lote(&mut tx, &ctx, Some("Lote"), false, true, None, 5_000)
+        .await
+        .unwrap();
+    assert_eq!(sim, DesfechoIaLote::Simulado(esperado_simulado));
+    for id in &ids {
+        assert_eq!(ia_de(&mut tx, &ctx, *id).await, Some(true));
+    }
+
+    // 2. Esperado divergente: nada muda, contagem nova devolvida.
+    let div = ia_em_lote(&mut tx, &ctx, Some("Lote"), false, false, Some(2), 5_000)
+        .await
+        .unwrap();
+    assert_eq!(div, DesfechoIaLote::Divergente(esperado_simulado));
+    for id in &ids {
+        assert_eq!(ia_de(&mut tx, &ctx, *id).await, Some(true));
+    }
+
+    // 3. Equivalência: o lote alcança exatamente os ativos que a lista mostra
+    //    para a mesma busca.
+    let da_lista: Vec<i32> = {
+        let mut v: Vec<i32> = repo
+            .listar_por_tenant(&mut tx, &ctx, Some("Lote"), 10_000)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|c| c.ativo && c.ia_ativa)
+            .map(|c| c.id)
+            .collect();
+        v.sort_unstable();
+        v
+    };
+
+    // 4. Confirmação: altera só os ativos que divergem.
+    let apl = ia_em_lote(&mut tx, &ctx, Some("Lote"), false, false, Some(3), 5_000)
+        .await
+        .unwrap();
+    let mut esperados = ids.clone();
+    esperados.sort_unstable();
+    assert_eq!(
+        apl,
+        DesfechoIaLote::Aplicado {
+            contagem: esperado_simulado,
+            alterados: esperados.clone(),
+        }
+    );
+    assert_eq!(da_lista, esperados, "lote = o que a lista mostra");
+    for id in &ids {
+        assert_eq!(ia_de(&mut tx, &ctx, *id).await, Some(false));
+    }
+    // Inativo, excluído e o de fora da busca ficaram como estavam.
+    assert_eq!(ia_de(&mut tx, &ctx, inativo.id).await, Some(true));
+    assert_eq!(ia_de(&mut tx, &ctx, excluido.id).await, Some(true));
+    assert_eq!(ia_de(&mut tx, &ctx, fora.id).await, Some(true));
+
+    // 5. Teto: com a busca vazia (todos do tenant) são 4 a ligar; teto 3
+    //    recusa tudo, inclusive na simulação, e nada muda.
+    let teto = ia_em_lote(&mut tx, &ctx, None, true, false, Some(4), 3)
+        .await
+        .unwrap();
+    assert!(matches!(teto, DesfechoIaLote::AcimaDoTeto(c) if c.a_alterar == 4));
+    let teto_sim = ia_em_lote(&mut tx, &ctx, None, true, true, None, 3)
+        .await
+        .unwrap();
+    assert!(matches!(teto_sim, DesfechoIaLote::AcimaDoTeto(_)));
+    for id in &ids {
+        assert_eq!(ia_de(&mut tx, &ctx, *id).await, Some(false));
+    }
+
+    // 6. Busca vazia = todos do tenant (ativos): ligar devolve os 4 da busca
+    //    "Lote" que estão desligados; o de fora já estava ligado.
+    let todos = ia_em_lote(&mut tx, &ctx, None, true, true, None, 5_000)
+        .await
+        .unwrap();
+    assert_eq!(
+        todos,
+        DesfechoIaLote::Simulado(ContagemIaLote {
+            total_no_filtro: 5,
+            a_alterar: 4,
+            ja_no_estado: 1,
+            ignorados_inativos: 1,
+        })
+    );
+
+    // 7. O lote não muda o padrão do tenant, e o contato novo nasce por ele.
+    let padrao: bool =
+        sqlx::query_scalar("SELECT ia_contato_novo FROM tenants_tenantconfig WHERE tenant_id = $1")
+            .bind(tenant.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(padrao, "o lote não altera ia_contato_novo");
+    let depois = repo
+        .salvar(&mut tx, &ctx, "5511970000014", Some("Lote Novo"))
+        .await
+        .unwrap();
+    assert_eq!(ia_de(&mut tx, &ctx, depois.id).await, Some(true));
+
+    // 8. Sem clientes:write o lote é recusado.
+    let leitor = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["clientes:read".into()],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert!(ia_em_lote(&mut tx, &leitor, None, true, true, None, 5_000)
+        .await
+        .is_err());
+
+    // 9. RLS: o lote do tenant B (busca vazia) não toca o tenant A.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F6 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    let do_b = ia_em_lote(&mut tx, &ctx_b, None, true, false, Some(0), 5_000)
+        .await
+        .unwrap();
+    assert_eq!(
+        do_b,
+        DesfechoIaLote::Aplicado {
+            contagem: ContagemIaLote::default(),
+            alterados: vec![],
+        }
+    );
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    for id in &ids {
+        assert_eq!(ia_de(&mut tx, &ctx, *id).await, Some(false));
+    }
+
+    tx.rollback().await.unwrap();
+}

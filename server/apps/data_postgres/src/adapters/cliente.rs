@@ -5,7 +5,8 @@ use async_trait::async_trait;
 use sqlx::PgPool;
 
 use infrastructure_postgres::clientes::contatos::{
-    Contato, ContatoDaLista, ContatoRepository, EdicaoContato, PostgresContatoRepository,
+    Contato, ContatoDaLista, ContatoRepository, DesfechoIaLote, EdicaoContato,
+    PostgresContatoRepository,
 };
 use infrastructure_postgres::{run_in_tenant_transaction, DbError, RequestContext};
 
@@ -358,6 +359,33 @@ impl ClienteStore for PgClienteStore {
             )
             .await?;
             Ok((achou, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
+    async fn definir_ia_em_lote(
+        &self,
+        ctx: &RequestContext,
+        busca: Option<String>,
+        habilitado: bool,
+        simulacao: bool,
+        esperado: Option<i64>,
+    ) -> Result<DesfechoIaLote, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let desfecho = infrastructure_postgres::clientes::contatos::ia_em_lote(
+                &mut tx,
+                &ctx,
+                busca.as_deref(),
+                habilitado,
+                simulacao,
+                esperado,
+                infrastructure_postgres::clientes::contatos::TETO_IA_EM_LOTE,
+            )
+            .await?;
+            Ok((desfecho, tx))
         })
         .await
     }

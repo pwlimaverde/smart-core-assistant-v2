@@ -16637,6 +16637,235 @@ class DefinirIaDoContatoRequest extends $pb.GeneratedMessage {
   void clearHabilitado() => $_clearField(2);
 }
 
+/// F6 — liga/desliga a IA de todos os contatos que casam com a busca da tela.
+/// O servidor resolve o conjunto: o app nunca manda lista de ids (a lista da
+/// tela tem teto de 200 e ficaria velha entre a simulação e a confirmação).
+class DefinirIaDosContatosEmLoteRequest extends $pb.GeneratedMessage {
+  factory DefinirIaDosContatosEmLoteRequest({
+    $core.bool? habilitado,
+    $core.String? busca,
+    $core.bool? simulacao,
+    $core.int? esperado,
+  }) {
+    final result = create();
+    if (habilitado != null) result.habilitado = habilitado;
+    if (busca != null) result.busca = busca;
+    if (simulacao != null) result.simulacao = simulacao;
+    if (esperado != null) result.esperado = esperado;
+    return result;
+  }
+
+  DefinirIaDosContatosEmLoteRequest._();
+
+  factory DefinirIaDosContatosEmLoteRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirIaDosContatosEmLoteRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirIaDosContatosEmLoteRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'habilitado')
+    ..aOS(2, _omitFieldNames ? '' : 'busca')
+    ..aOB(3, _omitFieldNames ? '' : 'simulacao')
+    ..aI(4, _omitFieldNames ? '' : 'esperado')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDosContatosEmLoteRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDosContatosEmLoteRequest copyWith(
+          void Function(DefinirIaDosContatosEmLoteRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as DefinirIaDosContatosEmLoteRequest))
+          as DefinirIaDosContatosEmLoteRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDosContatosEmLoteRequest create() =>
+      DefinirIaDosContatosEmLoteRequest._();
+  @$core.override
+  DefinirIaDosContatosEmLoteRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDosContatosEmLoteRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirIaDosContatosEmLoteRequest>(
+          create);
+  static DefinirIaDosContatosEmLoteRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get habilitado => $_getBF(0);
+  @$pb.TagNumber(1)
+  set habilitado($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasHabilitado() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearHabilitado() => $_clearField(1);
+
+  /// Mesmo critério do ListMyContatosRequest.busca. Vazio = todos do tenant.
+  @$pb.TagNumber(2)
+  $core.String get busca => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set busca($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasBusca() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearBusca() => $_clearField(2);
+
+  /// true = só conta, não altera nada (primeiro passo da confirmação).
+  @$pb.TagNumber(3)
+  $core.bool get simulacao => $_getBF(2);
+  @$pb.TagNumber(3)
+  set simulacao($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSimulacao() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSimulacao() => $_clearField(3);
+
+  /// Obrigatório quando simulacao = false: o `a_alterar` que a pessoa viu e
+  /// confirmou. Se a recontagem divergir, nada é alterado.
+  @$pb.TagNumber(4)
+  $core.int get esperado => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set esperado($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEsperado() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEsperado() => $_clearField(4);
+}
+
+class DefinirIaDosContatosEmLoteResponse extends $pb.GeneratedMessage {
+  factory DefinirIaDosContatosEmLoteResponse({
+    $core.bool? simulacao,
+    $core.bool? aplicado,
+    $core.int? totalNoFiltro,
+    $core.int? aAlterar,
+    $core.int? jaNoEstado,
+    $core.int? ignoradosInativos,
+  }) {
+    final result = create();
+    if (simulacao != null) result.simulacao = simulacao;
+    if (aplicado != null) result.aplicado = aplicado;
+    if (totalNoFiltro != null) result.totalNoFiltro = totalNoFiltro;
+    if (aAlterar != null) result.aAlterar = aAlterar;
+    if (jaNoEstado != null) result.jaNoEstado = jaNoEstado;
+    if (ignoradosInativos != null) result.ignoradosInativos = ignoradosInativos;
+    return result;
+  }
+
+  DefinirIaDosContatosEmLoteResponse._();
+
+  factory DefinirIaDosContatosEmLoteResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirIaDosContatosEmLoteResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirIaDosContatosEmLoteResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'simulacao')
+    ..aOB(2, _omitFieldNames ? '' : 'aplicado')
+    ..aI(3, _omitFieldNames ? '' : 'totalNoFiltro')
+    ..aI(4, _omitFieldNames ? '' : 'aAlterar')
+    ..aI(5, _omitFieldNames ? '' : 'jaNoEstado')
+    ..aI(6, _omitFieldNames ? '' : 'ignoradosInativos')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDosContatosEmLoteResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirIaDosContatosEmLoteResponse copyWith(
+          void Function(DefinirIaDosContatosEmLoteResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as DefinirIaDosContatosEmLoteResponse))
+          as DefinirIaDosContatosEmLoteResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDosContatosEmLoteResponse create() =>
+      DefinirIaDosContatosEmLoteResponse._();
+  @$core.override
+  DefinirIaDosContatosEmLoteResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirIaDosContatosEmLoteResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirIaDosContatosEmLoteResponse>(
+          create);
+  static DefinirIaDosContatosEmLoteResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get simulacao => $_getBF(0);
+  @$pb.TagNumber(1)
+  set simulacao($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSimulacao() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSimulacao() => $_clearField(1);
+
+  /// true só quando a confirmação alterou o banco. false na simulação e quando
+  /// a contagem mudou entre a simulação e a confirmação.
+  @$pb.TagNumber(2)
+  $core.bool get aplicado => $_getBF(1);
+  @$pb.TagNumber(2)
+  set aplicado($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAplicado() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAplicado() => $_clearField(2);
+
+  /// Contatos ativos e não excluídos que casam com a busca.
+  @$pb.TagNumber(3)
+  $core.int get totalNoFiltro => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set totalNoFiltro($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTotalNoFiltro() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTotalNoFiltro() => $_clearField(3);
+
+  /// Quantos mudam (simulação) ou mudaram (confirmação aplicada).
+  @$pb.TagNumber(4)
+  $core.int get aAlterar => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set aAlterar($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasAAlterar() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearAAlterar() => $_clearField(4);
+
+  /// Já estavam no estado pedido: não são tocados.
+  @$pb.TagNumber(5)
+  $core.int get jaNoEstado => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set jaNoEstado($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasJaNoEstado() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearJaNoEstado() => $_clearField(5);
+
+  /// Inativos que casam com a busca: ficam fora do lote.
+  @$pb.TagNumber(6)
+  $core.int get ignoradosInativos => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set ignoradosInativos($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasIgnoradosInativos() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearIgnoradosInativos() => $_clearField(6);
+}
+
 class OpcaoCampo extends $pb.GeneratedMessage {
   factory OpcaoCampo({
     $core.String? id,

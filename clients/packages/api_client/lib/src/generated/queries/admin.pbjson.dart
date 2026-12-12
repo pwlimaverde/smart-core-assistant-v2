@@ -4258,6 +4258,52 @@ final $typed_data.Uint8List definirIaDoContatoRequestDescriptor =
         'ChlEZWZpbmlySWFEb0NvbnRhdG9SZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBIeCgpoYWJpbGl0YW'
         'RvGAIgASgIUgpoYWJpbGl0YWRv');
 
+@$core.Deprecated('Use definirIaDosContatosEmLoteRequestDescriptor instead')
+const DefinirIaDosContatosEmLoteRequest$json = {
+  '1': 'DefinirIaDosContatosEmLoteRequest',
+  '2': [
+    {'1': 'habilitado', '3': 1, '4': 1, '5': 8, '10': 'habilitado'},
+    {'1': 'busca', '3': 2, '4': 1, '5': 9, '10': 'busca'},
+    {'1': 'simulacao', '3': 3, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'esperado', '3': 4, '4': 1, '5': 5, '10': 'esperado'},
+  ],
+};
+
+/// Descriptor for `DefinirIaDosContatosEmLoteRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirIaDosContatosEmLoteRequestDescriptor =
+    $convert.base64Decode(
+        'CiFEZWZpbmlySWFEb3NDb250YXRvc0VtTG90ZVJlcXVlc3QSHgoKaGFiaWxpdGFkbxgBIAEoCF'
+        'IKaGFiaWxpdGFkbxIUCgVidXNjYRgCIAEoCVIFYnVzY2ESHAoJc2ltdWxhY2FvGAMgASgIUglz'
+        'aW11bGFjYW8SGgoIZXNwZXJhZG8YBCABKAVSCGVzcGVyYWRv');
+
+@$core.Deprecated('Use definirIaDosContatosEmLoteResponseDescriptor instead')
+const DefinirIaDosContatosEmLoteResponse$json = {
+  '1': 'DefinirIaDosContatosEmLoteResponse',
+  '2': [
+    {'1': 'simulacao', '3': 1, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'aplicado', '3': 2, '4': 1, '5': 8, '10': 'aplicado'},
+    {'1': 'total_no_filtro', '3': 3, '4': 1, '5': 5, '10': 'totalNoFiltro'},
+    {'1': 'a_alterar', '3': 4, '4': 1, '5': 5, '10': 'aAlterar'},
+    {'1': 'ja_no_estado', '3': 5, '4': 1, '5': 5, '10': 'jaNoEstado'},
+    {
+      '1': 'ignorados_inativos',
+      '3': 6,
+      '4': 1,
+      '5': 5,
+      '10': 'ignoradosInativos'
+    },
+  ],
+};
+
+/// Descriptor for `DefinirIaDosContatosEmLoteResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirIaDosContatosEmLoteResponseDescriptor =
+    $convert.base64Decode(
+        'CiJEZWZpbmlySWFEb3NDb250YXRvc0VtTG90ZVJlc3BvbnNlEhwKCXNpbXVsYWNhbxgBIAEoCF'
+        'IJc2ltdWxhY2FvEhoKCGFwbGljYWRvGAIgASgIUghhcGxpY2FkbxImCg90b3RhbF9ub19maWx0'
+        'cm8YAyABKAVSDXRvdGFsTm9GaWx0cm8SGwoJYV9hbHRlcmFyGAQgASgFUghhQWx0ZXJhchIgCg'
+        'xqYV9ub19lc3RhZG8YBSABKAVSCmphTm9Fc3RhZG8SLQoSaWdub3JhZG9zX2luYXRpdm9zGAYg'
+        'ASgFUhFpZ25vcmFkb3NJbmF0aXZvcw==');
+
 @$core.Deprecated('Use opcaoCampoDescriptor instead')
 const OpcaoCampo$json = {
   '1': 'OpcaoCampo',

@@ -21,6 +21,7 @@ final class ContatosRoute extends GetItModule {
         atualizar: inject<AtualizarContatoUsecase>(),
         definirAtivo: inject<DefinirContatoAtivoUsecase>(),
         definirIa: inject<DefinirIaDoContatoUsecase>(),
+        iaEmLote: inject<DefinirIaEmLoteUsecase>(),
       ),
     );
   }

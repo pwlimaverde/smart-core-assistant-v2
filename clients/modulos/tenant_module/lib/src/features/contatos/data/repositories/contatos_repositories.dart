@@ -5,6 +5,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
+import '../../domain/model/resultado_ia_em_lote.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
 ContatosError _traduzir(Object exception, String operacao) {
@@ -87,4 +88,14 @@ final class DefinirIaDoContatoRepository
     StackTrace s,
     DefinirIaDoContatoParameters p,
   ) => _traduzir(e, 'definir IA do contato');
+}
+
+final class DefinirIaEmLoteRepository
+    extends
+        RepositoryBase<ResultadoIaEmLote, IaEmLoteParametros, ContatosError> {
+  const DefinirIaEmLoteRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, IaEmLoteParametros p) =>
+      _traduzir(e, 'IA em lote');
 }

@@ -430,6 +430,13 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<DefinirIaEmLoteUsecase>(
+      () => DefinirIaEmLoteUsecase(
+        repository: DefinirIaEmLoteRepository(
+          datasource: DefinirIaEmLoteDatasource(client: _adminClient()),
+        ),
+      ),
+    );
     i.lazySingleton<DefinirIaDoContatoUsecase>(
       () => DefinirIaDoContatoUsecase(
         repository: DefinirIaDoContatoRepository(

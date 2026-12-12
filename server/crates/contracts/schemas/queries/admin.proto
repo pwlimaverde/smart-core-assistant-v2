@@ -1592,6 +1592,9 @@ service AdminService {
   rpc DefinirRespostaBotInstancia(DefinirRespostaBotInstanciaRequest) returns (DefinirRespostaBotInstanciaResponse);
   // F2 — interruptor da IA por contato (escopo `clientes:write`).
   rpc DefinirIaDoContato(DefinirIaDoContatoRequest) returns (SimpleOkResponse);
+  // F6 — ativar/desativar a IA de todos os contatos da busca, em dois passos
+  // (simulação e confirmação com o número esperado). Escopo `clientes:write`.
+  rpc DefinirIaDosContatosEmLote(DefinirIaDosContatosEmLoteRequest) returns (DefinirIaDosContatosEmLoteResponse);
   rpc DefinirBotDaConversa(DefinirBotDaConversaRequest) returns (DefinirBotDaConversaResponse);
   // B6 (N9/E4): abrir a conversa e chegar ao fim dela marca o que o contato mandou.
   rpc MarcarAtendimentoLido(MarcarAtendimentoLidoRequest) returns (MarcarAtendimentoLidoResponse);
@@ -1821,6 +1824,35 @@ message DefinirIaDoContatoRequest {
   int32 id = 1;
   // Sem default no servidor: "não mandou" é erro de contrato, não "desligue".
   bool habilitado = 2;
+}
+
+// F6 — liga/desliga a IA de todos os contatos que casam com a busca da tela.
+// O servidor resolve o conjunto: o app nunca manda lista de ids (a lista da
+// tela tem teto de 200 e ficaria velha entre a simulação e a confirmação).
+message DefinirIaDosContatosEmLoteRequest {
+  bool habilitado = 1;
+  // Mesmo critério do ListMyContatosRequest.busca. Vazio = todos do tenant.
+  string busca = 2;
+  // true = só conta, não altera nada (primeiro passo da confirmação).
+  bool simulacao = 3;
+  // Obrigatório quando simulacao = false: o `a_alterar` que a pessoa viu e
+  // confirmou. Se a recontagem divergir, nada é alterado.
+  int32 esperado = 4;
+}
+
+message DefinirIaDosContatosEmLoteResponse {
+  bool simulacao = 1;
+  // true só quando a confirmação alterou o banco. false na simulação e quando
+  // a contagem mudou entre a simulação e a confirmação.
+  bool aplicado = 2;
+  // Contatos ativos e não excluídos que casam com a busca.
+  int32 total_no_filtro = 3;
+  // Quantos mudam (simulação) ou mudaram (confirmação aplicada).
+  int32 a_alterar = 4;
+  // Já estavam no estado pedido: não são tocados.
+  int32 ja_no_estado = 5;
+  // Inativos que casam com a busca: ficam fora do lote.
+  int32 ignorados_inativos = 6;
 }
 
 // --- N9 E13: campos do cartao de atendimento -----------------------------

@@ -10,6 +10,7 @@ import '../../../../shared/widgets/tenant_drawer.dart';
 import '../../domain/model/contato.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
+import '../widgets/dialogo_ia_em_lote.dart';
 
 /// Contatos do tenant — quem fala com a empresa pelo WhatsApp.
 ///
@@ -67,6 +68,29 @@ class _ContatosPageState extends State<ContatosPage> {
           tooltip: 'Recarregar',
           onPressed: () => _controller.carregar(),
         ),
+        // F6 — ativar/desativar a IA de todos os contatos da busca atual. Sem
+        // `clientes:write` não há menu: o servidor recusaria de todo jeito.
+        if (sessaoPodeAlterar('/tenant/contatos'))
+          PopupMenuButton<bool>(
+            key: const ValueKey('menu-ia-em-lote'),
+            icon: const Icon(Icons.smart_toy_outlined),
+            tooltip: 'IA de todos os contatos',
+            onSelected: (habilitado) =>
+                abrirIaEmLote(context, _controller, habilitado: habilitado),
+            itemBuilder: (_) {
+              final daBusca = _controller.busca.isEmpty ? '' : ' desta busca';
+              return [
+                PopupMenuItem(
+                  value: true,
+                  child: Text('Ativar IA de todos$daBusca'),
+                ),
+                PopupMenuItem(
+                  value: false,
+                  child: Text('Desativar IA de todos$daBusca'),
+                ),
+              ];
+            },
+          ),
       ],
       // Sem `clientes:write` não há botão (B2): oferecer e o servidor recusar é
       // a pior forma de dizer que a pessoa só pode consultar.

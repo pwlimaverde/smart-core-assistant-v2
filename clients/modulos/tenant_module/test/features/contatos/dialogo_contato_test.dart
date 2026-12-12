@@ -73,6 +73,11 @@ void main() {
         datasource: DefinirIaDoContatoDatasource(client: client),
       ),
     ),
+    iaEmLote: DefinirIaEmLoteUsecase(
+      repository: DefinirIaEmLoteRepository(
+        datasource: DefinirIaEmLoteDatasource(client: client),
+      ),
+    ),
   );
 
   Future<ContatosController> montar(

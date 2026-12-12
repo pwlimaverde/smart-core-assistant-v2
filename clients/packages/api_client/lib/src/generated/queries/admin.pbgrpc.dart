@@ -809,6 +809,17 @@ class AdminServiceClient extends $grpc.Client {
     return $createUnaryCall(_$definirIaDoContato, request, options: options);
   }
 
+  /// F6 — ativar/desativar a IA de todos os contatos da busca, em dois passos
+  /// (simulação e confirmação com o número esperado). Escopo `clientes:write`.
+  $grpc.ResponseFuture<$0.DefinirIaDosContatosEmLoteResponse>
+      definirIaDosContatosEmLote(
+    $0.DefinirIaDosContatosEmLoteRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$definirIaDosContatosEmLote, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.DefinirBotDaConversaResponse> definirBotDaConversa(
     $0.DefinirBotDaConversaRequest request, {
     $grpc.CallOptions? options,
@@ -1813,6 +1824,12 @@ class AdminServiceClient extends $grpc.Client {
           '/smartcore.contracts.queries.AdminService/DefinirIaDoContato',
           ($0.DefinirIaDoContatoRequest value) => value.writeToBuffer(),
           $0.SimpleOkResponse.fromBuffer);
+  static final _$definirIaDosContatosEmLote = $grpc.ClientMethod<
+          $0.DefinirIaDosContatosEmLoteRequest,
+          $0.DefinirIaDosContatosEmLoteResponse>(
+      '/smartcore.contracts.queries.AdminService/DefinirIaDosContatosEmLote',
+      ($0.DefinirIaDosContatosEmLoteRequest value) => value.writeToBuffer(),
+      $0.DefinirIaDosContatosEmLoteResponse.fromBuffer);
   static final _$definirBotDaConversa = $grpc.ClientMethod<
           $0.DefinirBotDaConversaRequest, $0.DefinirBotDaConversaResponse>(
       '/smartcore.contracts.queries.AdminService/DefinirBotDaConversa',
@@ -3007,6 +3024,16 @@ abstract class AdminServiceBase extends $grpc.Service {
             ($core.List<$core.int> value) =>
                 $0.DefinirIaDoContatoRequest.fromBuffer(value),
             ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DefinirIaDosContatosEmLoteRequest,
+            $0.DefinirIaDosContatosEmLoteResponse>(
+        'DefinirIaDosContatosEmLote',
+        definirIaDosContatosEmLote_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DefinirIaDosContatosEmLoteRequest.fromBuffer(value),
+        ($0.DefinirIaDosContatosEmLoteResponse value) =>
+            value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.DefinirBotDaConversaRequest,
             $0.DefinirBotDaConversaResponse>(
         'DefinirBotDaConversa',
@@ -4437,6 +4464,16 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> definirIaDoContato(
       $grpc.ServiceCall call, $0.DefinirIaDoContatoRequest request);
+
+  $async.Future<$0.DefinirIaDosContatosEmLoteResponse>
+      definirIaDosContatosEmLote_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.DefinirIaDosContatosEmLoteRequest> $request) async {
+    return definirIaDosContatosEmLote($call, await $request);
+  }
+
+  $async.Future<$0.DefinirIaDosContatosEmLoteResponse>
+      definirIaDosContatosEmLote(
+          $grpc.ServiceCall call, $0.DefinirIaDosContatosEmLoteRequest request);
 
   $async.Future<$0.DefinirBotDaConversaResponse> definirBotDaConversa_Pre(
       $grpc.ServiceCall $call,

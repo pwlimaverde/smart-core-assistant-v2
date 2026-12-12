@@ -140,6 +140,8 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("DefinirContatoAtivo", &["clientes:write"]),
     // F2 — a IA do contato é parte do cadastro dele, como ativar/desativar.
     ("DefinirIaDoContato", &["clientes:write"]),
+    // F6 — o lote usa o mesmo escopo do interruptor individual.
+    ("DefinirIaDosContatosEmLote", &["clientes:write"]),
     // Doc 39: o escopo certo depende do tipo, e é conferido de novo por tipo na
     // camada de banco (`TipoExcluivel::escopos`). Aqui entra qualquer escritor.
     (
@@ -279,6 +281,15 @@ mod tests {
         assert!(autorizado(&v(&["clientes:write"]), rota, false));
         assert!(!autorizado(&v(&["atendimentos:write"]), rota, false));
         assert!(!autorizado(&v(&["clientes:read"]), rota, false));
+    }
+
+    #[test]
+    fn ia_em_lote_exige_clientes_write() {
+        // F6 — o mesmo escopo do individual; `atendimentos:write` sozinho é
+        // negado.
+        let rota = escopos_da_rota("DefinirIaDosContatosEmLote").unwrap();
+        assert!(autorizado(&v(&["clientes:write"]), rota, false));
+        assert!(!autorizado(&v(&["atendimentos:write"]), rota, false));
     }
 
     #[test]

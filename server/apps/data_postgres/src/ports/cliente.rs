@@ -2,7 +2,9 @@
 //! O handler depende SOMENTE desta trait; a transação vive no adapter (DIP).
 
 use async_trait::async_trait;
-use infrastructure_postgres::clientes::contatos::{Contato, ContatoDaLista, EdicaoContato};
+use infrastructure_postgres::clientes::contatos::{
+    Contato, ContatoDaLista, DesfechoIaLote, EdicaoContato,
+};
 use infrastructure_postgres::{DbError, RequestContext};
 
 /// Como terminou uma edição de contato.
@@ -169,4 +171,15 @@ pub trait ClienteStore: Send + Sync {
         id: i32,
         habilitado: bool,
     ) -> Result<bool, DbError>;
+
+    /// F6 — liga ou desliga a IA de todos os contatos da busca, numa
+    /// transação (ver `contatos::ia_em_lote`). `busca` owned pelo `automock`.
+    async fn definir_ia_em_lote(
+        &self,
+        ctx: &RequestContext,
+        busca: Option<String>,
+        habilitado: bool,
+        simulacao: bool,
+        esperado: Option<i64>,
+    ) -> Result<DesfechoIaLote, DbError>;
 }

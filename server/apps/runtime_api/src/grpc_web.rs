@@ -76,6 +76,8 @@ use contracts::grpc::queries::{
     DefinirBotDaConversaResponse,
     DefinirDepartamentoDaConexaoRequest,
     DefinirIaDoContatoRequest,
+    DefinirIaDosContatosEmLoteRequest,
+    DefinirIaDosContatosEmLoteResponse,
     DefinirMyClienteAtivoRequest,
     DefinirMyContatoAtivoRequest,
     DefinirMyItemAtivoRequest,
@@ -6020,6 +6022,49 @@ impl AdminService for AdminFacade {
         )
         .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// F6 — ativar/desativar a IA de todos os contatos da busca.
+    ///
+    /// `tenant_id` das claims (nunca do corpo) e escopo `clientes:write`. O
+    /// texto da busca não entra no span: pode ser um telefone.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "DefinirIaDosContatosEmLote",
+            traceparent
+        )
+    )]
+    async fn definir_ia_dos_contatos_em_lote(
+        &self,
+        req: Request<DefinirIaDosContatosEmLoteRequest>,
+    ) -> Result<Response<DefinirIaDosContatosEmLoteResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let mut payload = serde_json::json!({
+            "habilitado": inner.habilitado,
+            "busca": inner.busca,
+            "simulacao": inner.simulacao,
+        });
+        // Na confirmação o `esperado` é obrigatório; o `data_postgres` recusa
+        // a confirmação sem ele (proto3 não distingue 0 de ausente, e 0 é um
+        // número válido: "nada a mudar").
+        if !inner.simulacao {
+            payload["esperado"] = inner.esperado.into();
+        }
+        let corpo = self
+            .encaminhar_tenant(&req, &self.deps.pg, "DefinirIaDosContatosEmLote", payload)
+            .await?;
+        let n = |chave: &str| corpo.get(chave).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let b = |chave: &str| corpo.get(chave).and_then(|v| v.as_bool()).unwrap_or(false);
+        Ok(Response::new(DefinirIaDosContatosEmLoteResponse {
+            simulacao: b("simulacao"),
+            aplicado: b("aplicado"),
+            total_no_filtro: n("total_no_filtro"),
+            a_alterar: n("a_alterar"),
+            ja_no_estado: n("ja_no_estado"),
+            ignorados_inativos: n("ignorados_inativos"),
+        }))
     }
 
     #[tracing::instrument(
