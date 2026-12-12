@@ -7,6 +7,7 @@ import 'package:operacional_module/operacional_module.dart'
 import '../../../../shared/permissoes.dart';
 import '../../../../shared/exclusao.dart';
 import '../../../../shared/widgets/tenant_drawer.dart';
+import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
@@ -299,6 +300,9 @@ class _MiniaturaDaImagem extends StatelessWidget {
           url,
           width: 40,
           height: 40,
+          // Decodifica no tamanho da tela, não no da foto.
+          cacheWidth: 80,
+          cacheHeight: 80,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         ),
@@ -361,13 +365,16 @@ class _InterruptorDeIa extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     final erro = await controller.definirIa(id: item.id, habilitado: habilitado);
     if (erro == null) return;
-    // A mensagem é a do erro da feature, sem detalhe técnico; a linha já
-    // voltou ao estado anterior.
+    // Sem detalhe técnico; a linha já voltou ao estado anterior. A falta de
+    // permissão tem texto próprio: a mensagem genérica da feature fala em
+    // "ver os contatos", e quem está na tela os vê.
+    final acao = habilitado ? 'ligar' : 'desligar';
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          'Não foi possível ${habilitado ? 'ligar' : 'desligar'} a IA: '
-          '${erro.message}',
+          erro is ContatosAcessoNegado
+              ? 'Você não tem permissão para $acao a IA dos contatos.'
+              : 'Não foi possível $acao a IA: ${erro.message}',
         ),
       ),
     );

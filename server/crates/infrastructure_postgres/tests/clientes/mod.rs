@@ -1278,6 +1278,59 @@ async fn test_miniatura_da_lista_respeita_imagem_purga_e_fluxo() {
     );
     assert_eq!(miniatura_de(&mut tx, &admin, sem_imagem.id).await, None);
 
+    // Revisão — conversa excluída não dá miniatura; conversa sem fluxo é
+    // visível a quem vê conversas (regra do quadro).
+    let excluida = repo
+        .salvar(&mut tx, &admin, "5511960000003", Some("Conversa Excluida"))
+        .await
+        .unwrap();
+    let sem_fluxo = repo
+        .salvar(&mut tx, &admin, "5511960000004", Some("Sem Fluxo"))
+        .await
+        .unwrap();
+    for (contato_id, chave) in [
+        (excluida.id, "media/t/1/image/excluida"),
+        (sem_fluxo.id, "media/t/1/image/sem-fluxo"),
+    ] {
+        let conversa = PostgresAtendimentoRepository
+            .criar(&mut tx, &admin, contato_id, None, None, None)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO oraculo_mensagem
+                 (tenant_id, atendimento_id, tipo, conteudo, remetente, arquivo_midia)
+             VALUES ($1, $2, 'imagem', '', '5511960000099', $3)",
+        )
+        .bind(tenant.id)
+        .bind(conversa.id)
+        .bind(chave)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if contato_id == excluida.id {
+            sqlx::query(
+                "UPDATE oraculo_atendimento SET excluido_em = NOW()
+                  WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tenant.id)
+            .bind(conversa.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    assert_eq!(miniatura_de(&mut tx, &admin, excluida.id).await, None);
+
+    // A miniatura JPEG da F5, quando existe, ganha da imagem inteira.
+    sqlx::query(
+        "UPDATE oraculo_mensagem SET arquivo_miniatura = arquivo_midia || '-miniatura'
+          WHERE tenant_id = $1 AND arquivo_midia = 'media/t/1/image/nova'",
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
     // Só cadastro (`clientes:read`): lista sem miniatura.
     let so_cadastro = infrastructure_postgres::RequestContext {
         user_scopes: vec!["clientes:read".into()],
@@ -1299,6 +1352,12 @@ async fn test_miniatura_da_lista_respeita_imagem_purga_e_fluxo() {
         miniatura_de(&mut tx, &outro_fluxo, com_imagem.id).await,
         None
     );
+    assert_eq!(
+        miniatura_de(&mut tx, &outro_fluxo, sem_fluxo.id)
+            .await
+            .as_deref(),
+        Some("media/t/1/image/sem-fluxo")
+    );
     let mesmo_fluxo = infrastructure_postgres::RequestContext {
         user_scopes: vec!["atendimentos:read".into()],
         flow_permissions: vec![fluxo_a.id],
@@ -1308,7 +1367,7 @@ async fn test_miniatura_da_lista_respeita_imagem_purga_e_fluxo() {
         miniatura_de(&mut tx, &mesmo_fluxo, com_imagem.id)
             .await
             .as_deref(),
-        Some("media/t/1/image/nova")
+        Some("media/t/1/image/nova-miniatura")
     );
 
     tx.rollback().await.unwrap();

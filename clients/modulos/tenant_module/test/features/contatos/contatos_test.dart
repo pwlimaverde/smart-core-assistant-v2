@@ -323,7 +323,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.widget<Switch>(interruptor(1)).value, isTrue);
-        expect(find.textContaining('Não foi possível desligar'), findsOneWidget);
+        // Falta de permissão de escrita tem texto próprio (a pessoa vê os
+        // contatos; o que falta é poder alterar).
+        expect(
+          find.text('Você não tem permissão para desligar a IA dos contatos.'),
+          findsOneWidget,
+        );
         // Sem detalhe técnico: a mensagem é a da feature, não a do gRPC.
         expect(find.textContaining('sem escopo'), findsNothing);
       });
