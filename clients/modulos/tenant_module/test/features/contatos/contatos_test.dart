@@ -30,6 +30,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(proto.ListMyContatosRequest());
     registerFallbackValue(proto.DefinirIaDoContatoRequest());
+    registerFallbackValue(proto.DefinirIaDosContatosEmLoteRequest());
   });
   setUp(() => client = _MockAdminClient());
   tearDown(() => getIt.reset());
@@ -122,6 +123,11 @@ void main() {
           definirIa: DefinirIaDoContatoUsecase(
             repository: DefinirIaDoContatoRepository(
               datasource: DefinirIaDoContatoDatasource(client: client),
+            ),
+          ),
+          iaEmLote: DefinirIaEmLoteUsecase(
+            repository: DefinirIaEmLoteRepository(
+              datasource: DefinirIaEmLoteDatasource(client: client),
             ),
           ),
         ),
@@ -344,6 +350,177 @@ void main() {
         )(const ListarContatosParameters());
 
         expect(contatos.single.iaAtiva, isTrue);
+      });
+    });
+
+    // F6 — ativar/desativar a IA de todos, em dois passos.
+    group('IA de todos (F6)', () {
+      proto.DefinirIaDosContatosEmLoteResponse lote({
+        required bool simulacao,
+        bool aplicado = false,
+        int aAlterar = 3,
+        int jaNoEstado = 5,
+        int inativos = 2,
+      }) => proto.DefinirIaDosContatosEmLoteResponse(
+        simulacao: simulacao,
+        aplicado: aplicado,
+        totalNoFiltro: aAlterar + jaNoEstado,
+        aAlterar: aAlterar,
+        jaNoEstado: jaNoEstado,
+        ignoradosInativos: inativos,
+      );
+
+      /// Responde a simulação com [simulado] e a confirmação com [confirmado].
+      void loteResponde(
+        proto.DefinirIaDosContatosEmLoteResponse simulado,
+        proto.DefinirIaDosContatosEmLoteResponse confirmado,
+      ) {
+        when(() => client.definirIaDosContatosEmLote(any())).thenAnswer((inv) {
+          final req =
+              inv.positionalArguments.first
+                  as proto.DefinirIaDosContatosEmLoteRequest;
+          return respostaGrpc(req.simulacao ? simulado : confirmado);
+        });
+      }
+
+      Future<void> abrirMenu(WidgetTester tester, String item) async {
+        await tester.tap(find.byKey(const ValueKey('menu-ia-em-lote')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item).last);
+        await tester.pump();
+      }
+
+      testWidgets('desativar conta, confirma com o número e recarrega', (
+        tester,
+      ) async {
+        responde([pb(nome: 'Maria')]);
+        loteResponde(
+          lote(simulacao: true),
+          lote(simulacao: false, aplicado: true),
+        );
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Desativar IA de todos');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Desligar a IA de 3 contatos?'), findsOneWidget);
+        expect(find.text('5 contatos já estão com a IA desligada.'), findsOneWidget);
+        expect(find.text('2 inativos ficam de fora.'), findsOneWidget);
+        expect(find.text('Desligar a IA de 3 contatos'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('confirmar-ia-em-lote')));
+        await tester.pumpAndSettle();
+
+        final pedidos = verify(
+          () => client.definirIaDosContatosEmLote(captureAny()),
+        ).captured.cast<proto.DefinirIaDosContatosEmLoteRequest>();
+        expect(pedidos, hasLength(2));
+        expect(pedidos.first.simulacao, isTrue);
+        expect(pedidos.first.habilitado, isFalse);
+        expect(pedidos.last.simulacao, isFalse);
+        expect(pedidos.last.esperado, 3);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('IA desligada para 3 contatos'), findsOneWidget);
+        // Montagem + recarga depois de aplicar.
+        verify(() => client.listMyContatos(any())).called(2);
+      });
+
+      testWidgets('contagem que mudou mantém o diálogo com o número novo', (
+        tester,
+      ) async {
+        responde([pb(nome: 'Maria')]);
+        loteResponde(
+          lote(simulacao: true),
+          lote(simulacao: false, aplicado: false, aAlterar: 4),
+        );
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Ativar IA de todos');
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('confirmar-ia-em-lote')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byKey(const ValueKey('contagem-mudou')), findsOneWidget);
+        expect(find.text('Ligar a IA de 4 contatos'), findsOneWidget);
+        // Nada aplicado: a lista não foi recarregada.
+        verify(() => client.listMyContatos(any())).called(1);
+      });
+
+      testWidgets('nada a mudar não pede confirmação', (tester) async {
+        responde([pb(nome: 'Maria')]);
+        loteResponde(
+          lote(simulacao: true, aAlterar: 0),
+          lote(simulacao: false, aplicado: true, aAlterar: 0),
+        );
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Desativar IA de todos');
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('nada-a-mudar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('confirmar-ia-em-lote')), findsNothing);
+        expect(find.text('Fechar'), findsOneWidget);
+      });
+
+      testWidgets('acima do teto mostra o pedido para refinar a busca', (
+        tester,
+      ) async {
+        responde([pb(nome: 'Maria')]);
+        when(() => client.definirIaDosContatosEmLote(any())).thenAnswer(
+          (_) => falhaGrpc(
+            proto.GrpcError.failedPrecondition(
+              'São mais de 5000 contatos: refine a busca',
+            ),
+          ),
+        );
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Desativar IA de todos');
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('refine a busca'), findsOneWidget);
+        expect(find.byKey(const ValueKey('confirmar-ia-em-lote')), findsNothing);
+      });
+
+      testWidgets('com busca, o menu diz que vale para a busca', (
+        tester,
+      ) async {
+        responde([pb(nome: 'Maria')]);
+        loteResponde(lote(simulacao: true), lote(simulacao: false));
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'maria');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Desativar IA de todos desta busca');
+        await tester.pumpAndSettle();
+
+        final pedido =
+            verify(
+                  () => client.definirIaDosContatosEmLote(captureAny()),
+                ).captured.first
+                as proto.DefinirIaDosContatosEmLoteRequest;
+        expect(pedido.busca, 'maria');
+      });
+
+      testWidgets('sem clientes:write não há menu', (tester) async {
+        responde([pb(nome: 'Maria')]);
+        registrar(escopos: const ['clientes:read']);
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('menu-ia-em-lote')), findsNothing);
       });
     });
 

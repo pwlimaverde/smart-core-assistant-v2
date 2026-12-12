@@ -3,6 +3,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
+import '../../domain/model/resultado_ia_em_lote.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 import '../../domain/usecases/contatos_usecases.dart';
 
@@ -15,6 +16,7 @@ final class ContatosController extends BaseController<List<Contato>> {
   final AtualizarContatoUsecase _atualizar;
   final DefinirContatoAtivoUsecase _definirAtivo;
   final DefinirIaDoContatoUsecase _definirIa;
+  final DefinirIaEmLoteUsecase _iaEmLote;
 
   /// O que está filtrando a lista agora. Guardado aqui para que recarregar
   /// (botão ou volta de outra tela) não perca o filtro que a pessoa digitou.
@@ -26,11 +28,13 @@ final class ContatosController extends BaseController<List<Contato>> {
     required AtualizarContatoUsecase atualizar,
     required DefinirContatoAtivoUsecase definirAtivo,
     required DefinirIaDoContatoUsecase definirIa,
+    required DefinirIaEmLoteUsecase iaEmLote,
   }) : _listar = listar,
        _criar = criar,
        _atualizar = atualizar,
        _definirAtivo = definirAtivo,
-       _definirIa = definirIa;
+       _definirIa = definirIa,
+       _iaEmLote = iaEmLote;
 
   String get busca => _busca;
 
@@ -126,5 +130,30 @@ final class ContatosController extends BaseController<List<Contato>> {
         ),
       );
     }
+  }
+
+  /// F6 — primeiro passo: quantos contatos da busca atual mudariam.
+  Future<ReturnSuccessOrError<ResultadoIaEmLote, ContatosError>>
+  simularIaEmLote({required bool habilitado}) => _iaEmLote(
+    IaEmLoteParametros(habilitado: habilitado, busca: _busca, simulacao: true),
+  );
+
+  /// F6 — confirmação com o número que a pessoa viu. Quando o servidor
+  /// aplica, a lista é recarregada com a mesma busca; quando a contagem mudou
+  /// (`aplicado = false`), nada mudou e o diálogo mostra o número novo.
+  Future<ReturnSuccessOrError<ResultadoIaEmLote, ContatosError>>
+  aplicarIaEmLote({required bool habilitado, required int esperado}) async {
+    final res = await _iaEmLote(
+      IaEmLoteParametros(
+        habilitado: habilitado,
+        busca: _busca,
+        simulacao: false,
+        esperado: esperado,
+      ),
+    );
+    if (res case Success(:final value) when value.aplicado) {
+      await carregar();
+    }
+    return res;
   }
 }

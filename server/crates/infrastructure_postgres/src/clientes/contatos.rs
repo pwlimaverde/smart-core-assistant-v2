@@ -510,27 +510,158 @@ impl ContatoRepository for PostgresContatoRepository {
         //
         // Inativos aparecem (com o selo, e podem ser reativados); excluídos não
         // aparecem nunca — seguem no banco só para a auditoria.
-        let rows = sqlx::query_as::<_, ContatoDaLista>(
+        //
+        // F6: o filtro é o `FILTRO_DA_BUSCA`, o mesmo do lote de IA — o que a
+        // tela mostra é exatamente o que "todos desta busca" alcança.
+        let sql = format!(
             r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
                       foto_verificada_em, ia_ativa
                FROM oraculo_contato
-               WHERE tenant_id = $1 AND excluido_em IS NULL
+               WHERE {FILTRO_DA_BUSCA}
+               ORDER BY ultima_interacao DESC
+               LIMIT $3"#
+        );
+        let rows = sqlx::query_as::<_, ContatoDaLista>(&sql)
+            .bind(ctx.tenant_id)
+            .bind(busca)
+            .bind(limite)
+            .fetch_all(&mut **tx)
+            .await?;
+        Ok(rows)
+    }
+}
+
+/// F6 — o `WHERE` da busca da tela de contatos, único para a lista e o lote.
+///
+/// `$1` = tenant, `$2` = texto da busca (`NULL` = sem filtro). Excluídos nunca
+/// entram. É `const` e entra na consulta por `format!` — nunca leva dado do
+/// usuário, que segue como parâmetro (`$2`).
+const FILTRO_DA_BUSCA: &str = "tenant_id = $1 AND excluido_em IS NULL
                  AND ($2::text IS NULL
                       OR nome_contato ILIKE '%' || $2 || '%'
                       OR telefone ILIKE '%' || $2 || '%'
-                      OR nome_perfil_whatsapp ILIKE '%' || $2 || '%')
-               ORDER BY ultima_interacao DESC
-               LIMIT $3"#,
-        )
+                      OR nome_perfil_whatsapp ILIKE '%' || $2 || '%')";
+
+/// F6 — teto de contatos alterados por lote. Acima disso nada muda e a tela
+/// pede para refinar a busca: mantém a transação curta e a auditoria (que
+/// leva os ids) com tamanho limitado.
+pub const TETO_IA_EM_LOTE: i64 = 5_000;
+
+/// F6 — as contagens do lote para um alvo (`habilitado`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+pub struct ContagemIaLote {
+    /// Ativos (não excluídos) que casam com a busca.
+    pub total_no_filtro: i64,
+    /// Ativos que ainda não estão no estado pedido: são os que mudam.
+    pub a_alterar: i64,
+    /// Ativos que já estão no estado pedido: não são tocados.
+    pub ja_no_estado: i64,
+    /// Inativos que casam com a busca: ficam fora do lote.
+    pub ignorados_inativos: i64,
+}
+
+/// F6 — o que aconteceu com o pedido de lote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesfechoIaLote {
+    /// Só contou (primeiro passo da confirmação).
+    Simulado(ContagemIaLote),
+    /// Alterou o banco. `alterados` são os ids que mudaram (pode ser vazio).
+    Aplicado {
+        contagem: ContagemIaLote,
+        alterados: Vec<i32>,
+    },
+    /// A contagem mudou entre a simulação e a confirmação: nada foi alterado.
+    Divergente(ContagemIaLote),
+    /// Mais contatos a alterar do que o teto: nada foi alterado.
+    AcimaDoTeto(ContagemIaLote),
+}
+
+/// F6 — liga ou desliga a IA de todos os contatos que casam com a busca.
+///
+/// Numa transação só (a do chamador): trava consultiva por tenant, recontagem,
+/// teto e `UPDATE` único. Ou altera todos, ou nenhum. Dois lotes do mesmo
+/// tenant não se intercalam (`pg_advisory_xact_lock`, liberada no fim da
+/// transação).
+///
+/// - `simulacao`: só conta, não altera nada;
+/// - `esperado`: o `a_alterar` que a pessoa viu e confirmou. Se a recontagem
+///   der outro número, nada muda ([`DesfechoIaLote::Divergente`]);
+/// - `teto`: injetável para o teste não criar 5 mil linhas
+///   (produção usa [`TETO_IA_EM_LOTE`]).
+///
+/// Inativos ficam fora e são contados; quem já está no estado pedido não é
+/// reescrito. Não toca `bot_pode_atender`: ligar a IA não religa conversa
+/// assumida por humano.
+#[tracing::instrument(skip_all, fields(habilitado = alvo, simulacao = simulacao))]
+#[allow(clippy::too_many_arguments)]
+pub async fn ia_em_lote(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    busca: Option<&str>,
+    alvo: bool,
+    simulacao: bool,
+    esperado: Option<i64>,
+    teto: i64,
+) -> Result<DesfechoIaLote, DbError> {
+    ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+
+    // A trava vem antes da contagem: a contagem que decide é a que vale até o
+    // UPDATE, sem outro lote do mesmo tenant entre as duas.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ia_lote:' || $1::text))")
+        .bind(ctx.tenant_id)
+        .execute(&mut **tx)
+        .await?;
+
+    let sql = format!(
+        "SELECT COUNT(*) FILTER (WHERE ativo) AS total_no_filtro,
+                COUNT(*) FILTER (WHERE ativo AND ia_ativa <> $3) AS a_alterar,
+                COUNT(*) FILTER (WHERE ativo AND ia_ativa = $3) AS ja_no_estado,
+                COUNT(*) FILTER (WHERE NOT ativo) AS ignorados_inativos
+           FROM oraculo_contato
+          WHERE {FILTRO_DA_BUSCA}"
+    );
+    let (total_no_filtro, a_alterar, ja_no_estado, ignorados_inativos) =
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(&sql)
+            .bind(ctx.tenant_id)
+            .bind(busca)
+            .bind(alvo)
+            .fetch_one(&mut **tx)
+            .await?;
+    let contagem = ContagemIaLote {
+        total_no_filtro,
+        a_alterar,
+        ja_no_estado,
+        ignorados_inativos,
+    };
+
+    if contagem.a_alterar > teto {
+        return Ok(DesfechoIaLote::AcimaDoTeto(contagem));
+    }
+    if simulacao {
+        return Ok(DesfechoIaLote::Simulado(contagem));
+    }
+    if esperado != Some(contagem.a_alterar) {
+        return Ok(DesfechoIaLote::Divergente(contagem));
+    }
+
+    let sql = format!(
+        "UPDATE oraculo_contato SET ia_ativa = $3
+          WHERE {FILTRO_DA_BUSCA} AND ativo AND ia_ativa <> $3
+      RETURNING id"
+    );
+    let mut alterados: Vec<i32> = sqlx::query_scalar::<_, i32>(&sql)
         .bind(ctx.tenant_id)
         .bind(busca)
-        .bind(limite)
+        .bind(alvo)
         .fetch_all(&mut **tx)
         .await?;
-        Ok(rows)
-    }
+    alterados.sort_unstable();
+    Ok(DesfechoIaLote::Aplicado {
+        contagem,
+        alterados,
+    })
 }
 
 /// F2 — liga ou desliga a IA de um contato.

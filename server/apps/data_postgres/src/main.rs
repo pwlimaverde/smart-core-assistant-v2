@@ -469,6 +469,7 @@ async fn main() -> anyhow::Result<()> {
     let s_contato_update = state_clone.clone();
     let s_contato_ativo = state_clone.clone();
     let s_contato_ia = state_clone.clone();
+    let s_contato_ia_lote = state_clone.clone();
     let s_excluir_item = state_clone.clone();
     let s_item_ativo = state_clone.clone();
     let s_excluidos = state_clone.clone();
@@ -1381,6 +1382,12 @@ async fn main() -> anyhow::Result<()> {
             let state = s_contato_update.clone();
             Box::pin(async move {
                 handler_update_contato(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        .route("DefinirIaDosContatosEmLote", move |env| {
+            let state = s_contato_ia_lote.clone();
+            Box::pin(async move {
+                handler_definir_ia_em_lote(state.cliente.as_ref(), state.audit.as_ref(), env).await
             })
         })
         .route("DefinirIaDoContato", move |env| {
@@ -7847,6 +7854,191 @@ async fn handler_definir_ia_do_contato(
             &env,
         ),
         Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// F6 — limite do texto da busca no lote, igual ao que a tela aceita.
+const LIMITE_BUSCA_IA_LOTE: usize = 100;
+
+/// F6 — as contagens do lote no formato da resposta.
+fn json_do_lote(
+    c: &infrastructure_postgres::clientes::contatos::ContagemIaLote,
+    simulacao: bool,
+    aplicado: bool,
+    a_alterar: i64,
+) -> serde_json::Value {
+    serde_json::json!({
+        "simulacao": simulacao,
+        "aplicado": aplicado,
+        "total_no_filtro": c.total_no_filtro,
+        "a_alterar": a_alterar,
+        "ja_no_estado": c.ja_no_estado,
+        "ignorados_inativos": c.ignorados_inativos,
+    })
+}
+
+/// F6 — ativar ou desativar a IA de todos os contatos da busca
+/// (`DefinirIaDosContatosEmLote`).
+///
+/// Confirmação em dois passos: `simulacao = true` só conta; a confirmação
+/// leva o `esperado` (o `a_alterar` que a pessoa viu) e, se a recontagem
+/// divergir, nada muda e a resposta volta com `aplicado = false` e as
+/// contagens novas. Acima do teto, `Conflict` ("refine a busca").
+///
+/// Um evento de auditoria por lote aplicado que alterou alguém
+/// (`contato.ia_alterada_em_lote`), com os ids e as contagens — sem
+/// telefone, nome ou o texto da busca, que também não vai para o span.
+#[tracing::instrument(
+    skip_all,
+    name = "contatos.ia_em_lote",
+    fields(
+        rpc = "DefinirIaDosContatosEmLote",
+        tenant_id = %env.tenant_id,
+        habilitado = tracing::field::Empty,
+        simulacao = tracing::field::Empty,
+        com_busca = tracing::field::Empty,
+        total_no_filtro = tracing::field::Empty,
+        a_alterar = tracing::field::Empty,
+        ja_no_estado = tracing::field::Empty,
+        ignorados_inativos = tracing::field::Empty,
+        aplicado = tracing::field::Empty,
+    )
+)]
+async fn handler_definir_ia_em_lote(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    use infrastructure_postgres::clientes::contatos::DesfechoIaLote;
+
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let Some(habilitado) = payload.get("habilitado").and_then(|v| v.as_bool()) else {
+        return erro(
+            error_core::AppError::Validation("habilitado ausente".into()),
+            &env,
+        );
+    };
+    let simulacao = payload
+        .get("simulacao")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let busca = payload
+        .get("busca")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if busca
+        .as_deref()
+        .is_some_and(|b| b.chars().count() > LIMITE_BUSCA_IA_LOTE)
+    {
+        return erro(
+            error_core::AppError::Validation(format!(
+                "a busca passa de {LIMITE_BUSCA_IA_LOTE} caracteres"
+            )),
+            &env,
+        );
+    }
+    let esperado = payload.get("esperado").and_then(|v| v.as_i64());
+    if !simulacao && !esperado.is_some_and(|e| e >= 0) {
+        return erro(
+            error_core::AppError::Validation(
+                "esperado ausente: confirme a partir da simulação".into(),
+            ),
+            &env,
+        );
+    }
+
+    let span = tracing::Span::current();
+    span.record("habilitado", habilitado);
+    span.record("simulacao", simulacao);
+    span.record("com_busca", busca.is_some());
+    let com_busca = busca.is_some();
+
+    let ctx = contexto_do_envelope(&env);
+    let desfecho = match store
+        .definir_ia_em_lote(&ctx, busca, habilitado, simulacao, esperado)
+        .await
+    {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(error_code = %e.code(), "falha no lote de IA dos contatos");
+            return erro(e.into(), &env);
+        }
+    };
+    let registrar = |c: &infrastructure_postgres::clientes::contatos::ContagemIaLote,
+                     a_alterar: i64,
+                     aplicado: bool| {
+        span.record("total_no_filtro", c.total_no_filtro);
+        span.record("a_alterar", a_alterar);
+        span.record("ja_no_estado", c.ja_no_estado);
+        span.record("ignorados_inativos", c.ignorados_inativos);
+        span.record("aplicado", aplicado);
+    };
+
+    match desfecho {
+        DesfechoIaLote::AcimaDoTeto(c) => {
+            registrar(&c, c.a_alterar, false);
+            tracing::warn!(error_code = "CONFLICT", "lote de IA acima do teto");
+            erro(
+                error_core::AppError::Conflict(format!(
+                    "São mais de {} contatos: refine a busca",
+                    infrastructure_postgres::clientes::contatos::TETO_IA_EM_LOTE
+                )),
+                &env,
+            )
+        }
+        DesfechoIaLote::Simulado(c) => {
+            registrar(&c, c.a_alterar, false);
+            ok_reply(
+                &env,
+                "DefinirIaDosContatosEmLoteReply",
+                json_do_lote(&c, true, false, c.a_alterar),
+            )
+        }
+        DesfechoIaLote::Divergente(c) => {
+            registrar(&c, c.a_alterar, false);
+            ok_reply(
+                &env,
+                "DefinirIaDosContatosEmLoteReply",
+                json_do_lote(&c, false, false, c.a_alterar),
+            )
+        }
+        DesfechoIaLote::Aplicado {
+            contagem,
+            alterados,
+        } => {
+            // O que mudou de fato (pode diferir da contagem se um interruptor
+            // individual mexeu num contato entre a recontagem e o UPDATE).
+            let a_alterar = alterados.len() as i64;
+            registrar(&contagem, a_alterar, true);
+            tracing::info!(a_alterar, "lote de IA dos contatos aplicado");
+            if a_alterar > 0 {
+                audit
+                    .publish(
+                        &env,
+                        "contato.ia_alterada_em_lote",
+                        format!(
+                            "IA {} para {a_alterar} contatos",
+                            if habilitado { "LIGADA" } else { "DESLIGADA" }
+                        ),
+                        serde_json::json!({
+                            "habilitado": habilitado,
+                            "com_busca": com_busca,
+                            "a_alterar": a_alterar,
+                            "ja_no_estado": contagem.ja_no_estado,
+                            "ignorados_inativos": contagem.ignorados_inativos,
+                            "contato_ids": alterados,
+                        }),
+                    )
+                    .await;
+            }
+            ok_reply(
+                &env,
+                "DefinirIaDosContatosEmLoteReply",
+                json_do_lote(&contagem, false, true, a_alterar),
+            )
+        }
     }
 }
 
@@ -16016,5 +16208,205 @@ mod tests_ia_do_contato_unit {
 
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert!(resp.error.unwrap().message.contains("não encontrado"));
+    }
+}
+
+/// F6 — `DefinirIaDosContatosEmLote`: validação, dois passos, teto e uma
+/// auditoria por lote aplicado (nenhuma na simulação, na divergência ou sem
+/// ninguém alterado).
+#[cfg(test)]
+mod tests_ia_em_lote_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockClienteStore};
+    use infrastructure_postgres::clientes::contatos::{ContagemIaLote, DesfechoIaLote};
+
+    fn envelope(payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: "DefinirIaDosContatosEmLote".to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            auth_user_id: 7,
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    fn contagem(a_alterar: i64) -> ContagemIaLote {
+        ContagemIaLote {
+            total_no_filtro: a_alterar + 5,
+            a_alterar,
+            ja_no_estado: 5,
+            ignorados_inativos: 2,
+        }
+    }
+
+    fn corpo(resp: &Envelope) -> serde_json::Value {
+        serde_json::from_slice(&resp.payload).unwrap()
+    }
+
+    async fn recusado_sem_tocar_o_banco(payload: serde_json::Value) -> Envelope {
+        let mut store = MockClienteStore::new();
+        store.expect_definir_ia_em_lote().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        handler_definir_ia_em_lote(&store, &audit, envelope(payload)).await
+    }
+
+    #[tokio::test]
+    async fn habilitado_ausente_esperado_ausente_e_busca_longa_sao_recusados() {
+        for payload in [
+            serde_json::json!({ "simulacao": true }),
+            serde_json::json!({ "habilitado": false }),
+            serde_json::json!({ "habilitado": false, "simulacao": false, "esperado": -1 }),
+            serde_json::json!({ "habilitado": true, "simulacao": true, "busca": "x".repeat(101) }),
+        ] {
+            let resp = recusado_sem_tocar_o_banco(payload.clone()).await;
+            assert_eq!(resp.kind, MessageKind::Error as i32, "{payload}");
+            assert_eq!(resp.error.unwrap().code, "VALIDATION_FAILED", "{payload}");
+        }
+    }
+
+    #[tokio::test]
+    async fn simulacao_conta_sem_auditar_e_sem_mandar_a_busca_vazia() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_em_lote()
+            .withf(|_, busca, habilitado, simulacao, esperado| {
+                busca.is_none() && !*habilitado && *simulacao && esperado.is_none()
+            })
+            .times(1)
+            .returning(|_, _, _, _, _| Ok(DesfechoIaLote::Simulado(contagem(37))));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_ia_em_lote(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "habilitado": false, "simulacao": true, "busca": "   " })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c = corpo(&resp);
+        assert_eq!(c["simulacao"], true);
+        assert_eq!(c["aplicado"], false);
+        assert_eq!(c["a_alterar"], 37);
+        assert_eq!(c["ja_no_estado"], 5);
+        assert_eq!(c["ignorados_inativos"], 2);
+        assert_eq!(c["total_no_filtro"], 42);
+    }
+
+    #[tokio::test]
+    async fn confirmacao_aplicada_audita_uma_vez_com_os_ids_e_sem_a_busca() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_em_lote()
+            .withf(|_, busca, _, simulacao, esperado| {
+                busca.as_deref() == Some("maria") && !*simulacao && *esperado == Some(3)
+            })
+            .times(1)
+            .returning(|_, _, _, _, _| {
+                Ok(DesfechoIaLote::Aplicado {
+                    contagem: contagem(3),
+                    alterados: vec![4, 8, 15],
+                })
+            });
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, descricao, meta| {
+                evento == "contato.ia_alterada_em_lote"
+                    && descricao.contains("DESLIGADA para 3 contatos")
+                    && meta["contato_ids"] == serde_json::json!([4, 8, 15])
+                    && meta["a_alterar"] == 3
+                    && meta["com_busca"] == true
+                    && !meta.to_string().contains("maria")
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+
+        let resp = handler_definir_ia_em_lote(
+            &store,
+            &audit,
+            envelope(serde_json::json!({
+                "habilitado": false, "simulacao": false, "esperado": 3, "busca": " maria "
+            })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c = corpo(&resp);
+        assert_eq!(c["aplicado"], true);
+        assert_eq!(c["a_alterar"], 3);
+    }
+
+    #[tokio::test]
+    async fn aplicado_sem_ninguem_para_alterar_nao_audita() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_em_lote()
+            .returning(|_, _, _, _, _| {
+                Ok(DesfechoIaLote::Aplicado {
+                    contagem: contagem(0),
+                    alterados: vec![],
+                })
+            });
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_ia_em_lote(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "habilitado": true, "esperado": 0 })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        assert_eq!(corpo(&resp)["a_alterar"], 0);
+    }
+
+    #[tokio::test]
+    async fn contagem_divergente_volta_sem_aplicar_e_sem_auditar() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_em_lote()
+            .returning(|_, _, _, _, _| Ok(DesfechoIaLote::Divergente(contagem(40))));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_ia_em_lote(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "habilitado": false, "esperado": 37 })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c = corpo(&resp);
+        assert_eq!(c["aplicado"], false);
+        assert_eq!(c["simulacao"], false);
+        assert_eq!(c["a_alterar"], 40);
+    }
+
+    #[tokio::test]
+    async fn acima_do_teto_e_conflito_sem_auditar() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_ia_em_lote()
+            .returning(|_, _, _, _, _| Ok(DesfechoIaLote::AcimaDoTeto(contagem(5_001))));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_ia_em_lote(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "habilitado": false, "simulacao": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        let err = resp.error.unwrap();
+        assert_eq!(err.code, "CONFLICT");
+        assert!(err.message.contains("refine a busca"));
     }
 }

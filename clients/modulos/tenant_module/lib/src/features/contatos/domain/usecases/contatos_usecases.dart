@@ -4,6 +4,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../errors/contatos_errors.dart';
 import '../model/contato.dart';
+import '../model/resultado_ia_em_lote.dart';
 import '../parameters/contatos_parameters.dart';
 
 ContatosError _inesperado(String operacao, Object e, StackTrace s) {
@@ -120,4 +121,30 @@ final class DefinirIaDoContatoUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('definir IA do contato', e, s);
+}
+
+/// F6 — simulação ou confirmação do "Ativar/Desativar IA de todos".
+final class DefinirIaEmLoteUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoIaEmLote,
+          ResultadoIaEmLote,
+          IaEmLoteParametros,
+          ContatosError
+        > {
+  const DefinirIaEmLoteUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoIaEmLote,
+    ResultadoIaEmLote,
+    IaEmLoteParametros,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('IA em lote', e, s);
 }

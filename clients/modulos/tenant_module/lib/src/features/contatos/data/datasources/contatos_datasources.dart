@@ -2,6 +2,7 @@ import 'package:api_client/api_client.dart' as proto;
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato.dart';
+import '../../domain/model/resultado_ia_em_lote.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
 Contato _contato(proto.MyContato c) => Contato(
@@ -124,5 +125,36 @@ final class DefinirIaDoContatoDatasource
       ),
     );
     return unit;
+  }
+}
+
+/// F6 — simulação ou confirmação do lote de IA.
+final class DefinirIaEmLoteDatasource
+    implements Datasource<ResultadoIaEmLote, IaEmLoteParametros> {
+  final proto.AdminServiceClient _client;
+
+  const DefinirIaEmLoteDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ResultadoIaEmLote> call(IaEmLoteParametros parameters) async {
+    final resp = await _client.definirIaDosContatosEmLote(
+      proto.DefinirIaDosContatosEmLoteRequest(
+        habilitado: parameters.habilitado,
+        busca: parameters.busca,
+        simulacao: parameters.simulacao,
+        esperado: parameters.esperado,
+      ),
+    );
+    return ResultadoIaEmLote(
+      simulacao: resp.simulacao,
+      aplicado: resp.aplicado,
+      totalNoFiltro: resp.totalNoFiltro,
+      aAlterar: resp.aAlterar,
+      jaNoEstado: resp.jaNoEstado,
+      ignoradosInativos: resp.ignoradosInativos,
+    );
   }
 }

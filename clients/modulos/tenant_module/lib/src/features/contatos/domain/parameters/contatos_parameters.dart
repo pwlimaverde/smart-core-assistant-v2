@@ -62,3 +62,22 @@ final class DefinirIaDoContatoParameters extends Parameters {
     required this.habilitado,
   });
 }
+
+/// F6 — "Ativar/Desativar IA de todos".
+///
+/// O conjunto é o da [busca] (vazia = todos do tenant), resolvido pelo
+/// servidor: o app nunca manda lista de ids. [simulacao] só conta; a
+/// confirmação leva o [esperado] que a pessoa viu.
+final class IaEmLoteParametros extends Parameters {
+  final bool habilitado;
+  final String busca;
+  final bool simulacao;
+  final int esperado;
+
+  const IaEmLoteParametros({
+    required this.habilitado,
+    required this.busca,
+    required this.simulacao,
+    this.esperado = 0,
+  });
+}
