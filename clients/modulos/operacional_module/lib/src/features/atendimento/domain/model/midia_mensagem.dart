@@ -62,6 +62,11 @@ final class MidiaMensagem {
   /// chat trata como vencida (troca pela URL nova).
   final DateTime? obtidaEm;
 
+  /// F5 — URL assinada da miniatura JPEG da imagem (`JPEGThumbnail` do
+  /// WhatsApp, poucos KB). A bolha a mostra enquanto a imagem completa baixa.
+  /// Vazia sem miniatura. Mesma regra da [urlAssinada]: não persistir nem logar.
+  final String miniaturaUrl;
+
   const MidiaMensagem({
     required this.tipo,
     required this.urlAssinada,
@@ -71,6 +76,7 @@ final class MidiaMensagem {
     this.segundos,
     this.ehPtt = false,
     this.obtidaEm,
+    this.miniaturaUrl = '',
   });
 
   /// Tamanho legível para a bolha ("2,4 MB"). Vírgula decimal: o app é pt-br.

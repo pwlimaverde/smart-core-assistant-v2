@@ -948,3 +948,73 @@ async fn test_exclusao_definitiva_de_contato_e_atendimento() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F5 — o ponteiro da imagem grava a chave da miniatura, a leitura da thread
+/// a devolve e uma segunda gravação sem ela não a apaga.
+#[tokio::test]
+async fn test_miniatura_da_imagem_e_gravada_com_o_ponteiro() {
+    use infrastructure_postgres::atendimentos::mensagens::AnexoMidia;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F5 Miniatura").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000001", Some("Foto"))
+        .await
+        .unwrap();
+    let conversa = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    let repo = PostgresMensagemRepository;
+    let msg = repo
+        .criar(
+            &mut tx,
+            &ctx,
+            NovaMensagem::nova(conversa.id, "imagem", "", "5511950000001"),
+        )
+        .await
+        .unwrap();
+
+    repo.anexar_analise_midia(
+        &mut tx,
+        &ctx,
+        msg.id,
+        &AnexoMidia {
+            arquivo_midia: Some("media/t/1/image/h".into()),
+            mimetype_midia: Some("image/jpeg".into()),
+            arquivo_miniatura: Some("media/t/1/image/h-miniatura".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    // A análise chega depois, sem a miniatura: não pode apagá-la.
+    repo.anexar_analise_midia(
+        &mut tx,
+        &ctx,
+        msg.id,
+        &AnexoMidia {
+            analise_midia: Some("uma foto".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let thread = repo
+        .listar_por_atendimento(&mut tx, &ctx, conversa.id, 50, 0)
+        .await
+        .unwrap();
+    let gravada = thread.iter().find(|m| m.id == msg.id).unwrap();
+    assert_eq!(
+        gravada.arquivo_miniatura.as_deref(),
+        Some("media/t/1/image/h-miniatura")
+    );
+    assert_eq!(gravada.analise_midia.as_deref(), Some("uma foto"));
+
+    tx.rollback().await.unwrap();
+}

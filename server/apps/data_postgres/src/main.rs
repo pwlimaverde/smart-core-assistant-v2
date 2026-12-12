@@ -2192,6 +2192,12 @@ fn bloco_midia(
         .get("ptt")
         .and_then(|v| v.as_bool())
         .or_else(|| (m.tipo == "pttMessage").then_some(true));
+    // F5 — a miniatura só acompanha a imagem viva (já conferido acima).
+    let chave_miniatura = m
+        .arquivo_miniatura
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
     Some(serde_json::json!({
         "chave": chave,
         "kind": kind,
@@ -2199,6 +2205,7 @@ fn bloco_midia(
         "filename": m.nome_arquivo_midia,
         "size_bytes": m.tamanho_midia,
         "is_ptt": is_ptt,
+        "chave_miniatura": chave_miniatura,
     }))
 }
 
@@ -5187,6 +5194,10 @@ async fn handler_anexar_analise_midia(
             .filter(|t| *t > 0),
         nome_arquivo_midia: texto("nome_arquivo").map(|n| n.chars().take(255).collect()),
         is_ptt: payload_json.get("is_ptt").and_then(|v| v.as_bool()),
+        // F5 — só chave de mídia do próprio bucket (VARCHAR(255)); outra coisa
+        // é ignorada, nunca vira URL assinada.
+        arquivo_miniatura: texto("arquivo_miniatura")
+            .filter(|k| k.starts_with("media/") && !k.contains("://") && k.len() <= 255),
     };
 
     let ctx = contexto_do_envelope(&env);
@@ -13564,6 +13575,7 @@ mod tests_atendimento_cliente_unit {
             data_entregue: None,
             data_lida: None,
             midia_purgada_em: None,
+            arquivo_miniatura: None,
         }
     }
 
@@ -13958,6 +13970,47 @@ mod tests_atendimento_cliente_unit {
             msgs[3].get("midia").is_none(),
             "mensagem de texto não tem mídia"
         );
+    }
+
+    /// F5 — a imagem viva leva a chave da miniatura; a purgada some com ela.
+    #[tokio::test]
+    async fn get_thread_leva_a_miniatura_so_da_imagem_viva() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_listar_mensagens()
+            .times(1)
+            .returning(|_, _, _, _, _| {
+                let mut viva = mensagem_fake(1);
+                viva.tipo = "imagem".to_string();
+                viva.arquivo_midia = Some("media/t/1/image/abc".to_string());
+                viva.arquivo_miniatura = Some("media/t/1/image/abc-miniatura".to_string());
+
+                let mut purgada = mensagem_fake(2);
+                purgada.tipo = "imagem".to_string();
+                purgada.arquivo_midia = Some("media/t/1/image/def".to_string());
+                purgada.arquivo_miniatura = Some("media/t/1/image/def-miniatura".to_string());
+                purgada.midia_purgada_em = Some(chrono::Utc::now());
+
+                let mut sem = mensagem_fake(3);
+                sem.tipo = "imagem".to_string();
+                sem.arquivo_midia = Some("media/t/1/image/ghi".to_string());
+                Ok(vec![viva, purgada, sem])
+            });
+        let env = envelope_com_payload("GetThread", serde_json::json!({ "atendimento_id": 1 }));
+
+        let resp = handler_get_thread(&store, env).await;
+
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        let msgs = body["mensagens"].as_array().unwrap();
+        assert_eq!(
+            msgs[0]["midia"]["chave_miniatura"],
+            "media/t/1/image/abc-miniatura"
+        );
+        assert!(
+            msgs[1].get("midia").is_none(),
+            "purgada não tem bloco nem miniatura"
+        );
+        assert!(msgs[2]["midia"]["chave_miniatura"].is_null());
     }
 
     #[test]

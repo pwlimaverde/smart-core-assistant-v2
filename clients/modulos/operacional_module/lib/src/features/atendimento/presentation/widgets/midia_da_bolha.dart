@@ -114,6 +114,7 @@ class _ImagemDaBolhaState extends State<ImagemDaBolha> {
   @override
   Widget build(BuildContext context) {
     final url = widget.midia.urlAssinada;
+    final miniatura = widget.midia.miniaturaUrl;
     return GestureDetector(
       onTap: () => showDialog<void>(
         context: context,
@@ -127,6 +128,23 @@ class _ImagemDaBolhaState extends State<ImagemDaBolha> {
           child: Image.network(
             url,
             fit: BoxFit.cover,
+            // F5 — até o primeiro quadro da imagem completa, a miniatura que
+            // veio com a mensagem (poucos KB) ocupa o lugar. Sem ela, nada
+            // muda.
+            frameBuilder: miniatura.isEmpty
+                ? null
+                : (_, child, frame, sincrono) {
+                    if (frame != null || sincrono) return child;
+                    return Image.network(
+                      miniatura,
+                      key: const ValueKey('miniatura-da-imagem'),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      // Miniatura que não abre não vira erro: fica a espera
+                      // da imagem completa, como antes.
+                      errorBuilder: (_, _, _) => child,
+                    );
+                  },
             // A URL é credencial temporária: o cache em memória do Flutter
             // basta, nada vai para disco.
             errorBuilder: (_, _, _) {

@@ -19,6 +19,7 @@ MidiaMensagem _midia(
   int? segundos,
   bool ptt = false,
   String url = _url,
+  String miniatura = '',
 }) => MidiaMensagem(
   tipo: tipo,
   urlAssinada: url,
@@ -27,6 +28,7 @@ MidiaMensagem _midia(
   tamanhoBytes: bytes,
   segundos: segundos,
   ehPtt: ptt,
+  miniaturaUrl: miniatura,
 );
 
 MensagemThread _mensagem(MidiaMensagem? midia, {String conteudo = ''}) =>
@@ -67,6 +69,36 @@ void main() {
 
       expect(find.text('Oi'), findsOneWidget);
       expect(find.byType(MidiaDaBolha), findsNothing);
+    });
+
+    // F5 — a miniatura do WhatsApp ocupa o lugar até a imagem completa chegar.
+    testWidgets('imagem com miniatura mostra a miniatura enquanto carrega', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _mensagem(
+          _midia(
+            TipoMidia.imagem,
+            mimetype: 'image/jpeg',
+            miniatura: 'https://r2.exemplo/media/t/i/x/abc-miniatura?sig=2',
+          ),
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('miniatura-da-imagem')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('imagem sem miniatura não desenha miniatura', (tester) async {
+      await _pump(
+        tester,
+        _mensagem(_midia(TipoMidia.imagem, mimetype: 'image/jpeg')),
+      );
+
+      expect(find.byKey(const ValueKey('miniatura-da-imagem')), findsNothing);
     });
 
     testWidgets('imagem: desenha inline com Image.network', (tester) async {

@@ -7140,6 +7140,7 @@ class MidiaMensagem extends $pb.GeneratedMessage {
     $fixnum.Int64? sizeBytes,
     $core.int? seconds,
     $core.bool? isPtt,
+    $core.String? miniaturaUrl,
   }) {
     final result = create();
     if (kind != null) result.kind = kind;
@@ -7149,6 +7150,7 @@ class MidiaMensagem extends $pb.GeneratedMessage {
     if (sizeBytes != null) result.sizeBytes = sizeBytes;
     if (seconds != null) result.seconds = seconds;
     if (isPtt != null) result.isPtt = isPtt;
+    if (miniaturaUrl != null) result.miniaturaUrl = miniaturaUrl;
     return result;
   }
 
@@ -7173,6 +7175,7 @@ class MidiaMensagem extends $pb.GeneratedMessage {
     ..aInt64(5, _omitFieldNames ? '' : 'sizeBytes')
     ..aI(6, _omitFieldNames ? '' : 'seconds')
     ..aOB(7, _omitFieldNames ? '' : 'isPtt')
+    ..aOS(8, _omitFieldNames ? '' : 'miniaturaUrl')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -7256,6 +7259,17 @@ class MidiaMensagem extends $pb.GeneratedMessage {
   $core.bool hasIsPtt() => $_has(6);
   @$pb.TagNumber(7)
   void clearIsPtt() => $_clearField(7);
+
+  /// F5 — URL assinada da miniatura JPEG da imagem (`JPEGThumbnail`), para o
+  /// chat mostrar enquanto a imagem completa baixa. Vazia sem miniatura.
+  @$pb.TagNumber(8)
+  $core.String get miniaturaUrl => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set miniaturaUrl($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasMiniaturaUrl() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearMiniaturaUrl() => $_clearField(8);
 }
 
 class MensagemThread extends $pb.GeneratedMessage {

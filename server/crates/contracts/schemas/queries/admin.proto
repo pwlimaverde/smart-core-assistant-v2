@@ -616,6 +616,9 @@ message MidiaMensagem {
   int64 size_bytes = 5;
   optional int32 seconds = 6;      // duração, para áudio/vídeo
   optional bool is_ptt = 7;        // áudio gravado na hora (push-to-talk)
+  // F5 — URL assinada da miniatura JPEG da imagem (`JPEGThumbnail`), para o
+  // chat mostrar enquanto a imagem completa baixa. Vazia sem miniatura.
+  string miniatura_url = 8;
 }
 
 message MensagemThread {
