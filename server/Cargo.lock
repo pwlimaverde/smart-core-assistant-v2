@@ -2278,6 +2278,7 @@ dependencies = [
  "dashmap",
  "domain_whatsapp",
  "error_core",
+ "moka",
  "pgvector",
  "rust_decimal",
  "secrecy",

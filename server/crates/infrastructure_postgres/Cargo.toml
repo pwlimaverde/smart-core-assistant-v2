@@ -9,6 +9,8 @@ error_core.workspace  = true
 sqlx.workspace        = true
 pgvector.workspace    = true
 dashmap.workspace     = true
+# Plano 43 (E2): TenantConfigCache com coalescência de carga.
+moka.workspace        = true
 aes-gcm.workspace     = true
 rust_decimal.workspace = true
 chrono.workspace      = true
