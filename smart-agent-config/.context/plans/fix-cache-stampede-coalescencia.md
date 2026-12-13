@@ -94,13 +94,14 @@ nada de `#[ignore]`, nada de baixar cobertura; nada de produção (tag `vX.Y.Z`,
 
 ## Execução (preenchido durante a fase E)
 
-| Entrega | Commits | Merge na dev | CI dev | Deploy dev | Beta |
+| Entrega | Branch / commits | Merge na dev | CI dev | Deploy dev | Beta |
 |---|---|---|---|---|---|
-| Plano | — | — | — | — | — |
-| E1 | — | — | — | — | — |
-| E2 | — | — | — | — | — |
-| E3 | — | — | — | — | — |
+| Plano | `docs/fix-cache-stampede-plano` `a6092e1f` | `9d9ed41e` | 49119303429 (vermelho só no `cargo audit`: advisories do `lettre` de 09/12, anteriores ao plano; corrigido na E1) | 49119303382 (sem implantar: só docs) | — |
+| E1 | `fix/flow-permissions-sem-envenenamento` `d857fcfc`, `52ed1a7c` (lettre 0.11.26), `dab79133` (teste do dublê), `e904f000` (log único por carga) | `5d4e3bad` | 49122031098 ✅ | 49122031164 ✅ | `v0.2.5-beta.22` |
+| E2 | `fix/tenant-config-cache-coalescencia` `05caa745` | `53870480` | 49123737986 ✅ | 49123738009 ✅ | `v0.2.5-beta.23` |
+| E3 | `fix/worker-catalogos-coalescencia` `0cdab76c` | ver relatório final | — | — | — |
 
-## Execution History
-
-> Last updated: 2026-12-13T14:05:51.171Z | Progress: 0%
+Achados do code review: E1 — `warn!` repetido por requisição coalescida na
+falha (corrigido: log dentro da carga, uma vez). CI da E1 — teste com dublê de
+cache único (corrigido: cache por tenant/usuário) e `cargo audit` vermelho por
+`lettre` (corrigido: 0.11.26). E2 e E3 — sem achados verificados.
