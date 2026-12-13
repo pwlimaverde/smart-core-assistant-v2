@@ -3,8 +3,7 @@
 use contracts::{Envelope, MessageKind};
 use redis::aio::ConnectionManager;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use uuid::Uuid;
 
 use std::sync::Arc;
@@ -28,85 +27,81 @@ struct FluxoItem {
     fluxo_id: i32,
 }
 
-/// Entrada do cache de fluxos: instante de gravação + fluxos do tenant.
-type EntradaCacheFluxos = (Instant, Arc<Vec<FluxoItem>>);
-
-/// Cache in-memory por tenant dos fluxos disponíveis (N6.3). TTL curto (~30s) para
-/// não bater no `data_postgres` a cada mensagem — a topologia de fluxos muda raramente.
-/// Não havia cache equivalente no worker; este é novo e mínimo.
-#[derive(Clone)]
-struct FluxosCache {
-    inner: Arc<tokio::sync::Mutex<HashMap<Uuid, EntradaCacheFluxos>>>,
-    ttl: Duration,
+/// Cache in-memory por tenant de um catálogo lido do `data_postgres` (plano 43,
+/// entrega E3). Serve aos fluxos disponíveis (N6.3) e ao catálogo de intenções
+/// (motor Jev), com TTL curto para não bater no banco a cada mensagem.
+///
+/// Sobre `moka::future::Cache`: no miss, N mensagens simultâneas do mesmo tenant
+/// fazem UMA RPC (antes, com `Mutex<HashMap>`, eram N); falha da carga não é
+/// gravada, então a próxima mensagem tenta de novo.
+struct CachePorTenant<T> {
+    inner: moka::future::Cache<Uuid, Arc<T>>,
 }
 
-impl FluxosCache {
+// Manual: o `derive` exigiria `T: Clone`, e o que se clona aqui é só o handle.
+impl<T> Clone for CachePorTenant<T> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<T: Send + Sync + 'static> CachePorTenant<T> {
+    /// TTL de `SMARTCORE_FLUXOS_CACHE_TTL_SEGUNDOS` (padrão 30 s).
     fn novo() -> Self {
         let ttl_secs = std::env::var("SMARTCORE_FLUXOS_CACHE_TTL_SEGUNDOS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(30);
+        Self::com_ttl(Duration::from_secs(ttl_secs))
+    }
+
+    fn com_ttl(ttl: Duration) -> Self {
         Self {
-            inner: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            ttl: Duration::from_secs(ttl_secs),
+            inner: moka::future::Cache::builder()
+                .max_capacity(10_000)
+                .time_to_live(ttl)
+                .build(),
         }
     }
 
-    /// Devolve os fluxos do tenant do cache (se fresco) ou `None` para o chamador carregar.
-    async fn obter(&self, tenant: Uuid) -> Option<Arc<Vec<FluxoItem>>> {
-        let guard = self.inner.lock().await;
-        guard.get(&tenant).and_then(|(gravado_em, fluxos)| {
-            (gravado_em.elapsed() < self.ttl).then(|| fluxos.clone())
-        })
+    /// Valor do tenant no cache ou, no miss, o resultado de `carregar` — uma
+    /// única carga em voo por tenant. `Err` não é gravado.
+    async fn obter_ou_carregar<F, E>(&self, tenant: Uuid, carregar: F) -> Result<Arc<T>, Arc<E>>
+    where
+        F: std::future::Future<Output = Result<Arc<T>, E>>,
+        E: Send + Sync + 'static,
+    {
+        self.inner.try_get_with(tenant, carregar).await
     }
 
-    async fn gravar(&self, tenant: Uuid, fluxos: Arc<Vec<FluxoItem>>) {
-        self.inner
-            .lock()
-            .await
-            .insert(tenant, (Instant::now(), fluxos));
+    /// Descarta o valor do tenant, forçando a próxima leitura a ir ao
+    /// `data_postgres`. Usado quando a chave da IA não casa: o cache de fluxos
+    /// pode estar velho logo após a criação ou renomeação de um fluxo.
+    async fn invalidar(&self, tenant: Uuid) {
+        self.inner.invalidate(&tenant).await;
+    }
+
+    #[cfg(test)]
+    async fn obter(&self, tenant: Uuid) -> Option<Arc<T>> {
+        self.inner.get(&tenant).await
+    }
+
+    #[cfg(test)]
+    async fn gravar(&self, tenant: Uuid, valor: Arc<T>) {
+        self.inner.insert(tenant, valor).await;
     }
 }
 
-/// Entrada do cache de intenções: instante de gravação + catálogo do tenant.
-type EntradaCacheIntents = (Instant, Arc<Vec<ia_engine::client::IntentDefInput>>);
+/// Fluxos disponíveis do tenant (N6.3).
+type FluxosCache = CachePorTenant<Vec<FluxoItem>>;
 
 /// Plano ia-engine-jev — o catálogo de intenções do tenant, completo (tag,
 /// grupo, descrição, exemplo e comportamento), com o mesmo TTL do cache de
 /// fluxos. O motor Jev precisa da descrição e do exemplo de cada opção para
 /// separar intenções parecidas; o motor atual recebe só as tags.
-#[derive(Clone)]
-struct IntentsCache {
-    inner: Arc<tokio::sync::Mutex<HashMap<Uuid, EntradaCacheIntents>>>,
-    ttl: Duration,
-}
-
-impl IntentsCache {
-    fn novo() -> Self {
-        let ttl_secs = std::env::var("SMARTCORE_FLUXOS_CACHE_TTL_SEGUNDOS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(30);
-        Self {
-            inner: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            ttl: Duration::from_secs(ttl_secs),
-        }
-    }
-
-    async fn obter(&self, tenant: Uuid) -> Option<Arc<Vec<ia_engine::client::IntentDefInput>>> {
-        let guard = self.inner.lock().await;
-        guard.get(&tenant).and_then(|(gravado_em, intents)| {
-            (gravado_em.elapsed() < self.ttl).then(|| intents.clone())
-        })
-    }
-
-    async fn gravar(&self, tenant: Uuid, intents: Arc<Vec<ia_engine::client::IntentDefInput>>) {
-        self.inner
-            .lock()
-            .await
-            .insert(tenant, (Instant::now(), intents));
-    }
-}
+type IntentsCache = CachePorTenant<Vec<ia_engine::client::IntentDefInput>>;
 
 // O cliente de IA virou crate quando ganhou um segundo consumidor (a tela
 // de testar pergunta, no runtime_api). O apelido preserva os caminhos
@@ -430,30 +425,30 @@ async fn carregar_intents(
     causation_id: &str,
     traceparent: &str,
 ) -> Arc<Vec<ia_engine::client::IntentDefInput>> {
-    if let Some(intents) = state.intents_cache.obter(tenant_uuid).await {
-        return intents;
-    }
-    let intents = match chamar_rpc(
-        &state.pg_client,
-        &tenant_uuid.to_string(),
-        "ListIntents",
-        serde_json::json!({}),
-        causation_id,
-        traceparent,
-    )
-    .await
+    let carga = async {
+        chamar_rpc(
+            &state.pg_client,
+            &tenant_uuid.to_string(),
+            "ListIntents",
+            serde_json::json!({}),
+            causation_id,
+            traceparent,
+        )
+        .await
+        .map(|resp| Arc::new(intents_do_catalogo(&resp)))
+    };
+    match state
+        .intents_cache
+        .obter_ou_carregar(tenant_uuid, carga)
+        .await
     {
-        Ok(resp) => Arc::new(intents_do_catalogo(&resp)),
+        Ok(intents) => intents,
+        // A falha não é gravada: a próxima mensagem tenta de novo.
         Err(e) => {
             tracing::warn!(erro = %e, "ListIntents falhou; seguindo sem intenções");
-            return Arc::new(Vec::new());
+            Arc::new(Vec::new())
         }
-    };
-    state
-        .intents_cache
-        .gravar(tenant_uuid, intents.clone())
-        .await;
-    intents
+    }
 }
 
 /// Intenções do `ListIntentsReply`, sem as que não têm tag.
@@ -653,27 +648,34 @@ async fn carregar_fluxos_disponiveis(
     causation_id: &str,
     traceparent: &str,
 ) -> Arc<Vec<FluxoItem>> {
-    if let Some(fluxos) = state.fluxos_cache.obter(tenant_uuid).await {
-        return fluxos;
-    }
-
-    let resp = match chamar_rpc(
-        &state.pg_client,
-        &tenant_uuid.to_string(),
-        "ListarFluxosDoTenant",
-        serde_json::json!({}),
-        causation_id,
-        traceparent,
-    )
-    .await
+    let carga = async {
+        chamar_rpc(
+            &state.pg_client,
+            &tenant_uuid.to_string(),
+            "ListarFluxosDoTenant",
+            serde_json::json!({}),
+            causation_id,
+            traceparent,
+        )
+        .await
+        .map(|resp| Arc::new(fluxos_da_resposta(&resp)))
+    };
+    match state
+        .fluxos_cache
+        .obter_ou_carregar(tenant_uuid, carga)
+        .await
     {
-        Ok(v) => v,
+        Ok(fluxos) => fluxos,
+        // A falha não é gravada: a próxima mensagem tenta de novo.
         Err(e) => {
             tracing::warn!(erro = %e, "ListarFluxosDoTenant falhou; seguindo sem fluxos");
-            return Arc::new(Vec::new());
+            Arc::new(Vec::new())
         }
-    };
+    }
+}
 
+/// Fluxos do `ListarFluxosDoTenantReply` no formato do Responder.
+fn fluxos_da_resposta(resp: &serde_json::Value) -> Vec<FluxoItem> {
     let mut itens = Vec::new();
     if let Some(arr) = resp.get("fluxos").and_then(|v| v.as_array()) {
         for f in arr {
@@ -695,10 +697,7 @@ async fn carregar_fluxos_disponiveis(
             });
         }
     }
-
-    let fluxos = Arc::new(itens);
-    state.fluxos_cache.gravar(tenant_uuid, fluxos.clone()).await;
-    fluxos
+    itens
 }
 
 /// Aplica a transferência de fluxo decidida pela IA (N6.3): mapeia a chave devolvida em
@@ -7904,10 +7903,7 @@ mod tests {
 
     #[tokio::test]
     async fn fluxos_cache_respeita_ttl() {
-        let cache = FluxosCache {
-            inner: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            ttl: Duration::from_millis(50),
-        };
+        let cache = FluxosCache::com_ttl(Duration::from_millis(50));
         let tenant = Uuid::new_v4();
         assert!(cache.obter(tenant).await.is_none(), "vazio no início");
 
@@ -7924,6 +7920,59 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert!(cache.obter(tenant).await.is_none(), "expira após o TTL");
+    }
+
+    /// Plano 43 (E3): no miss, 100 mensagens simultâneas do mesmo tenant fazem
+    /// UMA carga do catálogo.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn cache_por_tenant_coalesce_cem_cargas_simultaneas() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        const N: usize = 100;
+        let cache = FluxosCache::novo();
+        let cargas = Arc::new(AtomicUsize::new(0));
+        let barreira = Arc::new(tokio::sync::Barrier::new(N));
+        let tenant = Uuid::new_v4();
+
+        let mut tarefas = tokio::task::JoinSet::new();
+        for _ in 0..N {
+            let (cache, cargas, barreira) = (cache.clone(), cargas.clone(), barreira.clone());
+            tarefas.spawn(async move {
+                barreira.wait().await;
+                cache
+                    .obter_ou_carregar(tenant, async {
+                        cargas.fetch_add(1, Ordering::SeqCst);
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        Ok::<_, std::convert::Infallible>(Arc::new(vec![FluxoItem {
+                            chave: "Vendas - funil".to_string(),
+                            fluxo_id: 1,
+                        }]))
+                    })
+                    .await
+            });
+        }
+        while let Some(resultado) = tarefas.join_next().await {
+            let fluxos = resultado.expect("tarefa do teste").expect("carga");
+            assert_eq!(fluxos.len(), 1);
+        }
+        assert_eq!(cargas.load(Ordering::SeqCst), 1);
+    }
+
+    /// Plano 43 (E3): falha da carga não fica no cache.
+    #[tokio::test]
+    async fn cache_por_tenant_nao_grava_falha() {
+        let cache = IntentsCache::novo();
+        let tenant = Uuid::new_v4();
+        let falha = cache
+            .obter_ou_carregar(tenant, async { Err::<Arc<Vec<_>>, _>("rpc caiu") })
+            .await;
+        assert!(falha.is_err());
+        assert!(cache.obter(tenant).await.is_none(), "falha não gravada");
+
+        let ok = cache
+            .obter_ou_carregar(tenant, async { Ok::<_, &str>(Arc::new(Vec::new())) })
+            .await;
+        assert!(ok.is_ok());
+        assert!(cache.obter(tenant).await.is_some(), "sucesso gravado");
     }
 
     /// A transferência só dispara a RPC quando a chave devolvida pela IA casa um fluxo
