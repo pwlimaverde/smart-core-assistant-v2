@@ -203,7 +203,20 @@ impl Resolvedor {
                 tracing::debug!(tenant_id = %tenant, user_id, "flow_permissions: hit no data_redis");
                 return Ok(Arc::new(permissoes));
             }
-            let permissoes = fonte.consultar_banco(tenant, user_id, traceparent).await?;
+            let permissoes = fonte
+                .consultar_banco(tenant, user_id, traceparent)
+                .await
+                .inspect_err(|falha| {
+                    // Logado aqui, dentro da carga, que roda uma vez: as
+                    // requisições coalescidas não repetem a mesma linha.
+                    tracing::warn!(
+                        tenant_id = %tenant,
+                        user_id,
+                        error_code = falha.codigo(),
+                        erro = %falha,
+                        "flow_permissions: resolução falhou; requisições em espera seguem sem fluxos e nada foi cacheado"
+                    );
+                })?;
             fonte
                 .gravar_cache(
                     tenant,
@@ -215,25 +228,13 @@ impl Resolvedor {
                 .await;
             Ok::<_, FalhaPermissoes>(Arc::new(permissoes))
         };
-        match self
-            .coalescedor
+        // Em erro: fail-closed nesta requisição (já logado na carga); a próxima
+        // tenta de novo, porque a falha não foi gravada nem aqui nem no data_redis.
+        self.coalescedor
             .try_get_with((tenant, user_id), carga)
             .await
-        {
-            Ok(permissoes) => permissoes.as_ref().clone(),
-            Err(falha) => {
-                // Fail-closed nesta requisição; a próxima tenta de novo, porque
-                // a falha não foi gravada nem aqui nem no data_redis.
-                tracing::warn!(
-                    tenant_id = %tenant,
-                    user_id,
-                    error_code = falha.codigo(),
-                    erro = %falha,
-                    "flow_permissions: resolução falhou; requisição segue sem fluxos e nada foi cacheado"
-                );
-                Vec::new()
-            }
-        }
+            .map(|permissoes| permissoes.as_ref().clone())
+            .unwrap_or_default()
     }
 }
 
