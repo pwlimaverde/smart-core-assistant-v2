@@ -19,6 +19,8 @@ tonic = { workspace = true }
 async-trait = { workspace = true }
 sha2 = { workspace = true }
 futures-util = { workspace = true }
+# Plano 43 (E3): CachePorTenant com coalescência de carga.
+moka = { workspace = true }
 
 contracts = { workspace = true }
 transport = { workspace = true }

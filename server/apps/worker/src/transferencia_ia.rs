@@ -9,8 +9,7 @@
 //! tratado como desconhecido — transferir para o fluxo errado é pior do que
 //! não transferir.
 
-use super::{FluxoItem, FluxosCache};
-use uuid::Uuid;
+use super::FluxoItem;
 
 /// Desfecho de uma decisão de transferência da IA — rótulo do span
 /// `ia.transferencia` e da métrica `smartcore_transferencia_ia_total`.
@@ -103,18 +102,11 @@ pub(crate) fn buscar_fluxo<'a>(fluxos: &'a [FluxoItem], chave_ia: &str) -> Optio
     }
 }
 
-impl FluxosCache {
-    /// Descarta os fluxos do tenant, forçando a próxima leitura a ir ao
-    /// `data_postgres`. Usado quando a chave da IA não casa: o cache pode
-    /// estar velho logo após a criação ou renomeação de um fluxo.
-    pub(crate) async fn invalidar(&self, tenant: Uuid) {
-        self.inner.lock().await.remove(&tenant);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FluxosCache;
+    use uuid::Uuid;
 
     fn fluxo(chave: &str, fluxo_id: i32) -> FluxoItem {
         FluxoItem {
