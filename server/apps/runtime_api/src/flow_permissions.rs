@@ -280,13 +280,15 @@ pub(crate) fn extrair_permissoes(payload: &[u8]) -> Option<Vec<i32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
-    /// Dublê da fonte: cache e banco em memória, com contadores e atraso.
+    /// Dublê da fonte: cache (por tenant e usuário, como o `data_redis`) e banco
+    /// em memória, com contadores e atraso.
     #[derive(Default)]
     struct FonteFalsa {
-        cache: Mutex<Option<Vec<i32>>>,
+        cache: Mutex<HashMap<(Uuid, i32), Vec<i32>>>,
         banco: Mutex<Option<Result<Vec<i32>, FalhaPermissoes>>>,
         atraso_banco: Duration,
         consultas_banco: AtomicUsize,
@@ -306,14 +308,18 @@ mod tests {
             *self.banco.lock().expect("mutex do dublê") = Some(resultado);
         }
 
-        fn cache_atual(&self) -> Option<Vec<i32>> {
-            self.cache.lock().expect("mutex do dublê").clone()
+        fn cache_de(&self, tenant: Uuid, user_id: i32) -> Option<Vec<i32>> {
+            self.cache
+                .lock()
+                .expect("mutex do dublê")
+                .get(&(tenant, user_id))
+                .cloned()
         }
     }
 
     impl FontePermissoes for FonteFalsa {
-        async fn ler_cache(&self, _t: Uuid, _u: i32, _tp: &str) -> Option<Vec<i32>> {
-            self.cache_atual()
+        async fn ler_cache(&self, t: Uuid, u: i32, _tp: &str) -> Option<Vec<i32>> {
+            self.cache_de(t, u)
         }
 
         async fn consultar_banco(
@@ -333,13 +339,16 @@ mod tests {
                 .unwrap_or(Err(FalhaPermissoes::PayloadInvalido))
         }
 
-        async fn gravar_cache(&self, _t: Uuid, _u: i32, p: &[i32], ttl_s: u64, _tp: &str) {
+        async fn gravar_cache(&self, t: Uuid, u: i32, p: &[i32], ttl_s: u64, _tp: &str) {
             self.gravacoes_cache.fetch_add(1, Ordering::SeqCst);
             self.ttls_gravados
                 .lock()
                 .expect("mutex do dublê")
                 .push(ttl_s);
-            *self.cache.lock().expect("mutex do dublê") = Some(p.to_vec());
+            self.cache
+                .lock()
+                .expect("mutex do dublê")
+                .insert((t, u), p.to_vec());
         }
     }
 
@@ -358,7 +367,7 @@ mod tests {
             .is_empty());
         // Nada foi gravado: nem no Redis…
         assert_eq!(fonte.gravacoes_cache.load(Ordering::SeqCst), 0);
-        assert!(fonte.cache_atual().is_none());
+        assert!(fonte.cache_de(tenant, 7).is_none());
 
         // …nem no moka: mesmo com janela de 60 s, a próxima chamada vai ao banco.
         fonte.trocar_banco(Ok(vec![3, 4]));
@@ -367,7 +376,7 @@ mod tests {
             vec![3, 4]
         );
         assert_eq!(fonte.consultas_banco.load(Ordering::SeqCst), 2);
-        assert_eq!(fonte.cache_atual(), Some(vec![3, 4]));
+        assert_eq!(fonte.cache_de(tenant, 7), Some(vec![3, 4]));
     }
 
     #[tokio::test]
@@ -445,10 +454,15 @@ mod tests {
     #[tokio::test]
     async fn hit_no_redis_nao_consulta_o_banco() {
         let fonte = FonteFalsa::com_banco(Ok(vec![99]));
-        *fonte.cache.lock().expect("mutex do dublê") = Some(vec![5]);
+        let tenant = Uuid::new_v4();
+        fonte
+            .cache
+            .lock()
+            .expect("mutex do dublê")
+            .insert((tenant, 1), vec![5]);
         let resolvedor = Resolvedor::novo(JANELA_COALESCENCIA);
         assert_eq!(
-            resolvedor.resolver_com(&fonte, Uuid::new_v4(), 1, "").await,
+            resolvedor.resolver_com(&fonte, tenant, 1, "").await,
             vec![5]
         );
         assert_eq!(fonte.consultas_banco.load(Ordering::SeqCst), 0);
