@@ -10,6 +10,18 @@
 # em código que roda se corrige atualizando, não ignorando.
 
 # ---------------------------------------------------------------------------
+# CORRIGIDO em 13/12/2026 — RUSTSEC-2026-0665/0666/0667/0668/0669
+#                          (lettre 0.11.24 -> 0.11.26, email-encoding 0.4.4)
+#
+# Cinco advisories do `lettre` publicados em 09/12/2026 (injeção de cabeçalho
+# e de comando SMTP por CR/LF, DoS na conversão de fim de linha, path
+# traversal no `FileTransport`, fronteira MIME previsível no wasm). O
+# `infrastructure_email` usa o transporte SMTP, então é código que roda:
+# atualizado (`cargo update -p lettre`), sem exceção. Deixou o job vermelho na
+# `dev` a partir do merge do plano 43; corrigido na entrega E1 desse plano.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # CORRIGIDO em 24/11/2026 — RUSTSEC-2026-0459 (libsqlite3-sys 0.37 -> 0.40)
 #                          e RUSTSEC-2026-0592 (url 2.5.8 -> 2.5.9)
 #
