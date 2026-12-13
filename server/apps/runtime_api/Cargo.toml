@@ -29,6 +29,8 @@ infrastructure_storage = { path = "../../crates/infrastructure_storage" }
 redis = { workspace = true }
 tracing = { workspace = true }
 tokio-stream = "0.1"
+# Plano 43 (E1): coalescência das permissões de fluxo (flow_permissions.rs).
+moka = { workspace = true }
 
 # Fachada gRPC-Web da borda do browser (Frente A do login-module).
 tonic = { workspace = true }

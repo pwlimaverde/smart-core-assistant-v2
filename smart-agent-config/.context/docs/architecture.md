@@ -197,6 +197,7 @@ Passo a passo: [RUNBOOK_DEPLOY.md](../../doc_dev/runbooks/RUNBOOK_DEPLOY.md).
 | Flutter ↔ Rust | Contrato unificado D7 (FlatBuffers padrão + gRPC fallback + Server Streaming) + FFI local | Servidor é fonte da verdade; transporte comutável por configuração; FFI dá performance/offline no Windows |
 | Ordem de entrega | Windows primeiro | Foco; port Web limpo via abstração `DataSource` |
 | Disjuntor em consumidor de stream | Segurar a **leitura** do bus, não rejeitar a chamada | Rejeitar (fail-fast) devolveria o evento à PEL e queimaria as 5 entregas até a DLQ com a dependência fora; segurando a leitura o evento fica no stream e aparece como lag, que tem alerta. Incidente 2026-11-16: `doc_dev/PLANO-CORREÇÃO-TIMEOUT-RPC.md` |
+| Caches em memória (plano 43) | `moka::future::Cache` com `try_get_with`: uma carga por chave em voo, **falha nunca gravada**, expiração com jitter | Check-then-act sobre `DashMap`/`Mutex<HashMap>` fazia N cargas no cache frio (stampede) e, nas permissões de fluxo, gravava `[]` no Redis quando o `data_postgres` falhava (atendente sem fluxos por 30 s). Permissões de fluxo: `runtime_api/src/flow_permissions.rs` (janela de 2 s + Redis 30 ± 3 s, fail-closed só na requisição que falhou) |
 | Construção da UI | Incremental, colada a cada feature (decisão D8) | A tela nasce junto da feature que valida (ex.: auth → login/cadastro); 2 apps Flutter + design system `core_ui` (tema dark) |
 
 ## Top Directories Snapshot

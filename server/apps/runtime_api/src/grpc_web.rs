@@ -1257,75 +1257,9 @@ async fn resolver_flow_permissions_web(
     user_id: i32,
     traceparent: &str,
 ) -> Vec<i32> {
-    let tenant_uuid = Uuid::parse_str(tenant_id).unwrap_or_else(|_| Uuid::nil());
-    let lookup_payload = serde_json::json!({ "user_id": user_id });
-
-    // Cache-aside: tenta o cache curto no data_redis antes da fonte de verdade.
-    let cache_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "GetCache",
-        &lookup_payload,
-    );
-    if let Ok(resp) = deps
-        .redis
-        .call(cache_req, std::time::Duration::from_secs(2))
-        .await
-    {
-        if resp.kind != MessageKind::Error as i32 {
-            if let Some(perms) = extrair_permissoes_web(&resp.payload) {
-                return perms;
-            }
-        }
-    }
-
-    // Cache miss: consulta a fonte de verdade (data_postgres).
-    let db_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "GetUserFlowPermissions",
-        &lookup_payload,
-    );
-    let permissions = match deps
-        .pg
-        .call(db_req, std::time::Duration::from_secs(3))
-        .await
-    {
-        Ok(resp) if resp.kind != MessageKind::Error as i32 => {
-            extrair_permissoes_web(&resp.payload).unwrap_or_default()
-        }
-        _ => Vec::new(),
-    };
-
-    // Repovoa o cache (best-effort, TTL curto — não atrasa a resposta em caso de falha).
-    let set_payload = serde_json::json!({
-        "user_id": user_id,
-        "permissions": permissions,
-        "ttl": 30,
-    });
-    let set_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "SetCache",
-        &set_payload,
-    );
-    let _ = deps
-        .redis
-        .call(set_req, std::time::Duration::from_secs(2))
-        .await;
-
-    permissions
-}
-
-fn extrair_permissoes_web(payload: &[u8]) -> Option<Vec<i32>> {
-    let json: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let arr = json.get("permissions")?.as_array()?;
-    Some(
-        arr.iter()
-            .filter_map(|v| v.as_i64())
-            .map(|v| v as i32)
-            .collect(),
-    )
+    // Mesmo resolvedor do `transport::Server` (plano 43, E1): coalescência por
+    // (tenant, usuário) e falha nunca gravada no cache.
+    crate::flow_permissions::resolver(deps, tenant_id, user_id, traceparent).await
 }
 
 /// Converte o `ErrorEnvelope` devolvido pelo serviço interno num `Status` gRPC
@@ -12623,35 +12557,6 @@ mod tests {
         // exigia `tenant:admin` e um manager não editava fluxo nenhum.
         assert!(
             exigir_escopo_de_rota(&claims_com(&["kanban:admin"], false), "UpdateFluxo").is_ok()
-        );
-    }
-
-    #[test]
-    fn extrair_permissoes_web_le_array_de_inteiros() {
-        let payload = serde_json::json!({ "permissions": [1, 2, 3] }).to_string();
-        assert_eq!(
-            extrair_permissoes_web(payload.as_bytes()),
-            Some(vec![1, 2, 3])
-        );
-    }
-
-    #[test]
-    fn extrair_permissoes_web_retorna_none_para_payload_invalido() {
-        // JSON inválido → None.
-        assert_eq!(extrair_permissoes_web(b"not json"), None);
-        // Sem o campo permissions → None.
-        assert_eq!(
-            extrair_permissoes_web(serde_json::json!({}).to_string().as_bytes()),
-            None
-        );
-        // permissions não é array → None.
-        assert_eq!(
-            extrair_permissoes_web(
-                serde_json::json!({ "permissions": 5 })
-                    .to_string()
-                    .as_bytes()
-            ),
-            None
         );
     }
 

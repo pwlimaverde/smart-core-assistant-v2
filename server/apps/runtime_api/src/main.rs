@@ -9,6 +9,7 @@ use transport::Server;
 use uuid::Uuid;
 
 mod audit;
+mod flow_permissions;
 mod grpc_web;
 mod onboarding_web;
 /// Mapa rota → escopo exigido (N13.3). Fonte única do RBAC da borda gRPC-Web.
@@ -474,73 +475,16 @@ fn erro_internal(msg: &str, env: &Envelope) -> Envelope {
 
 // --- Provider de flow_permissions (RBAC fino por fluxo — WS-5a) ---
 //
-// Decisão (confirmada com o dono): RPC ao data_postgres como fonte de verdade,
-// com cache curto (TTL ~30s) no data_redis no caminho quente. Evita revogação
-// atrasada de acesso a fluxo (vs. claim estático no JWT) e mantém "banco só via
-// infra/RPC". Cache-aside: tenta o cache, na falta consulta o banco e repovoa.
+// RPC ao data_postgres como fonte de verdade, com cache curto no data_redis. A
+// lógica (coalescência, falha nunca cacheada, TTL com jitter) vive em
+// `flow_permissions.rs`, compartilhada com a borda gRPC-Web (plano 43, E1).
 async fn resolver_flow_permissions(
     deps: &AuthDeps,
     tenant_id: &str,
     user_id: i32,
     traceparent: &str,
 ) -> Vec<i32> {
-    let tenant_uuid = Uuid::parse_str(tenant_id).unwrap_or_else(|_| Uuid::nil());
-    let lookup_payload = serde_json::json!({ "user_id": user_id });
-
-    let cache_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "GetCache",
-        &lookup_payload,
-    );
-    if let Ok(resp) = deps.redis.call(cache_req, Duration::from_secs(2)).await {
-        if resp.kind != MessageKind::Error as i32 {
-            if let Some(perms) = extrair_permissoes(&resp.payload) {
-                return perms;
-            }
-        }
-    }
-
-    // Cache miss (ou data_redis indisponível): consulta a fonte de verdade.
-    let db_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "GetUserFlowPermissions",
-        &lookup_payload,
-    );
-    let permissions = match deps.pg.call(db_req, Duration::from_secs(3)).await {
-        Ok(resp) if resp.kind != MessageKind::Error as i32 => {
-            extrair_permissoes(&resp.payload).unwrap_or_default()
-        }
-        _ => Vec::new(),
-    };
-
-    // Repovoa o cache (best-effort, TTL curto — não atrasa a resposta em caso de falha).
-    let set_payload = serde_json::json!({
-        "user_id": user_id,
-        "permissions": permissions,
-        "ttl": 30,
-    });
-    let set_req = application::auth::login::montar_envelope_request(
-        tenant_uuid,
-        traceparent,
-        "SetCache",
-        &set_payload,
-    );
-    let _ = deps.redis.call(set_req, Duration::from_secs(2)).await;
-
-    permissions
-}
-
-fn extrair_permissoes(payload: &[u8]) -> Option<Vec<i32>> {
-    let json: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let arr = json.get("permissions")?.as_array()?;
-    Some(
-        arr.iter()
-            .filter_map(|v| v.as_i64())
-            .map(|v| v as i32)
-            .collect(),
-    )
+    flow_permissions::resolver(deps, tenant_id, user_id, traceparent).await
 }
 
 // --- Wrapper / Interceptor de Autenticação na Camada de Transporte ---
