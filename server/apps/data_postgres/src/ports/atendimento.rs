@@ -208,6 +208,10 @@ pub struct MidiaEnviada {
 #[async_trait]
 pub trait AtendimentoStore: Send + Sync {
     /// Lista as mensagens (thread) de um atendimento (tenant-scoped via RLS).
+    ///
+    /// Sem `before_id`, devolve as `limit` mais RECENTES (pulando `offset` do
+    /// fim) em ordem crescente; com `before_id`, as `limit` imediatamente
+    /// anteriores a ele, também crescentes.
     async fn listar_mensagens(
         &self,
         ctx: &RequestContext,

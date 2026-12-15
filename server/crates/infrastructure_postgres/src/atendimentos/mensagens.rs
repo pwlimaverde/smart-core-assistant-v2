@@ -167,6 +167,9 @@ pub trait MensagemRepository: Send + Sync {
         message_id_whatsapp: &str,
     ) -> Result<Option<Mensagem>, DbError>;
 
+    /// Janela das `limit` mensagens mais RECENTES do atendimento, pulando as
+    /// `offset` mais novas, devolvida em ordem crescente (a da tela).
+    /// Para rolar o histórico use `listar_anteriores_a` (cursor por id).
     async fn listar_por_atendimento(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -372,23 +375,31 @@ impl MensagemRepository for PostgresMensagemRepository {
         offset: i64,
     ) -> Result<Vec<Mensagem>, DbError> {
         ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
-        let rows = sqlx::query_as!(
-            Mensagem,
-            r#"SELECT id, tenant_id, atendimento_id, tipo, conteudo, remetente,
-                      timestamp, message_id_whatsapp, metadados, respondida, lido,
-                      resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
-                      arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
-                      quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
-               FROM oraculo_mensagem
-               WHERE tenant_id = $1 AND atendimento_id = $2
-               ORDER BY timestamp ASC, id ASC
-               LIMIT $3 OFFSET $4"#,
-            ctx.tenant_id,
-            atendimento_id,
-            limit,
-            offset
+        // Janela das mais RECENTES: a subconsulta ordena do fim para o começo e
+        // corta `limit` (pulando `offset` do fim); a consulta de fora devolve
+        // em ordem crescente, como a tela desenha e como o worker monta o
+        // histórico. Antes era `ASC LIMIT`, que devolvia as primeiras mensagens
+        // da conversa e escondia as atuais depois da 50ª. O desempate por `id`
+        // mantém a janela estável quando há timestamps iguais.
+        let rows = sqlx::query_as::<_, Mensagem>(
+            r#"SELECT * FROM (
+                   SELECT id, tenant_id, atendimento_id, tipo, conteudo, remetente,
+                          timestamp, message_id_whatsapp, metadados, respondida, lido,
+                          resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
+                          arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
+                          quoted_preview, status_envio, data_entregue, data_lida,
+                          mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
+                     FROM oraculo_mensagem
+                    WHERE tenant_id = $1 AND atendimento_id = $2
+                    ORDER BY timestamp DESC, id DESC
+                    LIMIT $3 OFFSET $4
+               ) AS recentes
+               ORDER BY timestamp ASC, id ASC"#,
         )
+        .bind(ctx.tenant_id)
+        .bind(atendimento_id)
+        .bind(limit)
+        .bind(offset)
         .fetch_all(&mut **tx)
         .await?;
         Ok(rows)
