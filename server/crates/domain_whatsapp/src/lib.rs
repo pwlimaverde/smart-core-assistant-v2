@@ -85,6 +85,26 @@ pub struct NormalizedMessage {
     pub reacao: Option<Reacao>,
 }
 
+/// Grafias aceitas para o id da mensagem citada em `contextInfo`.
+///
+/// A evolution-go serializa o protobuf do WhatsApp com a tag `stanzaID` (conferido
+/// nas tags JSON do binário em produção); `stanzaId` é a grafia de outros
+/// provedores. Aceitar só uma fazia toda citação chegar sem vínculo.
+const CHAVES_STANZA_ID: [&str; 2] = ["stanzaID", "stanzaId"];
+
+/// Grafias do id dentro da `key` de uma reação (`MessageKey` do protobuf usa
+/// `ID`; o formato antigo usava `id`).
+const CHAVES_ID_DA_CHAVE: [&str; 2] = ["ID", "id"];
+
+/// Primeiro texto não vazio entre as grafias dadas de um campo.
+fn texto_com_grafias<'a>(obj: &'a serde_json::Value, chaves: &[&str]) -> Option<&'a str> {
+    chaves.iter().find_map(|c| {
+        obj.get(*c)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    })
+}
+
 /// Extrai `mimetype` e `fileLength` do sub-objeto de mídia. O `fileLength` do
 /// WhatsApp costuma vir como string (mas às vezes número), então tratamos os dois.
 fn extrair_meta_midia(sub: &serde_json::Value) -> (Option<String>, Option<i64>) {
@@ -192,7 +212,7 @@ impl NormalizedMessage {
         if let Some(msg_obj) = data.get("message").and_then(|m| m.as_object()) {
             for val in msg_obj.values() {
                 if let Some(ctx_info) = val.get("contextInfo") {
-                    if let Some(stanza_id) = ctx_info.get("stanzaId").and_then(|s| s.as_str()) {
+                    if let Some(stanza_id) = texto_com_grafias(ctx_info, &CHAVES_STANZA_ID) {
                         reply_to = Some(stanza_id.to_string());
                         break;
                     }
@@ -424,7 +444,8 @@ impl NormalizedMessage {
                 .or_else(|| msg_obj.get("reactMessage"))
             {
                 // P8 — reação não é bolha nova: é atributo da mensagem reagida.
-                // O alvo vem em `key.id`; sem ele não há o que marcar, e a
+                // O alvo vem em `key.ID` (a evolution-go serializa o protobuf do
+                // WhatsApp) ou `key.id` (outros provedores); sem ele não há o que marcar, e a
                 // reação é descartada em vez de virar uma linha solta no chat.
                 media_type = MediaType::Reaction;
                 let emoji = r
@@ -435,8 +456,7 @@ impl NormalizedMessage {
                 content = emoji.clone();
                 if let Some(alvo) = r
                     .get("key")
-                    .and_then(|k| k.get("id"))
-                    .and_then(|i| i.as_str())
+                    .and_then(|k| texto_com_grafias(k, &CHAVES_ID_DA_CHAVE))
                 {
                     reacao = Some(Reacao {
                         emoji,
@@ -606,6 +626,62 @@ mod tests {
         let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
 
         assert_eq!(msg.sender, "558899990000");
+    }
+
+    #[test]
+    fn citacao_da_evolution_go_usa_stanza_id_com_d_maiusculo() {
+        // Formato do payload da evolution-go (tag JSON `stanzaID` do protobuf do
+        // WhatsApp). Ids, texto e número são fictícios.
+        let payload = payload_com_message(json!({
+            "extendedTextMessage": {
+                "text": "Respondendo aqui",
+                "contextInfo": {
+                    "stanzaID": "3EB0CITADA0001",
+                    "participant": "5500000000000@s.whatsapp.net",
+                    "quotedMessage": { "conversation": "texto citado" }
+                }
+            }
+        }));
+        let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
+        assert_eq!(msg.reply_to.as_deref(), Some("3EB0CITADA0001"));
+        assert_eq!(msg.content, "Respondendo aqui");
+    }
+
+    #[test]
+    fn citacao_aceita_as_duas_grafias_e_ignora_vazio() {
+        let com = |ctx: serde_json::Value| {
+            let payload = payload_com_message(json!({
+                "extendedTextMessage": { "text": "oi", "contextInfo": ctx }
+            }));
+            NormalizedMessage::parse(&payload, Uuid::new_v4(), 1)
+                .unwrap()
+                .reply_to
+        };
+        assert_eq!(
+            com(json!({ "stanzaId": "ABC" })).as_deref(),
+            Some("ABC"),
+            "grafia antiga continua valendo"
+        );
+        assert_eq!(com(json!({ "stanzaID": "XYZ" })).as_deref(), Some("XYZ"));
+        assert_eq!(
+            com(json!({ "stanzaID": "" })),
+            None,
+            "id vazio não é citação"
+        );
+        assert_eq!(com(json!({})), None);
+    }
+
+    #[test]
+    fn reacao_da_evolution_go_aponta_pelo_key_id_maiusculo() {
+        let payload = payload_com_message(json!({
+            "reactionMessage": {
+                "text": "👍",
+                "key": { "remoteJID": "5500000000000@s.whatsapp.net", "fromMe": false, "ID": "3EB0ALVO0001" }
+            }
+        }));
+        let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
+        let reacao = msg.reacao.expect("reação sem alvo");
+        assert_eq!(reacao.alvo_message_id, "3EB0ALVO0001");
     }
 
     #[test]
