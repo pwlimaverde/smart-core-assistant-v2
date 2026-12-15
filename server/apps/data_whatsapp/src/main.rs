@@ -1108,7 +1108,17 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
     // instância 181, nunca pareada, acumulou dezenas desses laços, ~47 mil
     // webhooks em 3h, 1040 pools vazados, e derrubou o gateway com pânico.
     let estado_gravado = instance.get("connection_state").and_then(|v| v.as_str());
-    if let Some(motivo) = impedimento_para_religar(&estado_inicial, estado_gravado) {
+    // Sessão já pareada em `Connecting` é reconexão (rede, handshake, reinício
+    // do provedor), não QR abandonado. Só se consulta o provedor quando o
+    // estado é `Connecting`: nos demais a resposta não muda a decisão. Sem
+    // resposta (`None`) vale o lado seguro: tratar como pareada, porque apagar
+    // a instância desloga o WhatsApp de quem está usando.
+    let vinculado = if estado_inicial == ConnectionState::Connecting {
+        p.aparelho_vinculado(name).await.unwrap_or(true)
+    } else {
+        false
+    };
+    if let Some(motivo) = impedimento_para_religar(&estado_inicial, estado_gravado, vinculado) {
         // QR no ar e ninguém na tela de conexão: o pareamento foi abandonado. A
         // evolution-go não para sozinha (ver `cancelar_pareamento`), então quem
         // encerra é a reconciliação.
@@ -1118,8 +1128,11 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
         // instância nessa hora faria o provedor deslogar um WhatsApp em uso.
         // Cinco minutos no mesmo estado não é handshake. A última conferência,
         // logo antes de apagar, fecha a janela que sobra.
-        if estado_inicial == ConnectionState::Connecting
-            && estado_gravado == Some("connecting")
+        //
+        // Só vale para instância SEM aparelho vinculado (`aguardando_qr`): com
+        // aparelho vinculado, o `Connecting` prolongado é sessão que não voltou,
+        // e o DELETE a deslogaria de vez.
+        if deve_cancelar_pareamento(motivo, &estado_inicial, estado_gravado)
             && !tela_de_pareamento_aberta(&state, name).await
             && p.get_connection_state(name, &api_key_sec).await.ok()
                 == Some(ConnectionState::Connecting)
@@ -1148,12 +1161,22 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
         // cinco minutos só enterra o que é novo.
         if estado_gravado != Some(texto) {
             gravar_estado(&env, db_id, texto).await;
-            tracing::warn!(
-                instance_id = db_id,
-                estado = texto,
-                motivo,
-                "instância exige novo pareamento (QR); reconciliação não religa"
-            );
+            if vinculado && estado_inicial == ConnectionState::Connecting {
+                tracing::error!(
+                    instance_id = db_id,
+                    estado = texto,
+                    motivo,
+                    "instância pareada segue sem voltar após a reconexão; \
+                     a sessão foi preservada (não apagada) e pode exigir novo QR"
+                );
+            } else {
+                tracing::warn!(
+                    instance_id = db_id,
+                    estado = texto,
+                    motivo,
+                    "instância exige novo pareamento (QR); reconciliação não religa"
+                );
+            }
         } else {
             tracing::debug!(
                 instance_id = db_id,
@@ -1170,6 +1193,15 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
     }
 
     let webhook_conf = webhook_da_instancia(p.as_ref(), provider_name, &env.tenant_id, db_id);
+
+    // Alerta de queda: a instância estava no ar e deixou de estar. Uma vez por
+    // queda, porque nos ticks seguintes o estado gravado já não é `connected`.
+    tracing::warn!(
+        instance_id = db_id,
+        estado = ?estado_inicial,
+        aparelho_vinculado = vinculado,
+        "instância pareada fora do ar; religando"
+    );
 
     if let Err(e) = p.connect_instance(name, &api_key_sec, &webhook_conf).await {
         // O estado gravado fica como estava (`connected`) de propósito: o
@@ -1379,8 +1411,14 @@ async fn cancelar_pareamento(
 /// Recebe o estado lido agora no provedor (já sabido que não é `Connected` nem
 /// `Unknown`) e o último estado gravado no banco.
 ///
-/// - `Connecting` no provedor é socket aberto sem sessão: a instância já está
-///   mostrando QR. Religar só empilharia outro cliente em QR.
+/// - `Connecting` no provedor SEM aparelho vinculado é socket aberto mostrando
+///   QR de um pareamento ainda não concluído. Religar só empilharia outro
+///   cliente em QR.
+/// - `Connecting` COM aparelho vinculado é sessão pareada que está voltando
+///   (handshake, rede, reinício do provedor): não é QR. Segue a regra geral
+///   abaixo — religa quando o banco a dava por `connected`; se já está
+///   `connecting`, não religa de novo (um `connect` por queda) e, sobretudo,
+///   nunca é apagada.
 /// - Fora isso, religa apenas o que o banco dava por `connected` — a queda que
 ///   a reconciliação existe para desfazer. Qualquer outro estado gravado quer
 ///   dizer que uma tentativa anterior já concluiu "só QR resolve", que a
@@ -1390,14 +1428,29 @@ async fn cancelar_pareamento(
 fn impedimento_para_religar(
     estado_inicial: &ConnectionState,
     estado_gravado: Option<&str>,
+    aparelho_vinculado: bool,
 ) -> Option<&'static str> {
-    if *estado_inicial == ConnectionState::Connecting {
+    if *estado_inicial == ConnectionState::Connecting && !aparelho_vinculado {
         return Some("aguardando_qr");
     }
     if estado_gravado != Some("connected") {
         return Some("sem_sessao_para_religar");
     }
     None
+}
+
+/// Só um pareamento abandonado (QR sem aparelho vinculado) pode ser cancelado
+/// no provedor, e só depois de `connecting` em dois ticks seguidos. Sessão
+/// pareada em reconexão nunca passa por aqui: o motivo dela não é
+/// `aguardando_qr`, e o DELETE deslogaria um WhatsApp em uso.
+fn deve_cancelar_pareamento(
+    motivo: &str,
+    estado_inicial: &ConnectionState,
+    estado_gravado: Option<&str>,
+) -> bool {
+    motivo == "aguardando_qr"
+        && *estado_inicial == ConnectionState::Connecting
+        && estado_gravado == Some("connecting")
 }
 
 /// O que o estado, depois da tentativa de religar, significa para quem espera:
@@ -3507,7 +3560,7 @@ mod tests {
     #[test]
     fn queda_de_instancia_que_estava_no_ar_religa() {
         assert_eq!(
-            impedimento_para_religar(&ConnectionState::Disconnected, Some("connected")),
+            impedimento_para_religar(&ConnectionState::Disconnected, Some("connected"), false),
             None
         );
     }
@@ -3517,16 +3570,61 @@ mod tests {
         // Mesmo gravada como `connected`: socket aberto sem sessão é aparelho
         // desvinculado, e o provedor já está exibindo QR.
         assert_eq!(
-            impedimento_para_religar(&ConnectionState::Connecting, Some("connected")),
+            impedimento_para_religar(&ConnectionState::Connecting, Some("connected"), false),
             Some("aguardando_qr")
         );
+    }
+
+    #[test]
+    fn sessao_pareada_em_connecting_e_religada_e_nao_cancelada() {
+        // Aparelho vinculado + Connecting + banco `connected`: é queda de uma
+        // sessão viva. Religa (sem impedimento), em vez de tratar como QR.
+        assert_eq!(
+            impedimento_para_religar(&ConnectionState::Connecting, Some("connected"), true),
+            None
+        );
+    }
+
+    #[test]
+    fn sessao_pareada_connecting_prolongado_nunca_gera_delete() {
+        // O caso do relatório: pareada, `connecting` no tick anterior e agora.
+        // Antes caía em `aguardando_qr` e o handler apagava a instância.
+        let motivo =
+            impedimento_para_religar(&ConnectionState::Connecting, Some("connecting"), true)
+                .expect("não religa de novo na mesma queda");
+        assert_eq!(motivo, "sem_sessao_para_religar");
+        assert!(
+            !deve_cancelar_pareamento(motivo, &ConnectionState::Connecting, Some("connecting")),
+            "sessão pareada não pode ser apagada no provedor"
+        );
+    }
+
+    #[test]
+    fn qr_abandonado_sem_aparelho_continua_cancelavel() {
+        // Incidente de 24/09: instância nunca pareada presa em QR. Dois ticks em
+        // `connecting` sem aparelho vinculado continuam levando ao cancelamento.
+        let motivo =
+            impedimento_para_religar(&ConnectionState::Connecting, Some("connecting"), false)
+                .unwrap();
+        assert_eq!(motivo, "aguardando_qr");
+        assert!(deve_cancelar_pareamento(
+            motivo,
+            &ConnectionState::Connecting,
+            Some("connecting")
+        ));
+        // No primeiro tick (banco ainda `connected`) só se marca, não se apaga.
+        assert!(!deve_cancelar_pareamento(
+            motivo,
+            &ConnectionState::Connecting,
+            Some("connected")
+        ));
     }
 
     #[test]
     fn instancia_sem_sessao_nao_e_religada_a_cada_tick() {
         for gravado in [Some("connecting"), Some("disconnected"), None] {
             assert_eq!(
-                impedimento_para_religar(&ConnectionState::Disconnected, gravado),
+                impedimento_para_religar(&ConnectionState::Disconnected, gravado, false),
                 Some("sem_sessao_para_religar"),
                 "gravado = {gravado:?}"
             );

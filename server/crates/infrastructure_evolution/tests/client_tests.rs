@@ -1532,3 +1532,51 @@ async fn test_media_downloader_formato_da_evolution_go() {
     assert_eq!(res.base64, "T2xh");
     assert_eq!(res.mime_type.as_deref(), Some("audio/ogg"));
 }
+
+/// `aparelho_vinculado` lê o `jid` do `/instance/all`: é o que separa uma sessão
+/// pareada em reconexão de um QR que nunca foi lido. A reconciliação só apaga
+/// instância SEM aparelho vinculado.
+#[tokio::test]
+async fn test_aparelho_vinculado_le_o_jid_da_listagem() {
+    let (server, provider) = setup().await;
+
+    Mock::given(method("GET"))
+        .and(path("/instance/all"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [
+                {
+                    "id": "47b63c55-ed20-402d-99d4-67a88ef36378",
+                    "name": "pareada",
+                    "jid": "5500000000000:1@s.whatsapp.net",
+                    "connected": false
+                },
+                { "id": "outra-id", "name": "nunca-pareada", "jid": "", "connected": true }
+            ],
+            "message": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(provider.aparelho_vinculado("pareada").await, Some(true));
+    assert_eq!(
+        provider.aparelho_vinculado("nunca-pareada").await,
+        Some(false)
+    );
+    // Fora da listagem é "não sei", e quem chama trata como pareada.
+    assert_eq!(provider.aparelho_vinculado("inexistente").await, None);
+}
+
+/// Listagem indisponível também é "não sei": nunca vira "sem aparelho", que
+/// liberaria o cancelamento de um pareamento.
+#[tokio::test]
+async fn test_aparelho_vinculado_sem_listagem_e_desconhecido() {
+    let (server, provider) = setup().await;
+
+    Mock::given(method("GET"))
+        .and(path("/instance/all"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+
+    assert_eq!(provider.aparelho_vinculado("qualquer").await, None);
+}
