@@ -1066,7 +1066,11 @@ async fn test_primeira_carga_traz_as_mais_recentes_e_before_id_continua_para_tra
         .await
         .unwrap();
     let ids_primeira: Vec<i32> = primeira.iter().map(|m| m.id).collect();
-    assert_eq!(ids_primeira, ids[10..].to_vec(), "devia trazer as 50 mais recentes");
+    assert_eq!(
+        ids_primeira,
+        ids[10..].to_vec(),
+        "devia trazer as 50 mais recentes"
+    );
     assert_eq!(
         primeira.last().map(|m| m.id),
         ids.last().copied(),
