@@ -1018,3 +1018,77 @@ async fn test_miniatura_da_imagem_e_gravada_com_o_ponteiro() {
 
     tx.rollback().await.unwrap();
 }
+
+/// A primeira carga do chat devolve as mensagens mais RECENTES, em ordem
+/// crescente — e o cursor `before_id` segue para trás sem repetir nem pular.
+///
+/// Antes a consulta era `ORDER BY timestamp ASC LIMIT 50`: numa conversa longa a
+/// tela mostrava o começo da conversa e escondia o que acabou de chegar.
+#[tokio::test]
+async fn test_primeira_carga_traz_as_mais_recentes_e_before_id_continua_para_tras() {
+    use infrastructure_postgres::atendimentos::mensagens::listar_anteriores_a;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Mensagens Recentes").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000077", Some("Conversa longa"))
+        .await
+        .unwrap();
+    let conversa = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    let repo = PostgresMensagemRepository;
+
+    // 60 mensagens: mais que a janela padrão de 50. Dentro da transação o
+    // `now()` é o mesmo para todas, então a ordem depende do desempate por id.
+    let mut ids = Vec::new();
+    for i in 0..60 {
+        let texto = format!("mensagem {i}");
+        let m = repo
+            .criar(
+                &mut tx,
+                &ctx,
+                NovaMensagem::nova(conversa.id, "texto", &texto, "5511950000077"),
+            )
+            .await
+            .unwrap();
+        ids.push(m.id);
+    }
+
+    // Primeira carga: as 50 últimas, em ordem crescente.
+    let primeira = repo
+        .listar_por_atendimento(&mut tx, &ctx, conversa.id, 50, 0)
+        .await
+        .unwrap();
+    let ids_primeira: Vec<i32> = primeira.iter().map(|m| m.id).collect();
+    assert_eq!(ids_primeira, ids[10..].to_vec(), "devia trazer as 50 mais recentes");
+    assert_eq!(
+        primeira.last().map(|m| m.id),
+        ids.last().copied(),
+        "a mais recente tem de estar na tela"
+    );
+
+    // Rolagem para trás pelo cursor: as 10 que sobraram, sem repetir nenhuma
+    // da primeira carga e sem pular nenhuma.
+    let anteriores = listar_anteriores_a(&mut tx, &ctx, conversa.id, ids_primeira[0], 50)
+        .await
+        .unwrap();
+    let ids_anteriores: Vec<i32> = anteriores.iter().map(|m| m.id).collect();
+    assert_eq!(ids_anteriores, ids[..10].to_vec());
+
+    // O caminho com offset (quem não usa cursor) conta a partir do fim: pular
+    // as 50 mais recentes e pegar 10 devolve as 10 mais antigas, crescentes.
+    let por_offset = repo
+        .listar_por_atendimento(&mut tx, &ctx, conversa.id, 10, 50)
+        .await
+        .unwrap();
+    let ids_offset: Vec<i32> = por_offset.iter().map(|m| m.id).collect();
+    assert_eq!(ids_offset, ids[..10].to_vec());
+
+    tx.rollback().await.unwrap();
+}
