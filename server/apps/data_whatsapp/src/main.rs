@@ -1166,7 +1166,7 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
                     instance_id = db_id,
                     estado = texto,
                     motivo,
-                    "instância pareada segue sem voltar após a reconexão; \
+                    "instância pareada fora do ar e sem nova tentativa nesta rodada; \
                      a sessão foi preservada (não apagada) e pode exigir novo QR"
                 );
             } else {
