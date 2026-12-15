@@ -132,6 +132,17 @@ pub trait InstanceManager: Send + Sync {
         token: &SecretString,
     ) -> Result<ConnectionState, MessagingProviderError>;
     async fn list_all_instances(&self) -> Result<Vec<String>, MessagingProviderError>;
+
+    /// Diz se a instância tem um aparelho vinculado (sessão já pareada um dia).
+    ///
+    /// `Some(true)`: há aparelho; `Some(false)`: nunca foi pareada; `None`:
+    /// não foi possível saber (provedor sem a informação ou consulta falhou).
+    /// Quem chama trata `None` como "pode ter sessão" — o lado seguro, porque
+    /// apagar uma instância pareada desloga o WhatsApp de quem está usando.
+    async fn aparelho_vinculado(&self, name: &str) -> Option<bool> {
+        let _ = name;
+        None
+    }
 }
 
 // P2b: `send_media` passou a levar o nome do arquivo; a assinatura espelha o

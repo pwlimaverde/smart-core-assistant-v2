@@ -394,6 +394,20 @@ impl InstanceManager for EvolutionProvider {
         Ok(estado)
     }
 
+    /// O `jid` do `/instance/all` é o aparelho vinculado. Ele permanece no
+    /// registro mesmo depois de a sessão cair, e é justamente isso que se quer:
+    /// "já foi pareada" não pode ser confundida com "mostrando QR pela primeira
+    /// vez". Falha na consulta ou instância fora da lista viram `None`.
+    async fn aparelho_vinculado(&self, instance_name: &str) -> Option<bool> {
+        let inst = self.buscar_instancia(instance_name).await?;
+        Some(
+            inst.get("jid")
+                .and_then(|v| v.as_str())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false),
+        )
+    }
+
     #[tracing::instrument(err, skip(self), fields(provider = "evolution"))]
     async fn list_all_instances(&self) -> Result<Vec<String>, MessagingProviderError> {
         let resp = self
