@@ -113,11 +113,10 @@ fn inteiro(v: Option<&Value>) -> Option<i64> {
     v.as_i64().or_else(|| v.as_str()?.trim().parse().ok())
 }
 
+/// Primeiro texto não vazio entre as grafias de um campo — a mesma regra da
+/// mensagem ao vivo (`stanzaID`/`stanzaId`, `ID`/`id`).
 fn texto<'a>(v: &'a Value, chaves: &[&str]) -> Option<&'a str> {
-    chaves
-        .iter()
-        .find_map(|k| v.get(*k).and_then(Value::as_str))
-        .filter(|s| !s.is_empty())
+    crate::texto_com_grafias(v, chaves)
 }
 
 /// O JID de telefone de um chat do histórico, quando ele é uma conversa
