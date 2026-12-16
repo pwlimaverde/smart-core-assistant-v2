@@ -4228,9 +4228,19 @@ const MyContato$json = {
       '17': true
     },
     {'1': 'miniatura_url', '3': 14, '4': 1, '5': 9, '10': 'miniaturaUrl'},
+    {
+      '1': 'na_lista_branca',
+      '3': 15,
+      '4': 1,
+      '5': 8,
+      '9': 1,
+      '10': 'naListaBranca',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_ia_ativa'},
+    {'1': '_na_lista_branca'},
   ],
 };
 
@@ -4244,7 +4254,48 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'gJUgVjYXJnbxIaCghzZWdtZW50bxgKIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZXMYCyAB'
     'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJsEh4KCGlhX2F0aXZhGA'
     '0gASgISABSB2lhQXRpdmGIAQESIwoNbWluaWF0dXJhX3VybBgOIAEoCVIMbWluaWF0dXJhVXJs'
-    'QgsKCV9pYV9hdGl2YQ==');
+    'EisKD25hX2xpc3RhX2JyYW5jYRgPIAEoCEgBUg1uYUxpc3RhQnJhbmNhiAEBQgsKCV9pYV9hdG'
+    'l2YUISChBfbmFfbGlzdGFfYnJhbmNh');
+
+@$core.Deprecated('Use definirListaBrancaDoContatoRequestDescriptor instead')
+const DefinirListaBrancaDoContatoRequest$json = {
+  '1': 'DefinirListaBrancaDoContatoRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+    {'1': 'na_lista', '3': 2, '4': 1, '5': 8, '10': 'naLista'},
+    {'1': 'simulacao', '3': 3, '4': 1, '5': 8, '10': 'simulacao'},
+  ],
+};
+
+/// Descriptor for `DefinirListaBrancaDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirListaBrancaDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'CiJEZWZpbmlyTGlzdGFCcmFuY2FEb0NvbnRhdG9SZXF1ZXN0Eh0KCmNvbnRhdG9faWQYASABKA'
+        'VSCWNvbnRhdG9JZBIZCghuYV9saXN0YRgCIAEoCFIHbmFMaXN0YRIcCglzaW11bGFjYW8YAyAB'
+        'KAhSCXNpbXVsYWNhbw==');
+
+@$core.Deprecated('Use definirListaBrancaDoContatoResponseDescriptor instead')
+const DefinirListaBrancaDoContatoResponse$json = {
+  '1': 'DefinirListaBrancaDoContatoResponse',
+  '2': [
+    {'1': 'na_lista', '3': 1, '4': 1, '5': 8, '10': 'naLista'},
+    {
+      '1': 'atendimentos_abertos',
+      '3': 2,
+      '4': 1,
+      '5': 5,
+      '10': 'atendimentosAbertos'
+    },
+    {'1': 'alterado', '3': 3, '4': 1, '5': 8, '10': 'alterado'},
+  ],
+};
+
+/// Descriptor for `DefinirListaBrancaDoContatoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirListaBrancaDoContatoResponseDescriptor =
+    $convert.base64Decode(
+        'CiNEZWZpbmlyTGlzdGFCcmFuY2FEb0NvbnRhdG9SZXNwb25zZRIZCghuYV9saXN0YRgBIAEoCF'
+        'IHbmFMaXN0YRIxChRhdGVuZGltZW50b3NfYWJlcnRvcxgCIAEoBVITYXRlbmRpbWVudG9zQWJl'
+        'cnRvcxIaCghhbHRlcmFkbxgDIAEoCFIIYWx0ZXJhZG8=');
 
 @$core.Deprecated('Use definirIaDoContatoRequestDescriptor instead')
 const DefinirIaDoContatoRequest$json = {
@@ -4295,17 +4346,18 @@ const DefinirIaDosContatosEmLoteResponse$json = {
       '5': 5,
       '10': 'ignoradosInativos'
     },
+    {'1': 'na_lista_branca', '3': 7, '4': 1, '5': 5, '10': 'naListaBranca'},
   ],
 };
 
 /// Descriptor for `DefinirIaDosContatosEmLoteResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List definirIaDosContatosEmLoteResponseDescriptor =
-    $convert.base64Decode(
-        'CiJEZWZpbmlySWFEb3NDb250YXRvc0VtTG90ZVJlc3BvbnNlEhwKCXNpbXVsYWNhbxgBIAEoCF'
-        'IJc2ltdWxhY2FvEhoKCGFwbGljYWRvGAIgASgIUghhcGxpY2FkbxImCg90b3RhbF9ub19maWx0'
-        'cm8YAyABKAVSDXRvdGFsTm9GaWx0cm8SGwoJYV9hbHRlcmFyGAQgASgFUghhQWx0ZXJhchIgCg'
-        'xqYV9ub19lc3RhZG8YBSABKAVSCmphTm9Fc3RhZG8SLQoSaWdub3JhZG9zX2luYXRpdm9zGAYg'
-        'ASgFUhFpZ25vcmFkb3NJbmF0aXZvcw==');
+final $typed_data.Uint8List definirIaDosContatosEmLoteResponseDescriptor = $convert.base64Decode(
+    'CiJEZWZpbmlySWFEb3NDb250YXRvc0VtTG90ZVJlc3BvbnNlEhwKCXNpbXVsYWNhbxgBIAEoCF'
+    'IJc2ltdWxhY2FvEhoKCGFwbGljYWRvGAIgASgIUghhcGxpY2FkbxImCg90b3RhbF9ub19maWx0'
+    'cm8YAyABKAVSDXRvdGFsTm9GaWx0cm8SGwoJYV9hbHRlcmFyGAQgASgFUghhQWx0ZXJhchIgCg'
+    'xqYV9ub19lc3RhZG8YBSABKAVSCmphTm9Fc3RhZG8SLQoSaWdub3JhZG9zX2luYXRpdm9zGAYg'
+    'ASgFUhFpZ25vcmFkb3NJbmF0aXZvcxImCg9uYV9saXN0YV9icmFuY2EYByABKAVSDW5hTGlzdG'
+    'FCcmFuY2E=');
 
 @$core.Deprecated('Use opcaoCampoDescriptor instead')
 const OpcaoCampo$json = {

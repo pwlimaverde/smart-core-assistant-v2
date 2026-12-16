@@ -16390,6 +16390,7 @@ class MyContato extends $pb.GeneratedMessage {
     $core.String? fotoUrl,
     $core.bool? iaAtiva,
     $core.String? miniaturaUrl,
+    $core.bool? naListaBranca,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -16407,6 +16408,7 @@ class MyContato extends $pb.GeneratedMessage {
     if (fotoUrl != null) result.fotoUrl = fotoUrl;
     if (iaAtiva != null) result.iaAtiva = iaAtiva;
     if (miniaturaUrl != null) result.miniaturaUrl = miniaturaUrl;
+    if (naListaBranca != null) result.naListaBranca = naListaBranca;
     return result;
   }
 
@@ -16438,6 +16440,7 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOS(12, _omitFieldNames ? '' : 'fotoUrl')
     ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
     ..aOS(14, _omitFieldNames ? '' : 'miniaturaUrl')
+    ..aOB(15, _omitFieldNames ? '' : 'naListaBranca')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16594,6 +16597,195 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasMiniaturaUrl() => $_has(13);
   @$pb.TagNumber(14)
   void clearMiniaturaUrl() => $_clearField(14);
+
+  /// A1 (plano 44) — o número está na lista branca ("Números ignorados"): as
+  /// mensagens dele são descartadas na entrada, sem atendimento, IA nem
+  /// pesquisa. `optional`: servidor anterior não manda, e o app trata a
+  /// ausência como "fora da lista".
+  @$pb.TagNumber(15)
+  $core.bool get naListaBranca => $_getBF(14);
+  @$pb.TagNumber(15)
+  set naListaBranca($core.bool value) => $_setBool(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasNaListaBranca() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearNaListaBranca() => $_clearField(15);
+}
+
+/// A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`
+/// vem das claims; o servidor resolve o telefone e a entrada da lista.
+class DefinirListaBrancaDoContatoRequest extends $pb.GeneratedMessage {
+  factory DefinirListaBrancaDoContatoRequest({
+    $core.int? contatoId,
+    $core.bool? naLista,
+    $core.bool? simulacao,
+  }) {
+    final result = create();
+    if (contatoId != null) result.contatoId = contatoId;
+    if (naLista != null) result.naLista = naLista;
+    if (simulacao != null) result.simulacao = simulacao;
+    return result;
+  }
+
+  DefinirListaBrancaDoContatoRequest._();
+
+  factory DefinirListaBrancaDoContatoRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirListaBrancaDoContatoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirListaBrancaDoContatoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'contatoId')
+    ..aOB(2, _omitFieldNames ? '' : 'naLista')
+    ..aOB(3, _omitFieldNames ? '' : 'simulacao')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirListaBrancaDoContatoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirListaBrancaDoContatoRequest copyWith(
+          void Function(DefinirListaBrancaDoContatoRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as DefinirListaBrancaDoContatoRequest))
+          as DefinirListaBrancaDoContatoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirListaBrancaDoContatoRequest create() =>
+      DefinirListaBrancaDoContatoRequest._();
+  @$core.override
+  DefinirListaBrancaDoContatoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirListaBrancaDoContatoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirListaBrancaDoContatoRequest>(
+          create);
+  static DefinirListaBrancaDoContatoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get contatoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set contatoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContatoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContatoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get naLista => $_getBF(1);
+  @$pb.TagNumber(2)
+  set naLista($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasNaLista() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearNaLista() => $_clearField(2);
+
+  /// true = só devolve o estado atual e quantos atendimentos abertos o contato
+  /// tem (texto do diálogo de confirmação); não altera nada.
+  @$pb.TagNumber(3)
+  $core.bool get simulacao => $_getBF(2);
+  @$pb.TagNumber(3)
+  set simulacao($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSimulacao() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSimulacao() => $_clearField(3);
+}
+
+class DefinirListaBrancaDoContatoResponse extends $pb.GeneratedMessage {
+  factory DefinirListaBrancaDoContatoResponse({
+    $core.bool? naLista,
+    $core.int? atendimentosAbertos,
+    $core.bool? alterado,
+  }) {
+    final result = create();
+    if (naLista != null) result.naLista = naLista;
+    if (atendimentosAbertos != null)
+      result.atendimentosAbertos = atendimentosAbertos;
+    if (alterado != null) result.alterado = alterado;
+    return result;
+  }
+
+  DefinirListaBrancaDoContatoResponse._();
+
+  factory DefinirListaBrancaDoContatoResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirListaBrancaDoContatoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirListaBrancaDoContatoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'naLista')
+    ..aI(2, _omitFieldNames ? '' : 'atendimentosAbertos')
+    ..aOB(3, _omitFieldNames ? '' : 'alterado')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirListaBrancaDoContatoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirListaBrancaDoContatoResponse copyWith(
+          void Function(DefinirListaBrancaDoContatoResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as DefinirListaBrancaDoContatoResponse))
+          as DefinirListaBrancaDoContatoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirListaBrancaDoContatoResponse create() =>
+      DefinirListaBrancaDoContatoResponse._();
+  @$core.override
+  DefinirListaBrancaDoContatoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirListaBrancaDoContatoResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          DefinirListaBrancaDoContatoResponse>(create);
+  static DefinirListaBrancaDoContatoResponse? _defaultInstance;
+
+  /// Estado depois do pedido (na simulação, o estado atual).
+  @$pb.TagNumber(1)
+  $core.bool get naLista => $_getBF(0);
+  @$pb.TagNumber(1)
+  set naLista($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasNaLista() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearNaLista() => $_clearField(1);
+
+  /// Atendimentos abertos do contato: continuam no quadro.
+  @$pb.TagNumber(2)
+  $core.int get atendimentosAbertos => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set atendimentosAbertos($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAtendimentosAbertos() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAtendimentosAbertos() => $_clearField(2);
+
+  /// true só quando o banco mudou.
+  @$pb.TagNumber(3)
+  $core.bool get alterado => $_getBF(2);
+  @$pb.TagNumber(3)
+  set alterado($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasAlterado() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAlterado() => $_clearField(3);
 }
 
 /// F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.
@@ -16777,6 +16969,7 @@ class DefinirIaDosContatosEmLoteResponse extends $pb.GeneratedMessage {
     $core.int? aAlterar,
     $core.int? jaNoEstado,
     $core.int? ignoradosInativos,
+    $core.int? naListaBranca,
   }) {
     final result = create();
     if (simulacao != null) result.simulacao = simulacao;
@@ -16785,6 +16978,7 @@ class DefinirIaDosContatosEmLoteResponse extends $pb.GeneratedMessage {
     if (aAlterar != null) result.aAlterar = aAlterar;
     if (jaNoEstado != null) result.jaNoEstado = jaNoEstado;
     if (ignoradosInativos != null) result.ignoradosInativos = ignoradosInativos;
+    if (naListaBranca != null) result.naListaBranca = naListaBranca;
     return result;
   }
 
@@ -16809,6 +17003,7 @@ class DefinirIaDosContatosEmLoteResponse extends $pb.GeneratedMessage {
     ..aI(4, _omitFieldNames ? '' : 'aAlterar')
     ..aI(5, _omitFieldNames ? '' : 'jaNoEstado')
     ..aI(6, _omitFieldNames ? '' : 'ignoradosInativos')
+    ..aI(7, _omitFieldNames ? '' : 'naListaBranca')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16893,6 +17088,17 @@ class DefinirIaDosContatosEmLoteResponse extends $pb.GeneratedMessage {
   $core.bool hasIgnoradosInativos() => $_has(5);
   @$pb.TagNumber(6)
   void clearIgnoradosInativos() => $_clearField(6);
+
+  /// A1 (plano 44) — ativos na lista branca que casam com a busca: ficam fora
+  /// do lote. total_no_filtro = a_alterar + ja_no_estado + na_lista_branca.
+  @$pb.TagNumber(7)
+  $core.int get naListaBranca => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set naListaBranca($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasNaListaBranca() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearNaListaBranca() => $_clearField(7);
 }
 
 class OpcaoCampo extends $pb.GeneratedMessage {

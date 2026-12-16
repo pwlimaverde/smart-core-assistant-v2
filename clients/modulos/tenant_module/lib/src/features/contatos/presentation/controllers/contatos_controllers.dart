@@ -4,6 +4,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 import '../../domain/usecases/contatos_usecases.dart';
 
@@ -17,6 +18,7 @@ final class ContatosController extends BaseController<List<Contato>> {
   final DefinirContatoAtivoUsecase _definirAtivo;
   final DefinirIaDoContatoUsecase _definirIa;
   final DefinirIaEmLoteUsecase _iaEmLote;
+  final DefinirListaBrancaUsecase _definirListaBranca;
 
   /// O que está filtrando a lista agora. Guardado aqui para que recarregar
   /// (botão ou volta de outra tela) não perca o filtro que a pessoa digitou.
@@ -29,12 +31,14 @@ final class ContatosController extends BaseController<List<Contato>> {
     required DefinirContatoAtivoUsecase definirAtivo,
     required DefinirIaDoContatoUsecase definirIa,
     required DefinirIaEmLoteUsecase iaEmLote,
+    required DefinirListaBrancaUsecase definirListaBranca,
   }) : _listar = listar,
        _criar = criar,
        _atualizar = atualizar,
        _definirAtivo = definirAtivo,
        _definirIa = definirIa,
-       _iaEmLote = iaEmLote;
+       _iaEmLote = iaEmLote,
+       _definirListaBranca = definirListaBranca;
 
   String get busca => _busca;
 
@@ -125,9 +129,51 @@ final class ContatosController extends BaseController<List<Contato>> {
   void _trocarIa(int id, bool iaAtiva) {
     if (state case SuccessState(:final data)) {
       emit(
-        SuccessState(
-          [for (final c in data) c.id == id ? c.comIa(iaAtiva) : c],
+        SuccessState([for (final c in data) c.id == id ? c.comIa(iaAtiva) : c]),
+      );
+    }
+  }
+
+  /// A2 (plano 44) — primeiro passo da lista branca: o estado atual e
+  /// quantos atendimentos abertos o contato tem (texto do diálogo).
+  Future<ReturnSuccessOrError<ResultadoListaBranca, ContatosError>>
+  simularListaBranca({required int id, required bool naLista}) =>
+      _definirListaBranca(
+        DefinirListaBrancaParameters(
+          contatoId: id,
+          naLista: naLista,
+          simulacao: true,
         ),
+      );
+
+  /// A2 — põe o contato na lista branca ou o tira dela, com atualização
+  /// otimista: a linha muda na hora e volta ao estado anterior se o servidor
+  /// recusar (o erro é devolvido para a tela avisar).
+  Future<ContatosError?> definirListaBranca({
+    required int id,
+    required bool naLista,
+  }) async {
+    _trocarListaBranca(id, naLista);
+    final res = await _definirListaBranca(
+      DefinirListaBrancaParameters(contatoId: id, naLista: naLista),
+    );
+    if (res case Failure(:final error)) {
+      _trocarListaBranca(id, !naLista);
+      return error;
+    }
+    // O servidor é quem decide: se o estado final for outro, a linha segue.
+    if (res case Success(:final value) when value.naLista != naLista) {
+      _trocarListaBranca(id, value.naLista);
+    }
+    return null;
+  }
+
+  void _trocarListaBranca(int id, bool naLista) {
+    if (state case SuccessState(:final data)) {
+      emit(
+        SuccessState([
+          for (final c in data) c.id == id ? c.comListaBranca(naLista) : c,
+        ]),
       );
     }
   }

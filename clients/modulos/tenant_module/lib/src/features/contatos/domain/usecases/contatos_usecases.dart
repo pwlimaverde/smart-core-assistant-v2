@@ -5,6 +5,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../errors/contatos_errors.dart';
 import '../model/contato.dart';
 import '../model/resultado_ia_em_lote.dart';
+import '../model/resultado_lista_branca.dart';
 import '../parameters/contatos_parameters.dart';
 
 ContatosError _inesperado(String operacao, Object e, StackTrace s) {
@@ -147,4 +148,30 @@ final class DefinirIaEmLoteUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('IA em lote', e, s);
+}
+
+/// A2 (plano 44) — simulação ou confirmação da lista branca de um contato.
+final class DefinirListaBrancaUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoListaBranca,
+          ResultadoListaBranca,
+          DefinirListaBrancaParameters,
+          ContatosError
+        > {
+  const DefinirListaBrancaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoListaBranca,
+    ResultadoListaBranca,
+    DefinirListaBrancaParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('lista branca do contato', e, s);
 }

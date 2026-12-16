@@ -78,6 +78,11 @@ void main() {
         datasource: DefinirIaEmLoteDatasource(client: client),
       ),
     ),
+    definirListaBranca: DefinirListaBrancaUsecase(
+      repository: DefinirListaBrancaRepository(
+        datasource: DefinirListaBrancaDatasource(client: client),
+      ),
+    ),
   );
 
   Future<ContatosController> montar(

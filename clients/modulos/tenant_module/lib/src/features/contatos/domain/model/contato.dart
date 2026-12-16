@@ -29,6 +29,11 @@ class Contato {
   /// Vazia sem imagem ou sem permissão de ver aquela conversa.
   final String miniaturaUrl;
 
+  /// A1/A2 (plano 44) — o número está na lista branca ("Números ignorados"):
+  /// as mensagens dele são descartadas na entrada, sem atendimento, IA nem
+  /// pesquisa. O `iaAtiva` guardado não muda enquanto ele está na lista.
+  final bool naListaBranca;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -41,10 +46,17 @@ class Contato {
     this.fotoUrl = '',
     this.iaAtiva = true,
     this.miniaturaUrl = '',
+    this.naListaBranca = false,
   });
 
   /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
-  Contato comIa(bool iaAtiva) => Contato(
+  Contato comIa(bool iaAtiva) => _copia(iaAtiva: iaAtiva);
+
+  /// A2 — cópia com a lista branca no estado pedido (atualização otimista).
+  Contato comListaBranca(bool naListaBranca) =>
+      _copia(naListaBranca: naListaBranca);
+
+  Contato _copia({bool? iaAtiva, bool? naListaBranca}) => Contato(
     id: id,
     telefone: telefone,
     nomeContato: nomeContato,
@@ -54,8 +66,9 @@ class Contato {
     ultimaInteracao: ultimaInteracao,
     cadastradoEm: cadastradoEm,
     fotoUrl: fotoUrl,
-    iaAtiva: iaAtiva,
+    iaAtiva: iaAtiva ?? this.iaAtiva,
     miniaturaUrl: miniaturaUrl,
+    naListaBranca: naListaBranca ?? this.naListaBranca,
   );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,

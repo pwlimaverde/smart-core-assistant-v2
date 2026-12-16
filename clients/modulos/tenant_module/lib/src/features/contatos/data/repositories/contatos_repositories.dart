@@ -6,6 +6,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
 ContatosError _traduzir(Object exception, String operacao) {
@@ -98,4 +99,21 @@ final class DefinirIaEmLoteRepository
   @override
   ContatosError mapError(Object e, StackTrace s, IaEmLoteParametros p) =>
       _traduzir(e, 'IA em lote');
+}
+
+final class DefinirListaBrancaRepository
+    extends
+        RepositoryBase<
+          ResultadoListaBranca,
+          DefinirListaBrancaParameters,
+          ContatosError
+        > {
+  const DefinirListaBrancaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    DefinirListaBrancaParameters p,
+  ) => _traduzir(e, 'lista branca do contato');
 }

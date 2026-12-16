@@ -2,6 +2,7 @@ import 'features/clientes/data/datasources/clientes_datasources.dart';
 import 'features/clientes/data/repositories/clientes_repositories.dart';
 import 'features/clientes/domain/usecases/clientes_usecases.dart';
 import 'features/clientes/presentation/routes/clientes_routes.dart';
+
 import 'package:dependencies_module/dependencies_module.dart';
 
 import 'features/campos/presentation/routes/campos_routes.dart';
@@ -441,6 +442,13 @@ final class TenantModule extends AppModule {
       () => DefinirIaDoContatoUsecase(
         repository: DefinirIaDoContatoRepository(
           datasource: DefinirIaDoContatoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    i.lazySingleton<DefinirListaBrancaUsecase>(
+      () => DefinirListaBrancaUsecase(
+        repository: DefinirListaBrancaRepository(
+          datasource: DefinirListaBrancaDatasource(client: _adminClient()),
         ),
       ),
     );

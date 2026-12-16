@@ -117,7 +117,9 @@ class _DialogoIaEmLoteState extends State<DialogoIaEmLote> {
     final busca = widget.controller.busca;
     final titulo = _ligar
         ? (busca.isEmpty ? 'Ativar IA de todos' : 'Ativar IA desta busca')
-        : (busca.isEmpty ? 'Desativar IA de todos' : 'Desativar IA desta busca');
+        : (busca.isEmpty
+              ? 'Desativar IA de todos'
+              : 'Desativar IA desta busca');
     final contagem = _contagem;
     final nadaAMudar = contagem != null && contagem.aAlterar == 0;
 
@@ -223,6 +225,14 @@ class _DialogoIaEmLoteState extends State<DialogoIaEmLote> {
             '${contagem.ignoradosInativos} '
             '${contagem.ignoradosInativos == 1 ? 'inativo fica' : 'inativos ficam'} '
             'de fora.',
+          ),
+        ],
+        if (contagem.naListaBranca > 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${contagem.naListaBranca} na lista branca '
+            '${contagem.naListaBranca == 1 ? 'fica' : 'ficam'} de fora.',
+            key: const ValueKey('lista-branca-de-fora'),
           ),
         ],
         const SizedBox(height: 16),

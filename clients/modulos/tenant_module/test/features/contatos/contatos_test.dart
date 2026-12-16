@@ -31,6 +31,7 @@ void main() {
     registerFallbackValue(proto.ListMyContatosRequest());
     registerFallbackValue(proto.DefinirIaDoContatoRequest());
     registerFallbackValue(proto.DefinirIaDosContatosEmLoteRequest());
+    registerFallbackValue(proto.DefinirListaBrancaDoContatoRequest());
   });
   setUp(() => client = _MockAdminClient());
   tearDown(() => getIt.reset());
@@ -130,6 +131,11 @@ void main() {
               datasource: DefinirIaEmLoteDatasource(client: client),
             ),
           ),
+          definirListaBranca: DefinirListaBrancaUsecase(
+            repository: DefinirListaBrancaRepository(
+              datasource: DefinirListaBrancaDatasource(client: client),
+            ),
+          ),
         ),
       );
       final auth = _MockAuthService();
@@ -164,10 +170,12 @@ void main() {
       String fotoUrl = '',
       bool? iaAtiva,
       String miniaturaUrl = '',
+      bool? naListaBranca,
     }) => proto.MyContato(
       id: id,
       fotoUrl: fotoUrl,
       iaAtiva: iaAtiva,
+      naListaBranca: naListaBranca,
       miniaturaUrl: miniaturaUrl,
       telefone: telefone,
       nomeContato: nome,
@@ -246,12 +254,14 @@ void main() {
       responde([
         pb(
           nome: 'Maria Silva',
-          fotoUrl: 'https://r2.exemplo/contatos/1/avatar-a.jpg?X-Amz-Signature=1',
+          fotoUrl:
+              'https://r2.exemplo/contatos/1/avatar-a.jpg?X-Amz-Signature=1',
         ),
         pb(
           id: 2,
           nome: 'João Souza',
-          fotoUrl: 'https://r2.exemplo/contatos/2/avatar-b.jpg?X-Amz-Signature=2',
+          fotoUrl:
+              'https://r2.exemplo/contatos/2/avatar-b.jpg?X-Amz-Signature=2',
         ),
       ]);
       registrar();
@@ -261,9 +271,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       // Uma na montagem e uma pela foto vencida; a segunda falha (URL nova
       // que também não abre) fica nas iniciais.
       expect(enviados, hasLength(2));
@@ -297,9 +307,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final enviado =
-            verify(
-                  () => client.definirIaDoContato(captureAny()),
-                ).captured.single
+            verify(() => client.definirIaDoContato(captureAny()))
+                    .captured
+                    .single
                 as proto.DefinirIaDoContatoRequest;
         expect(enviado.id, 1);
         expect(enviado.habilitado, isFalse);
@@ -352,11 +362,183 @@ void main() {
       test('servidor sem o campo vale como IA ligada', () async {
         responde([pb(nome: 'Maria')]);
 
-        final contatos = await ListarContatosDatasource(
-          client: client,
-        )(const ListarContatosParameters());
+        final contatos = await ListarContatosDatasource(client: client)(
+          const ListarContatosParameters(),
+        );
 
         expect(contatos.single.iaAtiva, isTrue);
+      });
+    });
+
+    // A2 (plano 44) — lista branca a partir da linha do contato.
+    group('lista branca (A2)', () {
+      Finder botao(int id) => find.byKey(ValueKey('lista-branca-$id'));
+      Finder interruptor(int id) => find.byKey(ValueKey('ia-contato-$id'));
+
+      void listaResponde({
+        bool naListaAtual = false,
+        int abertos = 0,
+        Object? falhaNaConfirmacao,
+      }) {
+        when(() => client.definirListaBrancaDoContato(any())).thenAnswer((inv) {
+          final req =
+              inv.positionalArguments.first
+                  as proto.DefinirListaBrancaDoContatoRequest;
+          if (req.simulacao) {
+            return respostaGrpc(
+              proto.DefinirListaBrancaDoContatoResponse(
+                naLista: naListaAtual,
+                atendimentosAbertos: abertos,
+              ),
+            );
+          }
+          if (falhaNaConfirmacao != null) {
+            return falhaGrpc(falhaNaConfirmacao as proto.GrpcError);
+          }
+          return respostaGrpc(
+            proto.DefinirListaBrancaDoContatoResponse(
+              naLista: req.naLista,
+              atendimentosAbertos: abertos,
+              alterado: true,
+            ),
+          );
+        });
+      }
+
+      testWidgets('o selo aparece e o interruptor de IA fica desabilitado', (
+        tester,
+      ) async {
+        responde([
+          pb(id: 1, nome: 'Maria', iaAtiva: true, naListaBranca: true),
+          pb(id: 2, nome: 'João', iaAtiva: true),
+        ]);
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('selo-lista-branca-1')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('selo-lista-branca-2')), findsNothing);
+        expect(tester.widget<Switch>(interruptor(1)).onChanged, isNull);
+        expect(tester.widget<Switch>(interruptor(2)).onChanged, isNotNull);
+        expect(
+          find.byTooltip('Na lista branca: o sistema ignora este número'),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('adicionar mostra os abertos, confirma e marca a linha', (
+        tester,
+      ) async {
+        responde([pb(id: 1, nome: 'Maria', iaAtiva: true)]);
+        listaResponde(abertos: 2);
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(botao(1));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('texto-lista-branca')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('2 atendimentos abertos continuam no quadro.'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('confirmar-lista-branca')));
+        await tester.pumpAndSettle();
+
+        final pedidos = verify(
+          () => client.definirListaBrancaDoContato(captureAny()),
+        ).captured.cast<proto.DefinirListaBrancaDoContatoRequest>();
+        expect(pedidos, hasLength(2));
+        expect(pedidos.first.simulacao, isTrue);
+        expect(pedidos.last.simulacao, isFalse);
+        expect(pedidos.last.contatoId, 1);
+        expect(pedidos.last.naLista, isTrue);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.byKey(const ValueKey('selo-lista-branca-1')),
+          findsOneWidget,
+        );
+        expect(tester.widget<Switch>(interruptor(1)).onChanged, isNull);
+        // Não recarrega a lista: atualização otimista.
+        verify(() => client.listMyContatos(any())).called(1);
+      });
+
+      testWidgets('erro na confirmação devolve a linha e mostra o erro', (
+        tester,
+      ) async {
+        responde([pb(id: 1, nome: 'Maria', iaAtiva: true)]);
+        listaResponde(
+          falhaNaConfirmacao: proto.GrpcError.unavailable('fora do ar'),
+        );
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(botao(1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('confirmar-lista-branca')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('erro-lista-branca')), findsOneWidget);
+        expect(find.textContaining('fora do ar'), findsNothing);
+        await tester.tap(find.text('Fechar'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('selo-lista-branca-1')), findsNothing);
+        expect(tester.widget<Switch>(interruptor(1)).onChanged, isNotNull);
+      });
+
+      testWidgets('retirar explica que a IA volta como estava', (tester) async {
+        responde([
+          pb(id: 1, nome: 'Maria', iaAtiva: false, naListaBranca: true),
+        ]);
+        listaResponde(naListaAtual: true);
+        registrar();
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Retirar da lista branca'), findsOneWidget);
+        await tester.tap(botao(1));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('(desligada)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('confirmar-lista-branca')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('selo-lista-branca-1')), findsNothing);
+      });
+
+      testWidgets('sem operacional:admin não há botão, só o selo', (
+        tester,
+      ) async {
+        responde([pb(id: 1, nome: 'Maria', naListaBranca: true)]);
+        registrar(escopos: const ['clientes:read', 'clientes:write']);
+
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        expect(botao(1), findsNothing);
+        expect(
+          find.byKey(const ValueKey('selo-lista-branca-1')),
+          findsOneWidget,
+        );
+      });
+
+      test('servidor sem o campo vale como fora da lista', () async {
+        responde([pb(nome: 'Maria')]);
+
+        final contatos = await ListarContatosDatasource(client: client)(
+          const ListarContatosParameters(),
+        );
+
+        expect(contatos.single.naListaBranca, isFalse);
       });
     });
 
@@ -368,13 +550,15 @@ void main() {
         int aAlterar = 3,
         int jaNoEstado = 5,
         int inativos = 2,
+        int naListaBranca = 0,
       }) => proto.DefinirIaDosContatosEmLoteResponse(
         simulacao: simulacao,
         aplicado: aplicado,
-        totalNoFiltro: aAlterar + jaNoEstado,
+        totalNoFiltro: aAlterar + jaNoEstado + naListaBranca,
         aAlterar: aAlterar,
         jaNoEstado: jaNoEstado,
         ignoradosInativos: inativos,
+        naListaBranca: naListaBranca,
       );
 
       /// Responde a simulação com [simulado] e a confirmação com [confirmado].
@@ -413,7 +597,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Desligar a IA de 3 contatos?'), findsOneWidget);
-        expect(find.text('5 contatos já estão com a IA desligada.'), findsOneWidget);
+        expect(
+          find.text('5 contatos já estão com a IA desligada.'),
+          findsOneWidget,
+        );
         expect(find.text('2 inativos ficam de fora.'), findsOneWidget);
         expect(find.text('Desligar a IA de 3 contatos'), findsOneWidget);
 
@@ -432,6 +619,24 @@ void main() {
         expect(find.text('IA desligada para 3 contatos'), findsOneWidget);
         // Montagem + recarga depois de aplicar.
         verify(() => client.listMyContatos(any())).called(2);
+      });
+
+      testWidgets('quem está na lista branca aparece como "de fora"', (
+        tester,
+      ) async {
+        responde([pb(nome: 'Maria')]);
+        loteResponde(
+          lote(simulacao: true, naListaBranca: 4),
+          lote(simulacao: false, aplicado: true, naListaBranca: 4),
+        );
+        registrar();
+        await montar(tester);
+        await tester.pumpAndSettle();
+
+        await abrirMenu(tester, 'Ativar IA de todos');
+        await tester.pumpAndSettle();
+
+        expect(find.text('4 na lista branca ficam de fora.'), findsOneWidget);
       });
 
       testWidgets('contagem que mudou mantém o diálogo com o número novo', (
@@ -472,7 +677,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const ValueKey('nada-a-mudar')), findsOneWidget);
-        expect(find.byKey(const ValueKey('confirmar-ia-em-lote')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('confirmar-ia-em-lote')),
+          findsNothing,
+        );
         expect(find.text('Fechar'), findsOneWidget);
       });
 
@@ -495,7 +703,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('refine a busca'), findsOneWidget);
-        expect(find.byKey(const ValueKey('confirmar-ia-em-lote')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('confirmar-ia-em-lote')),
+          findsNothing,
+        );
       });
 
       testWidgets('com busca, o menu diz que vale para a busca', (
@@ -514,9 +725,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final pedido =
-            verify(
-                  () => client.definirIaDosContatosEmLote(captureAny()),
-                ).captured.first
+            verify(() => client.definirIaDosContatosEmLote(captureAny()))
+                    .captured
+                    .first
                 as proto.DefinirIaDosContatosEmLoteRequest;
         expect(pedido.busca, 'maria');
       });
@@ -539,7 +750,8 @@ void main() {
         pb(
           id: 1,
           nome: 'Com Imagem',
-          miniaturaUrl: 'https://r2.exemplo/media/t/1/image/a?X-Amz-Signature=1',
+          miniaturaUrl:
+              'https://r2.exemplo/media/t/1/image/a?X-Amz-Signature=1',
         ),
         pb(id: 2, nome: 'Sem Imagem'),
       ]);
@@ -558,9 +770,9 @@ void main() {
     test('a URL da miniatura vem do servidor para o modelo', () async {
       responde([pb(nome: 'Maria', miniaturaUrl: 'https://r2.exemplo/m.jpg')]);
 
-      final contatos = await ListarContatosDatasource(
-        client: client,
-      )(const ListarContatosParameters());
+      final contatos = await ListarContatosDatasource(client: client)(
+        const ListarContatosParameters(),
+      );
 
       expect(contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
     });
@@ -568,9 +780,9 @@ void main() {
     test('a URL da foto vem do servidor para o modelo', () async {
       responde([pb(nome: 'Maria', fotoUrl: 'https://r2.exemplo/a.jpg')]);
 
-      final contatos = await ListarContatosDatasource(
-        client: client,
-      )(const ListarContatosParameters());
+      final contatos = await ListarContatosDatasource(client: client)(
+        const ListarContatosParameters(),
+      );
 
       expect(contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
     });
@@ -629,9 +841,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       // Uma na montagem, uma da busca — o 'mar' intermediário foi descartado.
       expect(enviados, hasLength(2));
       expect(enviados.last.busca, 'maria');
@@ -668,9 +880,9 @@ void main() {
       await tester.tap(find.byTooltip('Recarregar'));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       expect(enviados.last.busca, 'maria');
     });
 
