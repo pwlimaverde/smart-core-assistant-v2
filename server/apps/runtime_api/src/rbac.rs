@@ -150,6 +150,13 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("ImportarContatosDeArquivo", &["operacional:admin"]),
     ("ListarImportacoesDeContatos", &["operacional:admin"]),
     ("DesfazerImportacaoDeContatos", &["operacional:admin"]),
+    // B2 (plano 44) — a agenda do celular: ler e importar são do administrador
+    // (B-D9). O estado da pergunta é leitura da tela de conexões.
+    ("SincronizarContatosDaAgenda", &["operacional:admin"]),
+    ("ListarAgendaDaConexao", &["operacional:admin"]),
+    ("ContarAgendaDaConexao", &["operacional:admin"]),
+    ("ResponderPerguntaDaAgenda", &["operacional:admin"]),
+    ("EstadoDaAgendaDasConexoes", &["operacional:read"]),
     // Doc 39: o escopo certo depende do tipo, e é conferido de novo por tipo na
     // camada de banco (`TipoExcluivel::escopos`). Aqui entra qualquer escritor.
     (
@@ -318,6 +325,10 @@ mod tests {
             "ImportarContatosDeArquivo",
             "ListarImportacoesDeContatos",
             "DesfazerImportacaoDeContatos",
+            "SincronizarContatosDaAgenda",
+            "ListarAgendaDaConexao",
+            "ContarAgendaDaConexao",
+            "ResponderPerguntaDaAgenda",
         ] {
             let rota = escopos_da_rota(rpc).unwrap();
             assert!(autorizado(&v(&["operacional:admin"]), rota, false), "{rpc}");

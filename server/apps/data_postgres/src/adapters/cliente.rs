@@ -437,6 +437,44 @@ impl ClienteStore for PgClienteStore {
         .await
     }
 
+    async fn estado_da_agenda_das_conexoes(
+        &self,
+        ctx: &RequestContext,
+        id: Option<i32>,
+    ) -> Result<Vec<infrastructure_postgres::integracoes::agenda::EstadoDaAgenda>, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let itens = infrastructure_postgres::integracoes::agenda::estado_das_conexoes(
+                &mut tx, &ctx, id,
+            )
+            .await?;
+            Ok((itens, tx))
+        })
+        .await
+    }
+
+    async fn responder_pergunta_da_agenda(
+        &self,
+        ctx: &RequestContext,
+        instance_id: i32,
+        sincronizar: bool,
+    ) -> Result<Option<bool>, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let r = infrastructure_postgres::integracoes::agenda::responder_pergunta(
+                &mut tx,
+                &ctx,
+                instance_id,
+                sincronizar,
+            )
+            .await?;
+            Ok((r, tx))
+        })
+        .await
+    }
+
     #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn definir_ia_em_lote(
         &self,
