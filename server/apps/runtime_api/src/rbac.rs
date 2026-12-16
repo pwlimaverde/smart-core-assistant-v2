@@ -142,6 +142,9 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("DefinirIaDoContato", &["clientes:write"]),
     // F6 — o lote usa o mesmo escopo do interruptor individual.
     ("DefinirIaDosContatosEmLote", &["clientes:write"]),
+    // A1 (plano 44) — a lista branca a partir do contato é a mesma lista dos
+    // "Números ignorados": mexer nela é do administrador (A-D5).
+    ("DefinirListaBrancaDoContato", &["operacional:admin"]),
     // Doc 39: o escopo certo depende do tipo, e é conferido de novo por tipo na
     // camada de banco (`TipoExcluivel::escopos`). Aqui entra qualquer escritor.
     (
@@ -290,6 +293,17 @@ mod tests {
         let rota = escopos_da_rota("DefinirIaDosContatosEmLote").unwrap();
         assert!(autorizado(&v(&["clientes:write"]), rota, false));
         assert!(!autorizado(&v(&["atendimentos:write"]), rota, false));
+    }
+
+    #[test]
+    fn lista_branca_do_contato_exige_operacional_admin() {
+        // A1 (plano 44) — quem só edita o cadastro (`clientes:write`) não põe
+        // ninguém na lista branca: ela cala o atendimento para todos.
+        let rota = escopos_da_rota("DefinirListaBrancaDoContato").unwrap();
+        assert!(autorizado(&v(&["operacional:admin"]), rota, false));
+        assert!(autorizado(&v(&["tenant:admin"]), rota, false));
+        assert!(!autorizado(&v(&["clientes:write"]), rota, false));
+        assert!(!autorizado(&v(&["operacional:read"]), rota, false));
     }
 
     #[test]

@@ -1014,6 +1014,7 @@ async fn test_ia_em_lote_conta_confirma_e_respeita_o_escopo() {
         a_alterar: 3,
         ja_no_estado: 1,
         ignorados_inativos: 1,
+        na_lista_branca: 0,
     };
 
     // 1. Simulação: as quatro contagens, nada alterado.
@@ -1097,6 +1098,7 @@ async fn test_ia_em_lote_conta_confirma_e_respeita_o_escopo() {
             a_alterar: 4,
             ja_no_estado: 1,
             ignorados_inativos: 1,
+            na_lista_branca: 0,
         })
     );
 
@@ -1368,6 +1370,360 @@ async fn test_miniatura_da_lista_respeita_imagem_purga_e_fluxo() {
             .await
             .as_deref(),
         Some("media/t/1/image/nova-miniatura")
+    );
+
+    tx.rollback().await.unwrap();
+}
+
+/// A1 (plano 44) — `telefone_variante` (SQL, migration 0060) dá a mesma
+/// outra forma que `domain_whatsapp::telefone::variantes`.
+#[tokio::test]
+async fn test_telefone_variante_sql_igual_ao_dominio() {
+    let pool = obter_pool_teste().await;
+    let casos = [
+        "5588997141275",
+        "558897141275",
+        "5511987654321",
+        "551198765432",
+        "551133334444",
+        "5511933334444",
+        "5501987654321",
+        "55119876543210",
+        "14155550123",
+        "abc",
+        "",
+    ];
+    for t in casos {
+        let sql: Option<String> = sqlx::query_scalar("SELECT telefone_variante($1)")
+            .bind(t)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let dominio = domain_whatsapp::telefone::variantes(t).get(1).cloned();
+        assert_eq!(sql, dominio, "variante divergente para o caso {t:?}");
+    }
+}
+
+/// A1 (plano 44) — lista branca a partir do contato: simulação, adicionar e
+/// retirar idempotentes, selo na lista, lote de IA que pula e conta, `ia_ativa`
+/// preservado, vínculo da entrada órfã, permissão e RLS.
+#[tokio::test]
+async fn test_lista_branca_do_contato() {
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        AtendimentoRepository, PostgresAtendimentoRepository,
+    };
+    use infrastructure_postgres::clientes::contatos::{definir_ia, ia_em_lote, DesfechoIaLote};
+    use infrastructure_postgres::integracoes::whitelist::{
+        definir_para_contato, EstadoListaBranca, PostgresWhiteListRepository, WhiteListRepository,
+    };
+    use infrastructure_postgres::operacional::departamentos::{
+        DepartamentoRepository, PostgresDepartamentoRepository,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let lista = PostgresWhiteListRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant A1 Lista Branca").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let ana = repo
+        .salvar(&mut tx, &ctx, "5511987650001", Some("Branca Ana"))
+        .await
+        .unwrap();
+    definir_ia(&mut tx, &ctx, ana.id, true).await.unwrap();
+    let bia = repo
+        .salvar(&mut tx, &ctx, "5511987650002", Some("Branca Bia"))
+        .await
+        .unwrap();
+    definir_ia(&mut tx, &ctx, bia.id, true).await.unwrap();
+
+    let entradas_de = |contato_id: i32| {
+        sqlx::query_as::<_, (bool,)>(
+            "SELECT active FROM whatsapp_whitelist
+              WHERE tenant_id = $1 AND contact_id = $2 AND excluido_em IS NULL",
+        )
+        .bind(tenant.id)
+        .bind(contato_id)
+    };
+
+    // 1. Simulação: estado atual, nada muda.
+    let sim = definir_para_contato(&mut tx, &ctx, ana.id, true, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        sim,
+        Some(EstadoListaBranca {
+            na_lista: false,
+            atendimentos_abertos: 0,
+            alterado: false,
+        })
+    );
+    assert!(!lista
+        .esta_na_lista(&mut tx, &ctx, "5511987650001")
+        .await
+        .unwrap());
+
+    // 2. Adicionar: a ingestão passa a descartar, com e sem o nono dígito.
+    let add = definir_para_contato(&mut tx, &ctx, ana.id, true, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(add.na_lista && add.alterado);
+    assert!(lista
+        .esta_na_lista(&mut tx, &ctx, "5511987650001")
+        .await
+        .unwrap());
+    assert!(lista
+        .esta_na_lista(&mut tx, &ctx, "551187650001")
+        .await
+        .unwrap());
+    // Idempotente.
+    let de_novo = definir_para_contato(&mut tx, &ctx, ana.id, true, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(de_novo.na_lista && !de_novo.alterado);
+
+    // 3. Selo na lista de contatos.
+    let linhas = repo
+        .listar_por_tenant(&mut tx, &ctx, Some("Branca"), 100)
+        .await
+        .unwrap();
+    let selo = |id: i32| linhas.iter().find(|c| c.id == id).unwrap().na_lista_branca;
+    assert!(selo(ana.id));
+    assert!(!selo(bia.id));
+
+    // 4. Lote de IA: pula quem está na lista e conta à parte.
+    let sim = ia_em_lote(&mut tx, &ctx, Some("Branca"), false, true, None, 5_000)
+        .await
+        .unwrap();
+    let DesfechoIaLote::Simulado(c) = sim else {
+        panic!("esperava simulação, veio {sim:?}");
+    };
+    assert_eq!(c.na_lista_branca, 1);
+    assert_eq!(c.a_alterar, 1);
+    assert_eq!(
+        c.total_no_filtro,
+        c.a_alterar + c.ja_no_estado + c.na_lista_branca
+    );
+    let apl = ia_em_lote(
+        &mut tx,
+        &ctx,
+        Some("Branca"),
+        false,
+        false,
+        Some(c.a_alterar),
+        5_000,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(apl, DesfechoIaLote::Aplicado { ref alterados, .. } if alterados == &vec![bia.id])
+    );
+    assert_eq!(ia_de(&mut tx, &ctx, ana.id).await, Some(true));
+    assert_eq!(ia_de(&mut tx, &ctx, bia.id).await, Some(false));
+
+    // 5. Retirar: desativa sem apagar, e o contato volta com a IA de antes.
+    let rem = definir_para_contato(&mut tx, &ctx, ana.id, false, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!rem.na_lista && rem.alterado);
+    assert!(!lista
+        .esta_na_lista(&mut tx, &ctx, "5511987650001")
+        .await
+        .unwrap());
+    assert_eq!(ia_de(&mut tx, &ctx, ana.id).await, Some(true));
+    let entradas = entradas_de(ana.id).fetch_all(&mut *tx).await.unwrap();
+    assert_eq!(entradas, vec![(false,)], "a entrada fica, desativada");
+    // Readicionar reativa a mesma entrada, sem duplicar.
+    definir_para_contato(&mut tx, &ctx, ana.id, true, false)
+        .await
+        .unwrap();
+    let entradas = entradas_de(ana.id).fetch_all(&mut *tx).await.unwrap();
+    assert_eq!(entradas, vec![(true,)]);
+
+    // 6. Selo pelo telefone: entrada sem contato, na outra forma do número.
+    sqlx::query(
+        "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number)
+         VALUES ($1, 'Avulso', '551187650002')",
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let linhas = repo
+        .listar_por_tenant(&mut tx, &ctx, Some("Branca"), 100)
+        .await
+        .unwrap();
+    assert!(
+        linhas
+            .iter()
+            .find(|c| c.id == bia.id)
+            .unwrap()
+            .na_lista_branca
+    );
+    // Retirar pelo contato desativa também a entrada que casa pelo telefone.
+    definir_para_contato(&mut tx, &ctx, bia.id, false, false)
+        .await
+        .unwrap();
+    assert!(!lista
+        .esta_na_lista(&mut tx, &ctx, "5511987650002")
+        .await
+        .unwrap());
+
+    // 7. `criar` (tela de ignorados) vincula o contato pelo telefone.
+    let carla = repo
+        .salvar(&mut tx, &ctx, "5511987650003", Some("Branca Carla"))
+        .await
+        .unwrap();
+    let entrada = lista
+        .criar(&mut tx, &ctx, "Carla", "551187650003", None)
+        .await
+        .unwrap();
+    assert_eq!(entrada.contact_id, Some(carla.id));
+
+    // 8. `criar_manual` vincula a entrada órfã do mesmo telefone.
+    sqlx::query(
+        "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number)
+         VALUES ($1, 'Futuro', '551187650004')",
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let dani = repo
+        .criar_manual(&mut tx, &ctx, "5511987650004", Some("Branca Dani"), None)
+        .await
+        .unwrap();
+    let vinculo: Option<i32> = sqlx::query_scalar(
+        "SELECT contact_id FROM whatsapp_whitelist
+          WHERE tenant_id = $1 AND phone_number = '551187650004'",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(vinculo, Some(dani.id));
+
+    // 9. Atendimentos abertos aparecem na simulação.
+    let depto = PostgresDepartamentoRepository
+        .criar(&mut tx, &ctx, "Suporte A1", None)
+        .await
+        .unwrap();
+    PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, bia.id, Some(depto.id), None, None)
+        .await
+        .unwrap();
+    let sim = definir_para_contato(&mut tx, &ctx, bia.id, true, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sim.atendimentos_abertos, 1);
+
+    // 10. Sem `operacional:admin`/`tenant:admin` é recusado.
+    let editor = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["clientes:write".into()],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert!(definir_para_contato(&mut tx, &editor, ana.id, false, false)
+        .await
+        .is_err());
+
+    // 11. RLS: o tenant B não enxerga nem altera o contato do A.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant A1 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert_eq!(
+        definir_para_contato(&mut tx, &ctx_b, ana.id, false, false)
+            .await
+            .unwrap(),
+        None
+    );
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    assert!(lista
+        .esta_na_lista(&mut tx, &ctx, "5511987650001")
+        .await
+        .unwrap());
+
+    tx.rollback().await.unwrap();
+}
+
+/// A1 (plano 44) — backfill da migration 0060: a mesma consulta, rodada
+/// sobre dados de teste, vincula a entrada órfã quando há um contato só para
+/// o telefone (ou a variante) e deixa `NULL` quando há duplicata.
+#[tokio::test]
+async fn test_backfill_do_contato_da_lista_branca() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant A1 Backfill").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let unico = repo
+        .salvar(&mut tx, &ctx, "5511987650101", Some("Único"))
+        .await
+        .unwrap();
+    // Duplicata: o mesmo celular gravado nas duas formas (dado legado).
+    for t in ["5511987650102", "551187650102"] {
+        sqlx::query("INSERT INTO oraculo_contato (tenant_id, telefone) VALUES ($1, $2)")
+            .bind(tenant.id)
+            .bind(t)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for t in ["551187650101", "5511987650102"] {
+        sqlx::query(
+            "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number) VALUES ($1, 'x', $2)",
+        )
+        .bind(tenant.id)
+        .bind(t)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // O mesmo UPDATE da migration 0060, restrito ao tenant do teste.
+    sqlx::query(
+        r#"UPDATE whatsapp_whitelist w
+              SET contact_id = m.contato_id
+             FROM (
+                   SELECT e.id AS entrada_id, MIN(c.id) AS contato_id
+                     FROM whatsapp_whitelist e
+                     JOIN oraculo_contato c
+                       ON c.tenant_id = e.tenant_id
+                      AND c.excluido_em IS NULL
+                      AND (c.telefone = e.phone_number
+                           OR c.telefone = telefone_variante(e.phone_number))
+                    WHERE e.contact_id IS NULL AND e.tenant_id = $1
+                    GROUP BY e.id
+                   HAVING COUNT(DISTINCT c.id) = 1
+                  ) m
+            WHERE w.id = m.entrada_id
+              AND w.contact_id IS NULL"#,
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let vinculo = |telefone: &'static str| {
+        sqlx::query_scalar::<_, Option<i32>>(
+            "SELECT contact_id FROM whatsapp_whitelist WHERE tenant_id = $1 AND phone_number = $2",
+        )
+        .bind(tenant.id)
+        .bind(telefone)
+    };
+    assert_eq!(
+        vinculo("551187650101").fetch_one(&mut *tx).await.unwrap(),
+        Some(unico.id)
+    );
+    assert_eq!(
+        vinculo("5511987650102").fetch_one(&mut *tx).await.unwrap(),
+        None,
+        "com duplicata o vínculo fica vazio"
     );
 
     tx.rollback().await.unwrap();

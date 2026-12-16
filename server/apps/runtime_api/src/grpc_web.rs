@@ -78,6 +78,8 @@ use contracts::grpc::queries::{
     DefinirIaDoContatoRequest,
     DefinirIaDosContatosEmLoteRequest,
     DefinirIaDosContatosEmLoteResponse,
+    DefinirListaBrancaDoContatoRequest,
+    DefinirListaBrancaDoContatoResponse,
     DefinirMyClienteAtivoRequest,
     DefinirMyContatoAtivoRequest,
     DefinirMyItemAtivoRequest,
@@ -6094,6 +6096,56 @@ impl AdminService for AdminFacade {
             a_alterar: n("a_alterar"),
             ja_no_estado: n("ja_no_estado"),
             ignorados_inativos: n("ignorados_inativos"),
+            na_lista_branca: n("na_lista_branca"),
+        }))
+    }
+
+    /// A1 (plano 44) — põe o contato na lista branca ou o tira dela.
+    /// `tenant_id` das claims e escopo `operacional:admin` (via
+    /// `encaminhar_tenant` e `rbac::MAPA`). Nada de telefone no span.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "DefinirListaBrancaDoContato",
+            traceparent,
+            na_lista = req.get_ref().na_lista,
+            simulacao = req.get_ref().simulacao
+        )
+    )]
+    async fn definir_lista_branca_do_contato(
+        &self,
+        req: Request<DefinirListaBrancaDoContatoRequest>,
+    ) -> Result<Response<DefinirListaBrancaDoContatoResponse>, Status> {
+        let inner = *req.get_ref();
+        if inner.contato_id <= 0 {
+            return Err(Status::invalid_argument("contato inválido"));
+        }
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "DefinirListaBrancaDoContato",
+                serde_json::json!({
+                    "contato_id": inner.contato_id,
+                    "na_lista": inner.na_lista,
+                    "simulacao": inner.simulacao,
+                }),
+            )
+            .await?;
+        Ok(Response::new(DefinirListaBrancaDoContatoResponse {
+            na_lista: corpo
+                .get("na_lista")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            atendimentos_abertos: corpo
+                .get("atendimentos_abertos")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32,
+            alterado: corpo
+                .get("alterado")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         }))
     }
 
@@ -11675,6 +11727,9 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         ia_ativa: v.get("ia_ativa").and_then(|x| x.as_bool()),
         // F4 — só a lista assina a miniatura (`list_my_contatos`).
         miniatura_url: String::new(),
+        // A1 (plano 44) — ausente (resposta sem a coluna) fica ausente: o app
+        // trata como fora da lista.
+        na_lista_branca: v.get("na_lista_branca").and_then(|x| x.as_bool()),
     }
 }
 
