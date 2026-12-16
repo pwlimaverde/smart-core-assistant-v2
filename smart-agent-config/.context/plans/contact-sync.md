@@ -66,6 +66,7 @@ lastUpdated: "2026-10-02T00:00:00.000Z"
 > **Branch:** `feature/contact-sync` (a partir da `dev`, gitflow).
 > **Restrição:** nenhum teste na máquina local; testes na CI, verificação no VPS de dev.
 > **Estado:** planejamento concluído; revisão (R) aguarda as decisões D1–D3.
+> **Atualização 2026-12-16:** a D1 foi resolvida pelo plano `contatos-lista-branca-agenda-cnpj` (importação da agenda **sob demanda, por botão**, por administrador), que também absorve a listagem no provedor (F2.4). Nomes, divergências, polling e eventos continuam aqui. A migração `0051` citada abaixo já foi usada por outro plano: renumerar na execução.
 
 ## Artefatos detalhados
 - **Plano completo** (fonte da verdade técnica): [plano_completo_contact-sync.md](./contact-sync/plano_completo_contact-sync.md)
