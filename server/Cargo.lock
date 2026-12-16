@@ -1253,6 +1253,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "contracts",
+ "domain_contatos",
  "error_core",
  "infrastructure_evolution",
  "infrastructure_messaging",
