@@ -3,6 +3,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
@@ -23,6 +24,7 @@ Contato _contato(proto.MyContato c) => Contato(
   miniaturaUrl: c.miniaturaUrl,
   // A2 — servidor anterior ao campo não o manda: fora da lista.
   naListaBranca: c.hasNaListaBranca() && c.naListaBranca,
+  origem: c.origem,
 );
 
 final class ListarContatosDatasource
@@ -189,6 +191,141 @@ final class DefinirListaBrancaDatasource
       naLista: resp.naLista,
       atendimentosAbertos: resp.atendimentosAbertos,
       alterado: resp.alterado,
+    );
+  }
+}
+
+/// D2 (plano 44) — as contagens do contrato no modelo da tela. Público para
+/// a sincronização da agenda (B3) reaproveitar.
+ContagensImportacao contagensDoProto(proto.ContagensDeImportacao c) =>
+    ContagensImportacao(
+      novos: c.novos,
+      nomesAAtualizar: c.nomesAAtualizar,
+      semAlteracao: c.semAlteracao,
+      excluidosAntes: c.excluidosAntes,
+      naListaBranca: c.naListaBranca,
+      semTelefone: c.semTelefone,
+      duplicados: c.duplicados,
+      nomesDeClientesAAtualizar: c.nomesDeClientesAAtualizar,
+      soNomeDePerfil: c.soNomeDePerfil,
+      gruposEOutros: c.gruposEOutros,
+      acimaDoTeto: c.acimaDoTeto,
+      aAplicar: c.aAplicar,
+    );
+
+/// D2 — prévia ou confirmação de um arquivo `.vcf`/`.csv`.
+final class ImportarArquivoDatasource
+    implements Datasource<ResultadoImportacaoArquivo, ImportarArquivoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ImportarArquivoDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ResultadoImportacaoArquivo> call(
+    ImportarArquivoParameters parameters,
+  ) async {
+    final m = parameters.mapeamento;
+    final resp = await _client.importarContatosDeArquivo(
+      proto.ImportarContatosDeArquivoRequest(
+        nomeArquivo: parameters.nomeArquivo,
+        conteudo: parameters.conteudo,
+        simulacao: parameters.simulacao,
+        esperado: parameters.esperado,
+        conteudoSha256: parameters.conteudoSha256,
+        iaAtiva: parameters.iaAtiva,
+        naoRenomearDeClientes: parameters.naoRenomearDeClientes,
+        mapeamento: m == null
+            ? null
+            : proto.MapeamentoDeColunas(
+                colunaNome: m.colunaNome,
+                colunaSobrenome: m.colunaSobrenome,
+                colunasTelefone: m.colunasTelefone,
+              ),
+      ),
+    );
+    return ResultadoImportacaoArquivo(
+      simulacao: resp.simulacao,
+      aplicado: resp.aplicado,
+      contagens: contagensDoProto(resp.contagens),
+      formato: resp.formato,
+      conteudoSha256: resp.conteudoSha256,
+      importacaoId: resp.importacaoId,
+      erros: [
+        for (final e in resp.erros)
+          ErroDeLinhaImportacao(linha: e.linha, motivo: e.motivo),
+      ],
+      totalErros: resp.totalErros,
+      camposDesconhecidos: resp.camposDesconhecidos,
+      acentosSuspeitos: resp.acentosSuspeitos,
+      exemplosAcentos: List.unmodifiable(resp.exemplosAcentos),
+      precisaMapeamento: resp.precisaMapeamento,
+      colunas: List.unmodifiable(resp.colunas),
+      amostra: [for (final l in resp.amostra) List.unmodifiable(l.celulas)],
+      registrosNoArquivo: resp.registrosNoArquivo,
+      numerosGerados: resp.numerosGerados,
+    );
+  }
+}
+
+/// D2 — os lotes de importação do tenant.
+final class ListarImportacoesDatasource
+    implements Datasource<List<LoteDeImportacao>, ListarImportacoesParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ListarImportacoesDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<List<LoteDeImportacao>> call(
+    ListarImportacoesParameters parameters,
+  ) async {
+    final resp = await _client.listarImportacoesDeContatos(
+      proto.ListarImportacoesDeContatosRequest(),
+    );
+    return [
+      for (final l in resp.itens)
+        LoteDeImportacao(
+          id: l.id,
+          criadoEm: DateTime.fromMillisecondsSinceEpoch(l.criadoEm.toInt()),
+          origem: l.origem,
+          gatilho: l.gatilho,
+          criados: l.criados,
+          renomeados: l.renomeados,
+          removiveis: l.removiveis,
+          desfeita: l.desfeita,
+          podeDesfazer: l.podeDesfazer,
+        ),
+    ];
+  }
+}
+
+/// D2 — desfaz um lote.
+final class DesfazerImportacaoDatasource
+    implements Datasource<ResultadoDesfazer, DesfazerImportacaoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const DesfazerImportacaoDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ResultadoDesfazer> call(
+    DesfazerImportacaoParameters parameters,
+  ) async {
+    final resp = await _client.desfazerImportacaoDeContatos(
+      proto.DesfazerImportacaoDeContatosRequest(
+        importacaoId: parameters.importacaoId,
+      ),
+    );
+    return ResultadoDesfazer(
+      removidos: resp.removidos,
+      mantidos: resp.mantidos,
     );
   }
 }

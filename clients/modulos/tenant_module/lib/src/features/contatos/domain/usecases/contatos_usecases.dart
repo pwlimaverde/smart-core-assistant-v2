@@ -5,6 +5,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../errors/contatos_errors.dart';
 import '../model/contato.dart';
 import '../model/resultado_ia_em_lote.dart';
+import '../model/importacao.dart';
 import '../model/resultado_lista_branca.dart';
 import '../parameters/contatos_parameters.dart';
 
@@ -174,4 +175,82 @@ final class DefinirListaBrancaUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('lista branca do contato', e, s);
+}
+
+/// D2 (plano 44) — importar arquivo de contatos.
+final class ImportarArquivoUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoImportacaoArquivo,
+          ResultadoImportacaoArquivo,
+          ImportarArquivoParameters,
+          ContatosError
+        > {
+  const ImportarArquivoUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoImportacaoArquivo,
+    ResultadoImportacaoArquivo,
+    ImportarArquivoParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('importar arquivo de contatos', e, s);
+}
+
+/// D2 (plano 44) — listar importações de contatos.
+final class ListarImportacoesUsecase
+    extends
+        UsecaseBaseCallData<
+          List<LoteDeImportacao>,
+          List<LoteDeImportacao>,
+          ListarImportacoesParameters,
+          ContatosError
+        > {
+  const ListarImportacoesUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<LoteDeImportacao>,
+    List<LoteDeImportacao>,
+    ListarImportacoesParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('listar importações de contatos', e, s);
+}
+
+/// D2 (plano 44) — desfazer importação de contatos.
+final class DesfazerImportacaoUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoDesfazer,
+          ResultadoDesfazer,
+          DesfazerImportacaoParameters,
+          ContatosError
+        > {
+  const DesfazerImportacaoUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoDesfazer,
+    ResultadoDesfazer,
+    DesfazerImportacaoParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('desfazer importação de contatos', e, s);
 }

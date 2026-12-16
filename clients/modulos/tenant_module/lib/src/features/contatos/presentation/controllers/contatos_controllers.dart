@@ -4,6 +4,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 import '../../domain/usecases/contatos_usecases.dart';
@@ -19,6 +20,9 @@ final class ContatosController extends BaseController<List<Contato>> {
   final DefinirIaDoContatoUsecase _definirIa;
   final DefinirIaEmLoteUsecase _iaEmLote;
   final DefinirListaBrancaUsecase _definirListaBranca;
+  final ImportarArquivoUsecase _importarArquivo;
+  final ListarImportacoesUsecase _listarImportacoes;
+  final DesfazerImportacaoUsecase _desfazerImportacao;
 
   /// O que está filtrando a lista agora. Guardado aqui para que recarregar
   /// (botão ou volta de outra tela) não perca o filtro que a pessoa digitou.
@@ -32,13 +36,19 @@ final class ContatosController extends BaseController<List<Contato>> {
     required DefinirIaDoContatoUsecase definirIa,
     required DefinirIaEmLoteUsecase iaEmLote,
     required DefinirListaBrancaUsecase definirListaBranca,
+    required ImportarArquivoUsecase importarArquivo,
+    required ListarImportacoesUsecase listarImportacoes,
+    required DesfazerImportacaoUsecase desfazerImportacao,
   }) : _listar = listar,
        _criar = criar,
        _atualizar = atualizar,
        _definirAtivo = definirAtivo,
        _definirIa = definirIa,
        _iaEmLote = iaEmLote,
-       _definirListaBranca = definirListaBranca;
+       _definirListaBranca = definirListaBranca,
+       _importarArquivo = importarArquivo,
+       _listarImportacoes = listarImportacoes,
+       _desfazerImportacao = desfazerImportacao;
 
   String get busca => _busca;
 
@@ -176,6 +186,31 @@ final class ContatosController extends BaseController<List<Contato>> {
         ]),
       );
     }
+  }
+
+  /// D2 (plano 44) — prévia ou confirmação de um arquivo de contatos. Quando
+  /// a confirmação grava, a lista é recarregada com a mesma busca.
+  Future<ReturnSuccessOrError<ResultadoImportacaoArquivo, ContatosError>>
+  importarArquivo(ImportarArquivoParameters p) async {
+    final res = await _importarArquivo(p);
+    if (res case Success(:final value) when value.aplicado) {
+      await carregar();
+    }
+    return res;
+  }
+
+  /// D2 — os lotes de importação (arquivo e agenda).
+  Future<ReturnSuccessOrError<List<LoteDeImportacao>, ContatosError>>
+  listarImportacoes() => _listarImportacoes(const ListarImportacoesParameters());
+
+  /// D2 — desfaz um lote e recarrega a lista.
+  Future<ReturnSuccessOrError<ResultadoDesfazer, ContatosError>>
+  desfazerImportacao(int importacaoId) async {
+    final res = await _desfazerImportacao(
+      DesfazerImportacaoParameters(importacaoId: importacaoId),
+    );
+    if (res case Success()) await carregar();
+    return res;
   }
 
   /// F6 — primeiro passo: quantos contatos da busca atual mudariam.

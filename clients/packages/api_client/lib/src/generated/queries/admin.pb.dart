@@ -16391,6 +16391,7 @@ class MyContato extends $pb.GeneratedMessage {
     $core.bool? iaAtiva,
     $core.String? miniaturaUrl,
     $core.bool? naListaBranca,
+    $core.String? origem,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -16409,6 +16410,7 @@ class MyContato extends $pb.GeneratedMessage {
     if (iaAtiva != null) result.iaAtiva = iaAtiva;
     if (miniaturaUrl != null) result.miniaturaUrl = miniaturaUrl;
     if (naListaBranca != null) result.naListaBranca = naListaBranca;
+    if (origem != null) result.origem = origem;
     return result;
   }
 
@@ -16441,6 +16443,7 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
     ..aOS(14, _omitFieldNames ? '' : 'miniaturaUrl')
     ..aOB(15, _omitFieldNames ? '' : 'naListaBranca')
+    ..aOS(16, _omitFieldNames ? '' : 'origem')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -16610,6 +16613,1184 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasNaListaBranca() => $_has(14);
   @$pb.TagNumber(15)
   void clearNaListaBranca() => $_clearField(15);
+
+  /// D1 (plano 44) — de onde o contato veio: mensagem | manual |
+  /// agenda_whatsapp | arquivo. Vazio = legado (antes da coluna existir).
+  @$pb.TagNumber(16)
+  $core.String get origem => $_getSZ(15);
+  @$pb.TagNumber(16)
+  set origem($core.String value) => $_setString(15, value);
+  @$pb.TagNumber(16)
+  $core.bool hasOrigem() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearOrigem() => $_clearField(16);
+}
+
+/// D1 (plano 44) — colunas escolhidas por quem importa um CSV cujo cabeçalho
+/// não foi reconhecido. Índices a partir de 0; -1 = ausente.
+class MapeamentoDeColunas extends $pb.GeneratedMessage {
+  factory MapeamentoDeColunas({
+    $core.int? colunaNome,
+    $core.int? colunaSobrenome,
+    $core.Iterable<$core.int>? colunasTelefone,
+  }) {
+    final result = create();
+    if (colunaNome != null) result.colunaNome = colunaNome;
+    if (colunaSobrenome != null) result.colunaSobrenome = colunaSobrenome;
+    if (colunasTelefone != null) result.colunasTelefone.addAll(colunasTelefone);
+    return result;
+  }
+
+  MapeamentoDeColunas._();
+
+  factory MapeamentoDeColunas.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MapeamentoDeColunas.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MapeamentoDeColunas',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'colunaNome')
+    ..aI(2, _omitFieldNames ? '' : 'colunaSobrenome')
+    ..p<$core.int>(
+        3, _omitFieldNames ? '' : 'colunasTelefone', $pb.PbFieldType.K3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MapeamentoDeColunas clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MapeamentoDeColunas copyWith(void Function(MapeamentoDeColunas) updates) =>
+      super.copyWith((message) => updates(message as MapeamentoDeColunas))
+          as MapeamentoDeColunas;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MapeamentoDeColunas create() => MapeamentoDeColunas._();
+  @$core.override
+  MapeamentoDeColunas createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MapeamentoDeColunas getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MapeamentoDeColunas>(create);
+  static MapeamentoDeColunas? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get colunaNome => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set colunaNome($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasColunaNome() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearColunaNome() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get colunaSobrenome => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set colunaSobrenome($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasColunaSobrenome() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearColunaSobrenome() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.int> get colunasTelefone => $_getList(2);
+}
+
+/// D1 — importar um arquivo .vcf ou .csv. O servidor lê, valida e normaliza;
+/// o app não interpreta o arquivo (só tira PHOTO/LOGO/SOUND do vCard antes de
+/// enviar). Prévia e confirmação sem estado no servidor: a confirmação reenvia
+/// o mesmo arquivo com o `esperado` e o hash devolvidos pela prévia.
+class ImportarContatosDeArquivoRequest extends $pb.GeneratedMessage {
+  factory ImportarContatosDeArquivoRequest({
+    $core.String? nomeArquivo,
+    $core.List<$core.int>? conteudo,
+    $core.bool? simulacao,
+    $core.int? esperado,
+    $core.String? conteudoSha256,
+    $core.bool? iaAtiva,
+    $core.bool? naoRenomearDeClientes,
+    MapeamentoDeColunas? mapeamento,
+  }) {
+    final result = create();
+    if (nomeArquivo != null) result.nomeArquivo = nomeArquivo;
+    if (conteudo != null) result.conteudo = conteudo;
+    if (simulacao != null) result.simulacao = simulacao;
+    if (esperado != null) result.esperado = esperado;
+    if (conteudoSha256 != null) result.conteudoSha256 = conteudoSha256;
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (naoRenomearDeClientes != null)
+      result.naoRenomearDeClientes = naoRenomearDeClientes;
+    if (mapeamento != null) result.mapeamento = mapeamento;
+    return result;
+  }
+
+  ImportarContatosDeArquivoRequest._();
+
+  factory ImportarContatosDeArquivoRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ImportarContatosDeArquivoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ImportarContatosDeArquivoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'nomeArquivo')
+    ..a<$core.List<$core.int>>(
+        2, _omitFieldNames ? '' : 'conteudo', $pb.PbFieldType.OY)
+    ..aOB(3, _omitFieldNames ? '' : 'simulacao')
+    ..aI(4, _omitFieldNames ? '' : 'esperado')
+    ..aOS(5, _omitFieldNames ? '' : 'conteudoSha256')
+    ..aOB(6, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOB(7, _omitFieldNames ? '' : 'naoRenomearDeClientes')
+    ..aOM<MapeamentoDeColunas>(8, _omitFieldNames ? '' : 'mapeamento',
+        subBuilder: MapeamentoDeColunas.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportarContatosDeArquivoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportarContatosDeArquivoRequest copyWith(
+          void Function(ImportarContatosDeArquivoRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as ImportarContatosDeArquivoRequest))
+          as ImportarContatosDeArquivoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ImportarContatosDeArquivoRequest create() =>
+      ImportarContatosDeArquivoRequest._();
+  @$core.override
+  ImportarContatosDeArquivoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ImportarContatosDeArquivoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ImportarContatosDeArquivoRequest>(
+          create);
+  static ImportarContatosDeArquivoRequest? _defaultInstance;
+
+  /// Só para detectar o formato pela extensão; não é gravado nem logado.
+  @$pb.TagNumber(1)
+  $core.String get nomeArquivo => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set nomeArquivo($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasNomeArquivo() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearNomeArquivo() => $_clearField(1);
+
+  /// Até 3 MB, já sem PHOTO/LOGO/SOUND.
+  @$pb.TagNumber(2)
+  $core.List<$core.int> get conteudo => $_getN(1);
+  @$pb.TagNumber(2)
+  set conteudo($core.List<$core.int> value) => $_setBytes(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasConteudo() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearConteudo() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get simulacao => $_getBF(2);
+  @$pb.TagNumber(3)
+  set simulacao($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSimulacao() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSimulacao() => $_clearField(3);
+
+  /// novos + nomes a atualizar; obrigatório fora da simulação.
+  @$pb.TagNumber(4)
+  $core.int get esperado => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set esperado($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEsperado() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEsperado() => $_clearField(4);
+
+  /// Devolvido pela prévia; obrigatório fora da simulação.
+  @$pb.TagNumber(5)
+  $core.String get conteudoSha256 => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set conteudoSha256($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConteudoSha256() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConteudoSha256() => $_clearField(5);
+
+  /// IA dos contatos novos (padrão da tela: desligada).
+  @$pb.TagNumber(6)
+  $core.bool get iaAtiva => $_getBF(5);
+  @$pb.TagNumber(6)
+  set iaAtiva($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasIaAtiva() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearIaAtiva() => $_clearField(6);
+
+  /// Não renomear contatos ligados a clientes.
+  @$pb.TagNumber(7)
+  $core.bool get naoRenomearDeClientes => $_getBF(6);
+  @$pb.TagNumber(7)
+  set naoRenomearDeClientes($core.bool value) => $_setBool(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasNaoRenomearDeClientes() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearNaoRenomearDeClientes() => $_clearField(7);
+
+  /// Só para CSV sem cabeçalho reconhecido.
+  @$pb.TagNumber(8)
+  MapeamentoDeColunas get mapeamento => $_getN(7);
+  @$pb.TagNumber(8)
+  set mapeamento(MapeamentoDeColunas value) => $_setField(8, value);
+  @$pb.TagNumber(8)
+  $core.bool hasMapeamento() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearMapeamento() => $_clearField(8);
+  @$pb.TagNumber(8)
+  MapeamentoDeColunas ensureMapeamento() => $_ensure(7);
+}
+
+/// D1/B2 — as contagens da prévia e do lote (arquivo e agenda).
+class ContagensDeImportacao extends $pb.GeneratedMessage {
+  factory ContagensDeImportacao({
+    $core.int? novos,
+    $core.int? nomesAAtualizar,
+    $core.int? semAlteracao,
+    $core.int? excluidosAntes,
+    $core.int? naListaBranca,
+    $core.int? semTelefone,
+    $core.int? duplicados,
+    $core.int? nomesDeClientesAAtualizar,
+    $core.int? soNomeDePerfil,
+    $core.int? gruposEOutros,
+    $core.int? acimaDoTeto,
+    $core.int? aAplicar,
+  }) {
+    final result = create();
+    if (novos != null) result.novos = novos;
+    if (nomesAAtualizar != null) result.nomesAAtualizar = nomesAAtualizar;
+    if (semAlteracao != null) result.semAlteracao = semAlteracao;
+    if (excluidosAntes != null) result.excluidosAntes = excluidosAntes;
+    if (naListaBranca != null) result.naListaBranca = naListaBranca;
+    if (semTelefone != null) result.semTelefone = semTelefone;
+    if (duplicados != null) result.duplicados = duplicados;
+    if (nomesDeClientesAAtualizar != null)
+      result.nomesDeClientesAAtualizar = nomesDeClientesAAtualizar;
+    if (soNomeDePerfil != null) result.soNomeDePerfil = soNomeDePerfil;
+    if (gruposEOutros != null) result.gruposEOutros = gruposEOutros;
+    if (acimaDoTeto != null) result.acimaDoTeto = acimaDoTeto;
+    if (aAplicar != null) result.aAplicar = aAplicar;
+    return result;
+  }
+
+  ContagensDeImportacao._();
+
+  factory ContagensDeImportacao.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ContagensDeImportacao.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ContagensDeImportacao',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'novos')
+    ..aI(2, _omitFieldNames ? '' : 'nomesAAtualizar')
+    ..aI(3, _omitFieldNames ? '' : 'semAlteracao')
+    ..aI(4, _omitFieldNames ? '' : 'excluidosAntes')
+    ..aI(5, _omitFieldNames ? '' : 'naListaBranca')
+    ..aI(6, _omitFieldNames ? '' : 'semTelefone')
+    ..aI(7, _omitFieldNames ? '' : 'duplicados')
+    ..aI(8, _omitFieldNames ? '' : 'nomesDeClientesAAtualizar')
+    ..aI(9, _omitFieldNames ? '' : 'soNomeDePerfil')
+    ..aI(10, _omitFieldNames ? '' : 'gruposEOutros')
+    ..aI(11, _omitFieldNames ? '' : 'acimaDoTeto')
+    ..aI(12, _omitFieldNames ? '' : 'aAplicar')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContagensDeImportacao clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContagensDeImportacao copyWith(
+          void Function(ContagensDeImportacao) updates) =>
+      super.copyWith((message) => updates(message as ContagensDeImportacao))
+          as ContagensDeImportacao;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ContagensDeImportacao create() => ContagensDeImportacao._();
+  @$core.override
+  ContagensDeImportacao createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ContagensDeImportacao getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ContagensDeImportacao>(create);
+  static ContagensDeImportacao? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get novos => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set novos($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasNovos() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearNovos() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get nomesAAtualizar => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set nomesAAtualizar($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasNomesAAtualizar() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearNomesAAtualizar() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get semAlteracao => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set semAlteracao($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSemAlteracao() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSemAlteracao() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get excluidosAntes => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set excluidosAntes($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasExcluidosAntes() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearExcluidosAntes() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get naListaBranca => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set naListaBranca($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasNaListaBranca() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearNaListaBranca() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get semTelefone => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set semTelefone($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasSemTelefone() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearSemTelefone() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.int get duplicados => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set duplicados($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasDuplicados() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearDuplicados() => $_clearField(7);
+
+  /// Ligados a cliente com outro nome na fonte (renomeados, ou protegidos pela
+  /// opção "não atualizar nomes de contatos vinculados a clientes").
+  @$pb.TagNumber(8)
+  $core.int get nomesDeClientesAAtualizar => $_getIZ(7);
+  @$pb.TagNumber(8)
+  set nomesDeClientesAAtualizar($core.int value) => $_setSignedInt32(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasNomesDeClientesAAtualizar() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearNomesDeClientesAAtualizar() => $_clearField(8);
+
+  /// Só agenda.
+  @$pb.TagNumber(9)
+  $core.int get soNomeDePerfil => $_getIZ(8);
+  @$pb.TagNumber(9)
+  set soNomeDePerfil($core.int value) => $_setSignedInt32(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasSoNomeDePerfil() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearSoNomeDePerfil() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.int get gruposEOutros => $_getIZ(9);
+  @$pb.TagNumber(10)
+  set gruposEOutros($core.int value) => $_setSignedInt32(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasGruposEOutros() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearGruposEOutros() => $_clearField(10);
+
+  /// Alterações que ficam para o próximo clique (agenda acima de 5.000).
+  @$pb.TagNumber(11)
+  $core.int get acimaDoTeto => $_getIZ(10);
+  @$pb.TagNumber(11)
+  set acimaDoTeto($core.int value) => $_setSignedInt32(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasAcimaDoTeto() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearAcimaDoTeto() => $_clearField(11);
+
+  /// O que a confirmação aplica: novos + nomes a atualizar − acima do teto.
+  /// É o número do botão e o `esperado` da confirmação.
+  @$pb.TagNumber(12)
+  $core.int get aAplicar => $_getIZ(11);
+  @$pb.TagNumber(12)
+  set aAplicar($core.int value) => $_setSignedInt32(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasAAplicar() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearAAplicar() => $_clearField(12);
+}
+
+/// D1 — uma linha que não virou contato: número da linha e motivo, nunca o
+/// conteúdo.
+class ErroDeLinha extends $pb.GeneratedMessage {
+  factory ErroDeLinha({
+    $core.int? linha,
+    $core.String? motivo,
+  }) {
+    final result = create();
+    if (linha != null) result.linha = linha;
+    if (motivo != null) result.motivo = motivo;
+    return result;
+  }
+
+  ErroDeLinha._();
+
+  factory ErroDeLinha.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ErroDeLinha.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ErroDeLinha',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'linha')
+    ..aOS(2, _omitFieldNames ? '' : 'motivo')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ErroDeLinha clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ErroDeLinha copyWith(void Function(ErroDeLinha) updates) =>
+      super.copyWith((message) => updates(message as ErroDeLinha))
+          as ErroDeLinha;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ErroDeLinha create() => ErroDeLinha._();
+  @$core.override
+  ErroDeLinha createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ErroDeLinha getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ErroDeLinha>(create);
+  static ErroDeLinha? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get linha => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set linha($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLinha() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLinha() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get motivo => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set motivo($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMotivo() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMotivo() => $_clearField(2);
+}
+
+class LinhaDeAmostra extends $pb.GeneratedMessage {
+  factory LinhaDeAmostra({
+    $core.Iterable<$core.String>? celulas,
+  }) {
+    final result = create();
+    if (celulas != null) result.celulas.addAll(celulas);
+    return result;
+  }
+
+  LinhaDeAmostra._();
+
+  factory LinhaDeAmostra.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory LinhaDeAmostra.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LinhaDeAmostra',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPS(1, _omitFieldNames ? '' : 'celulas')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LinhaDeAmostra clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LinhaDeAmostra copyWith(void Function(LinhaDeAmostra) updates) =>
+      super.copyWith((message) => updates(message as LinhaDeAmostra))
+          as LinhaDeAmostra;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static LinhaDeAmostra create() => LinhaDeAmostra._();
+  @$core.override
+  LinhaDeAmostra createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static LinhaDeAmostra getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<LinhaDeAmostra>(create);
+  static LinhaDeAmostra? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.String> get celulas => $_getList(0);
+}
+
+class ImportarContatosDeArquivoResponse extends $pb.GeneratedMessage {
+  factory ImportarContatosDeArquivoResponse({
+    $core.bool? simulacao,
+    $core.bool? aplicado,
+    ContagensDeImportacao? contagens,
+    $core.String? formato,
+    $core.String? conteudoSha256,
+    $core.int? importacaoId,
+    $core.Iterable<ErroDeLinha>? erros,
+    $core.int? totalErros,
+    $core.int? camposDesconhecidos,
+    $core.int? acentosSuspeitos,
+    $core.Iterable<$core.String>? exemplosAcentos,
+    $core.bool? precisaMapeamento,
+    $core.Iterable<$core.String>? colunas,
+    $core.Iterable<LinhaDeAmostra>? amostra,
+    $core.int? registrosNoArquivo,
+    $core.int? numerosGerados,
+  }) {
+    final result = create();
+    if (simulacao != null) result.simulacao = simulacao;
+    if (aplicado != null) result.aplicado = aplicado;
+    if (contagens != null) result.contagens = contagens;
+    if (formato != null) result.formato = formato;
+    if (conteudoSha256 != null) result.conteudoSha256 = conteudoSha256;
+    if (importacaoId != null) result.importacaoId = importacaoId;
+    if (erros != null) result.erros.addAll(erros);
+    if (totalErros != null) result.totalErros = totalErros;
+    if (camposDesconhecidos != null)
+      result.camposDesconhecidos = camposDesconhecidos;
+    if (acentosSuspeitos != null) result.acentosSuspeitos = acentosSuspeitos;
+    if (exemplosAcentos != null) result.exemplosAcentos.addAll(exemplosAcentos);
+    if (precisaMapeamento != null) result.precisaMapeamento = precisaMapeamento;
+    if (colunas != null) result.colunas.addAll(colunas);
+    if (amostra != null) result.amostra.addAll(amostra);
+    if (registrosNoArquivo != null)
+      result.registrosNoArquivo = registrosNoArquivo;
+    if (numerosGerados != null) result.numerosGerados = numerosGerados;
+    return result;
+  }
+
+  ImportarContatosDeArquivoResponse._();
+
+  factory ImportarContatosDeArquivoResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ImportarContatosDeArquivoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ImportarContatosDeArquivoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'simulacao')
+    ..aOB(2, _omitFieldNames ? '' : 'aplicado')
+    ..aOM<ContagensDeImportacao>(3, _omitFieldNames ? '' : 'contagens',
+        subBuilder: ContagensDeImportacao.create)
+    ..aOS(4, _omitFieldNames ? '' : 'formato')
+    ..aOS(5, _omitFieldNames ? '' : 'conteudoSha256')
+    ..aI(6, _omitFieldNames ? '' : 'importacaoId')
+    ..pPM<ErroDeLinha>(7, _omitFieldNames ? '' : 'erros',
+        subBuilder: ErroDeLinha.create)
+    ..aI(8, _omitFieldNames ? '' : 'totalErros')
+    ..aI(9, _omitFieldNames ? '' : 'camposDesconhecidos')
+    ..aI(10, _omitFieldNames ? '' : 'acentosSuspeitos')
+    ..pPS(11, _omitFieldNames ? '' : 'exemplosAcentos')
+    ..aOB(12, _omitFieldNames ? '' : 'precisaMapeamento')
+    ..pPS(13, _omitFieldNames ? '' : 'colunas')
+    ..pPM<LinhaDeAmostra>(14, _omitFieldNames ? '' : 'amostra',
+        subBuilder: LinhaDeAmostra.create)
+    ..aI(15, _omitFieldNames ? '' : 'registrosNoArquivo')
+    ..aI(16, _omitFieldNames ? '' : 'numerosGerados')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportarContatosDeArquivoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportarContatosDeArquivoResponse copyWith(
+          void Function(ImportarContatosDeArquivoResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as ImportarContatosDeArquivoResponse))
+          as ImportarContatosDeArquivoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ImportarContatosDeArquivoResponse create() =>
+      ImportarContatosDeArquivoResponse._();
+  @$core.override
+  ImportarContatosDeArquivoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ImportarContatosDeArquivoResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ImportarContatosDeArquivoResponse>(
+          create);
+  static ImportarContatosDeArquivoResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get simulacao => $_getBF(0);
+  @$pb.TagNumber(1)
+  set simulacao($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSimulacao() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSimulacao() => $_clearField(1);
+
+  /// true só quando a confirmação gravou. false na simulação, quando a
+  /// contagem mudou ou quando o arquivo não é o da prévia (hash diferente).
+  @$pb.TagNumber(2)
+  $core.bool get aplicado => $_getBF(1);
+  @$pb.TagNumber(2)
+  set aplicado($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAplicado() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAplicado() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  ContagensDeImportacao get contagens => $_getN(2);
+  @$pb.TagNumber(3)
+  set contagens(ContagensDeImportacao value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasContagens() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearContagens() => $_clearField(3);
+  @$pb.TagNumber(3)
+  ContagensDeImportacao ensureContagens() => $_ensure(2);
+
+  /// vcf | csv
+  @$pb.TagNumber(4)
+  $core.String get formato => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set formato($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasFormato() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearFormato() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get conteudoSha256 => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set conteudoSha256($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConteudoSha256() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConteudoSha256() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get importacaoId => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set importacaoId($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasImportacaoId() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearImportacaoId() => $_clearField(6);
+
+  /// No máximo 50; o total vem em `total_erros`.
+  @$pb.TagNumber(7)
+  $pb.PbList<ErroDeLinha> get erros => $_getList(6);
+
+  @$pb.TagNumber(8)
+  $core.int get totalErros => $_getIZ(7);
+  @$pb.TagNumber(8)
+  set totalErros($core.int value) => $_setSignedInt32(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasTotalErros() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearTotalErros() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.int get camposDesconhecidos => $_getIZ(8);
+  @$pb.TagNumber(9)
+  set camposDesconhecidos($core.int value) => $_setSignedInt32(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasCamposDesconhecidos() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearCamposDesconhecidos() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.int get acentosSuspeitos => $_getIZ(9);
+  @$pb.TagNumber(10)
+  set acentosSuspeitos($core.int value) => $_setSignedInt32(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasAcentosSuspeitos() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearAcentosSuspeitos() => $_clearField(10);
+
+  /// Até 3, só nesta resposta (para quem enviou o arquivo).
+  @$pb.TagNumber(11)
+  $pb.PbList<$core.String> get exemplosAcentos => $_getList(10);
+
+  /// CSV sem nome ou telefone reconhecido: escolha as colunas.
+  @$pb.TagNumber(12)
+  $core.bool get precisaMapeamento => $_getBF(11);
+  @$pb.TagNumber(12)
+  set precisaMapeamento($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasPrecisaMapeamento() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearPrecisaMapeamento() => $_clearField(12);
+
+  @$pb.TagNumber(13)
+  $pb.PbList<$core.String> get colunas => $_getList(12);
+
+  /// Até 3 linhas, só nesta resposta.
+  @$pb.TagNumber(14)
+  $pb.PbList<LinhaDeAmostra> get amostra => $_getList(13);
+
+  @$pb.TagNumber(15)
+  $core.int get registrosNoArquivo => $_getIZ(14);
+  @$pb.TagNumber(15)
+  set registrosNoArquivo($core.int value) => $_setSignedInt32(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasRegistrosNoArquivo() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearRegistrosNoArquivo() => $_clearField(15);
+
+  @$pb.TagNumber(16)
+  $core.int get numerosGerados => $_getIZ(15);
+  @$pb.TagNumber(16)
+  set numerosGerados($core.int value) => $_setSignedInt32(15, value);
+  @$pb.TagNumber(16)
+  $core.bool hasNumerosGerados() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearNumerosGerados() => $_clearField(16);
+}
+
+class ListarImportacoesDeContatosRequest extends $pb.GeneratedMessage {
+  factory ListarImportacoesDeContatosRequest() => create();
+
+  ListarImportacoesDeContatosRequest._();
+
+  factory ListarImportacoesDeContatosRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarImportacoesDeContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarImportacoesDeContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarImportacoesDeContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarImportacoesDeContatosRequest copyWith(
+          void Function(ListarImportacoesDeContatosRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as ListarImportacoesDeContatosRequest))
+          as ListarImportacoesDeContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarImportacoesDeContatosRequest create() =>
+      ListarImportacoesDeContatosRequest._();
+  @$core.override
+  ListarImportacoesDeContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarImportacoesDeContatosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListarImportacoesDeContatosRequest>(
+          create);
+  static ListarImportacoesDeContatosRequest? _defaultInstance;
+}
+
+class ImportacaoDeContatos extends $pb.GeneratedMessage {
+  factory ImportacaoDeContatos({
+    $core.int? id,
+    $fixnum.Int64? criadoEm,
+    $core.String? origem,
+    $core.String? gatilho,
+    $core.int? criados,
+    $core.int? renomeados,
+    $core.int? removiveis,
+    $core.bool? desfeita,
+    $core.bool? podeDesfazer,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (criadoEm != null) result.criadoEm = criadoEm;
+    if (origem != null) result.origem = origem;
+    if (gatilho != null) result.gatilho = gatilho;
+    if (criados != null) result.criados = criados;
+    if (renomeados != null) result.renomeados = renomeados;
+    if (removiveis != null) result.removiveis = removiveis;
+    if (desfeita != null) result.desfeita = desfeita;
+    if (podeDesfazer != null) result.podeDesfazer = podeDesfazer;
+    return result;
+  }
+
+  ImportacaoDeContatos._();
+
+  factory ImportacaoDeContatos.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ImportacaoDeContatos.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ImportacaoDeContatos',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aInt64(2, _omitFieldNames ? '' : 'criadoEm')
+    ..aOS(3, _omitFieldNames ? '' : 'origem')
+    ..aOS(4, _omitFieldNames ? '' : 'gatilho')
+    ..aI(5, _omitFieldNames ? '' : 'criados')
+    ..aI(6, _omitFieldNames ? '' : 'renomeados')
+    ..aI(7, _omitFieldNames ? '' : 'removiveis')
+    ..aOB(8, _omitFieldNames ? '' : 'desfeita')
+    ..aOB(9, _omitFieldNames ? '' : 'podeDesfazer')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportacaoDeContatos clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ImportacaoDeContatos copyWith(void Function(ImportacaoDeContatos) updates) =>
+      super.copyWith((message) => updates(message as ImportacaoDeContatos))
+          as ImportacaoDeContatos;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ImportacaoDeContatos create() => ImportacaoDeContatos._();
+  @$core.override
+  ImportacaoDeContatos createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ImportacaoDeContatos getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ImportacaoDeContatos>(create);
+  static ImportacaoDeContatos? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get criadoEm => $_getI64(1);
+  @$pb.TagNumber(2)
+  set criadoEm($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCriadoEm() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCriadoEm() => $_clearField(2);
+
+  /// agenda_whatsapp | arquivo
+  @$pb.TagNumber(3)
+  $core.String get origem => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set origem($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOrigem() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOrigem() => $_clearField(3);
+
+  /// pareamento | botao | arquivo
+  @$pb.TagNumber(4)
+  $core.String get gatilho => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set gatilho($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasGatilho() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearGatilho() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get criados => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set criados($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCriados() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCriados() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get renomeados => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set renomeados($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasRenomeados() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearRenomeados() => $_clearField(6);
+
+  /// Contatos criados pelo lote que o "Desfazer" ainda pode apagar.
+  @$pb.TagNumber(7)
+  $core.int get removiveis => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set removiveis($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasRemoviveis() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearRemoviveis() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.bool get desfeita => $_getBF(7);
+  @$pb.TagNumber(8)
+  set desfeita($core.bool value) => $_setBool(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasDesfeita() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearDesfeita() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.bool get podeDesfazer => $_getBF(8);
+  @$pb.TagNumber(9)
+  set podeDesfazer($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasPodeDesfazer() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearPodeDesfazer() => $_clearField(9);
+}
+
+class ListarImportacoesDeContatosResponse extends $pb.GeneratedMessage {
+  factory ListarImportacoesDeContatosResponse({
+    $core.Iterable<ImportacaoDeContatos>? itens,
+  }) {
+    final result = create();
+    if (itens != null) result.itens.addAll(itens);
+    return result;
+  }
+
+  ListarImportacoesDeContatosResponse._();
+
+  factory ListarImportacoesDeContatosResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarImportacoesDeContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarImportacoesDeContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<ImportacaoDeContatos>(1, _omitFieldNames ? '' : 'itens',
+        subBuilder: ImportacaoDeContatos.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarImportacoesDeContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarImportacoesDeContatosResponse copyWith(
+          void Function(ListarImportacoesDeContatosResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as ListarImportacoesDeContatosResponse))
+          as ListarImportacoesDeContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarImportacoesDeContatosResponse create() =>
+      ListarImportacoesDeContatosResponse._();
+  @$core.override
+  ListarImportacoesDeContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarImportacoesDeContatosResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          ListarImportacoesDeContatosResponse>(create);
+  static ListarImportacoesDeContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<ImportacaoDeContatos> get itens => $_getList(0);
+}
+
+class DesfazerImportacaoDeContatosRequest extends $pb.GeneratedMessage {
+  factory DesfazerImportacaoDeContatosRequest({
+    $core.int? importacaoId,
+  }) {
+    final result = create();
+    if (importacaoId != null) result.importacaoId = importacaoId;
+    return result;
+  }
+
+  DesfazerImportacaoDeContatosRequest._();
+
+  factory DesfazerImportacaoDeContatosRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DesfazerImportacaoDeContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DesfazerImportacaoDeContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'importacaoId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerImportacaoDeContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerImportacaoDeContatosRequest copyWith(
+          void Function(DesfazerImportacaoDeContatosRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as DesfazerImportacaoDeContatosRequest))
+          as DesfazerImportacaoDeContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DesfazerImportacaoDeContatosRequest create() =>
+      DesfazerImportacaoDeContatosRequest._();
+  @$core.override
+  DesfazerImportacaoDeContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DesfazerImportacaoDeContatosRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          DesfazerImportacaoDeContatosRequest>(create);
+  static DesfazerImportacaoDeContatosRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get importacaoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set importacaoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasImportacaoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearImportacaoId() => $_clearField(1);
+}
+
+class DesfazerImportacaoDeContatosResponse extends $pb.GeneratedMessage {
+  factory DesfazerImportacaoDeContatosResponse({
+    $core.int? removidos,
+    $core.int? mantidos,
+  }) {
+    final result = create();
+    if (removidos != null) result.removidos = removidos;
+    if (mantidos != null) result.mantidos = mantidos;
+    return result;
+  }
+
+  DesfazerImportacaoDeContatosResponse._();
+
+  factory DesfazerImportacaoDeContatosResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DesfazerImportacaoDeContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DesfazerImportacaoDeContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'removidos')
+    ..aI(2, _omitFieldNames ? '' : 'mantidos')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerImportacaoDeContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerImportacaoDeContatosResponse copyWith(
+          void Function(DesfazerImportacaoDeContatosResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as DesfazerImportacaoDeContatosResponse))
+          as DesfazerImportacaoDeContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DesfazerImportacaoDeContatosResponse create() =>
+      DesfazerImportacaoDeContatosResponse._();
+  @$core.override
+  DesfazerImportacaoDeContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DesfazerImportacaoDeContatosResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          DesfazerImportacaoDeContatosResponse>(create);
+  static DesfazerImportacaoDeContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get removidos => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set removidos($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasRemovidos() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRemovidos() => $_clearField(1);
+
+  /// Criados pelo lote que ficaram (já conversaram, viraram cliente ou estão
+  /// na lista branca).
+  @$pb.TagNumber(2)
+  $core.int get mantidos => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set mantidos($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMantidos() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMantidos() => $_clearField(2);
 }
 
 /// A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`
