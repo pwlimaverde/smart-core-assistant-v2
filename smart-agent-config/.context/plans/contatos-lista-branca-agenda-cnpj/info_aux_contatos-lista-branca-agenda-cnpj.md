@@ -30,6 +30,18 @@
 - `proto/waSyncAction/WAWebProtobufSyncAction.proto:1178-1186`: `ContactAction { fullName, firstName, lidJID, saveOnPrimaryAddressbook, pnJID, username, birthday }`.
 - `store/sqlstore/store.go:585-605`: tabela `whatsmeow_contacts` com `redacted_phone` (contato por LID sem número).
 
+### whatsmeow — quando a agenda chega depois do pareamento (revisão 2; repositório clonado no commit `54038813c47f`)
+
+- **Nenhuma busca de app state no `PairSuccess` nem no `Connected`.** Há só dois gatilhos:
+  - `AppStateSyncKeyShare` vindo do aparelho (`message.go:923-924` → `handleAppStateSyncKeyShare`, `:827-861`), que chama `FetchAppState` para todas as coleções;
+  - a notificação `server_sync` (`notification.go:72-90`).
+- **Ordem das coleções:** `critical_block`, `critical_unblock_low`, `regular_high`, `regular`, `regular_low` (`appstate/keys.go:37`). A agenda está em `critical_unblock_low` (`:26`).
+- **Primeira busca:** com versão local 0, é um snapshot completo (`appstate.go:62-63`), gravado em massa por `PutAllContactNames`, sem `events.Contact` (`appstate.go:73-75,190-199`).
+- **Fim de coleção:** `events.AppStateSyncComplete{Name}` (`appstate.go:31-40,101-103`). Na evolution-go, só marca presença quando `Name=critical_block`, sem webhook (`pkg/whatsmeow/service/whatsmeow.go:908-916`). `events.AppState` só gera log (`:1873-1874`).
+- **Chave ausente:** `ErrKeyNotFound` (`appstate/errors.go:18`). O whatsmeow pede a chave ao aparelho (`appstate.go:172-174,522-545`), e o mesmo pedido só se repete depois de 24 h (`:505-518`). Quando a chave chega, a busca é refeita (`message.go:838-841,855-856`). Falha real no envio do pedido: https://github.com/tulir/whatsmeow/issues/821
+- **Rotas da evolution-go:** nenhuma força `FetchAppState`. `routes.go` só tem `/user/contacts` (`:136`) e `/chat/history-sync` (`:171`, histórico de mensagens).
+- **Tempo:** não há número documentado. Por inferência, segundos a dezenas de segundos no caso normal, e minutos (ou nunca, até o próximo envio de chaves) com o aparelho offline. A B0 mede.
+
 ### Consulta de CNPJ (pesquisa de 16/12/2026; só GET; teste com o CNPJ alfanumérico oficial `00000000E08G12`)
 
 | Fonte | Origem | Limite | Termos | Alfanumérico |
@@ -69,3 +81,28 @@ Campos da BrasilAPI usados pelo plano: `razao_social`, `nome_fantasia`, `descric
 
 - Art. 7º §3º (dado de acesso público: finalidade, boa-fé e interesse público), §4º, §6º e §7º. https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm
 - Guia de Legítimo Interesse da ANPD (2024): teste de balanceamento e legítima expectativa do titular.
+
+### Arquivos de contatos (revisão 2) — referência de formato, a confirmar com fixtures na D1
+
+- **vCard 4.0:** RFC 6350 (https://www.rfc-editor.org/rfc/rfc6350).
+  - `FN` obrigatório, `N` estruturado (`Sobrenome;Nome;Meio;Prefixo;Sufixo`).
+  - `TEL;TYPE=cell;VALUE=uri:tel:+55…`.
+  - Linhas dobradas com CRLF + espaço ou tab (§3.2).
+  - UTF-8 obrigatório.
+- **vCard 3.0:** RFC 2426 (https://www.rfc-editor.org/rfc/rfc2426), com `TEL;TYPE=CELL:…` e grupos `item1.TEL`.
+- **vCard 2.1:** especificação do Internet Mail Consortium (versit).
+  - `TEL;CELL:…`, com o tipo sem `TYPE=`.
+  - `ENCODING=QUOTED-PRINTABLE` e `CHARSET=` por propriedade.
+  - É o formato que o app de contatos do Android costuma exportar. O iPhone exporta 3.0.
+  - Conhecimento de referência, não conferido com arquivo real.
+- **CSV:** RFC 4180 (https://www.rfc-editor.org/rfc/rfc4180).
+  - Aspas duplas, aspas escapadas por duplicação, quebra de linha dentro de aspas.
+  - O Excel em pt-br salva com `;` e em Windows-1252.
+  - O Google Contatos exporta em UTF-8, com cabeçalhos como `First Name`, `Last Name`, `Phone 1 - Label`, `Phone 1 - Value`, e vários números na célula separados por ` ::: `. O formato antigo usava `Name`, `Given Name`, `Family Name`, `Phone 1 - Type`.
+  - O Outlook usa `First Name`, `Last Name`, `Mobile Phone`, `Business Phone`.
+  - Conhecimento de referência, não conferido com arquivo real.
+- **Bibliotecas:**
+  - `encoding_rs` 0.8.35 já está no `Cargo.lock`.
+  - O crate `csv` 1.x (BurntSushi) não está; conferir a API pelo Context7 na D1 ou usar leitor RFC 4180 próprio.
+  - `file_picker ^11.0.2` já é usado em `operacional_module` e `treinamento_module`; usar `withData: true` para ter os bytes no web.
+- **Tamanho:** a borda gRPC-Web não define `max_decoding_message_size` (`runtime_api/src/grpc_web.rs:12118-12127`), então vale o padrão do tonic, 4 MB por mensagem decodificada (`DEFAULT_MAX_RECV_MESSAGE_SIZE`, `tonic-0.12.3/src/codec/mod.rs:100`, conferido no registro local do cargo). Daí o teto de 3 MB.
