@@ -1230,6 +1230,9 @@ message GetMyWhatsappInstanceStatusResponse {
   // QR em base64 para o pareamento; vazio quando já conectado (ou quando o
   // provedor ainda não o gerou).
   string qr_code = 2;
+  // B2 (plano 44) — true logo após o pareamento, até alguém responder a
+  // pergunta da agenda (só conexão conectada, com agenda).
+  bool agenda_pergunta_pendente = 3;
 }
 
 // --- Contrato de canal: catálogo de provedores e conexão por capacidade ---
@@ -1606,6 +1609,12 @@ service AdminService {
   rpc ImportarContatosDeArquivo(ImportarContatosDeArquivoRequest) returns (ImportarContatosDeArquivoResponse);
   rpc ListarImportacoesDeContatos(ListarImportacoesDeContatosRequest) returns (ListarImportacoesDeContatosResponse);
   rpc DesfazerImportacaoDeContatos(DesfazerImportacaoDeContatosRequest) returns (DesfazerImportacaoDeContatosResponse);
+  // B2 (plano 44) — sincronização da agenda do celular, a contagem para o
+  // polling depois do pareamento e a resposta da pergunta. Escopo
+  // `operacional:admin`.
+  rpc SincronizarContatosDaAgenda(SincronizarContatosDaAgendaRequest) returns (SincronizarContatosDaAgendaResponse);
+  rpc ContarAgendaDaConexao(MyWhatsappInstanceIdRequest) returns (ContarAgendaDaConexaoResponse);
+  rpc ResponderPerguntaDaAgenda(ResponderPerguntaDaAgendaRequest) returns (ResponderPerguntaDaAgendaResponse);
   rpc DefinirBotDaConversa(DefinirBotDaConversaRequest) returns (DefinirBotDaConversaResponse);
   // B6 (N9/E4): abrir a conversa e chegar ao fim dela marca o que o contato mandou.
   rpc MarcarAtendimentoLido(MarcarAtendimentoLidoRequest) returns (MarcarAtendimentoLidoResponse);
@@ -1929,6 +1938,43 @@ message ImportarContatosDeArquivoResponse {
   repeated LinhaDeAmostra amostra = 14;
   int32 registros_no_arquivo = 15;
   int32 numeros_gerados = 16;
+}
+
+// B2 (plano 44) — sincronizar a agenda que o WhatsApp enviou à conexão, com o
+// motor da importação de arquivo (prévia e confirmação com `esperado`).
+message SincronizarContatosDaAgendaRequest {
+  int32 instance_id = 1;
+  bool simulacao = 2;
+  // a_aplicar da prévia; obrigatório fora da simulação.
+  int32 esperado = 3;
+  // IA dos contatos novos (padrão da tela: desligada).
+  bool ia_ativa = 4;
+  bool nao_renomear_de_clientes = 5;
+  // "pareamento" | "botao"
+  string gatilho = 6;
+}
+
+message SincronizarContatosDaAgendaResponse {
+  bool simulacao = 1;
+  bool aplicado = 2;
+  ContagensDeImportacao contagens = 3;
+  int32 importacao_id = 4;
+}
+
+message ContarAgendaDaConexaoResponse {
+  // Itens com nome da agenda e telefone (os que entrariam).
+  int32 com_nome_da_agenda = 1;
+  int32 total = 2;
+}
+
+message ResponderPerguntaDaAgendaRequest {
+  int32 instance_id = 1;
+  bool sincronizar = 2;
+}
+
+message ResponderPerguntaDaAgendaResponse {
+  // false quando a conexão já tinha resposta (a primeira vale).
+  bool alterado = 1;
 }
 
 message ListarImportacoesDeContatosRequest {}
@@ -2393,6 +2439,15 @@ message MyWhatsappInstance {
   // primeiro fluxo ativo do tenant, como era até aqui.
   int32 departamento_id = 9;
   string departamento_nome = 10;
+  // B2 (plano 44) — conectada, com agenda e sem resposta à pergunta "Deseja
+  // sincronizar os contatos do celular?".
+  bool agenda_pergunta_pendente = 11;
+  // B2 — respondeu "Sim" e nenhum lote da agenda desta conexão foi aplicado:
+  // a tela de contatos mostra a faixa "Sincronização pendente — revisar".
+  bool agenda_sincronizacao_pendente = 12;
+  // B2 — o provedor desta conexão lê a agenda do celular (capacidade
+  // `agenda`; a Cloud API da Meta não tem).
+  bool agenda_disponivel = 13;
 }
 
 // D3 — liga/desliga a resposta automatica da IA para a conexao inteira.

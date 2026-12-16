@@ -206,6 +206,22 @@ pub trait ClienteStore: Send + Sync {
         importacao_id: i32,
     ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoDesfazer, DbError>;
 
+    /// B2 (plano 44) — o estado da pergunta e da sincronização da agenda das
+    /// conexões do tenant (`id` filtra uma).
+    async fn estado_da_agenda_das_conexoes(
+        &self,
+        ctx: &RequestContext,
+        id: Option<i32>,
+    ) -> Result<Vec<infrastructure_postgres::integracoes::agenda::EstadoDaAgenda>, DbError>;
+
+    /// B2 — grava a resposta da pergunta do pareamento (a primeira vale).
+    async fn responder_pergunta_da_agenda(
+        &self,
+        ctx: &RequestContext,
+        instance_id: i32,
+        sincronizar: bool,
+    ) -> Result<Option<bool>, DbError>;
+
     /// F6 — liga ou desliga a IA de todos os contatos da busca, numa
     /// transação (ver `contatos::ia_em_lote`). `busca` owned pelo `automock`.
     async fn definir_ia_em_lote(

@@ -474,6 +474,9 @@ async fn main() -> anyhow::Result<()> {
     let s_importar_arquivo = state_clone.clone();
     let s_listar_importacoes = state_clone.clone();
     let s_desfazer_importacao = state_clone.clone();
+    let s_sincronizar_agenda = state_clone.clone();
+    let s_estado_agenda = state_clone.clone();
+    let s_responder_agenda = state_clone.clone();
     let s_contato_ia_lote = state_clone.clone();
     let s_excluir_item = state_clone.clone();
     let s_item_ativo = state_clone.clone();
@@ -1425,6 +1428,29 @@ async fn main() -> anyhow::Result<()> {
             let state = s_importar_arquivo.clone();
             Box::pin(async move {
                 handler_importar_contatos(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        // B2 (plano 44) — a sincronização da agenda usa o mesmo motor da
+        // importação de arquivo (a fonte vem no payload).
+        .route("SincronizarContatosDaAgenda", move |env| {
+            let state = s_sincronizar_agenda.clone();
+            Box::pin(async move {
+                handler_importar_contatos(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        .route("EstadoDaAgendaDasConexoes", move |env| {
+            let state = s_estado_agenda.clone();
+            Box::pin(async move { handler_estado_da_agenda(state.cliente.as_ref(), env).await })
+        })
+        .route("ResponderPerguntaDaAgenda", move |env| {
+            let state = s_responder_agenda.clone();
+            Box::pin(async move {
+                handler_responder_pergunta_da_agenda(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
             })
         })
         .route("ListarImportacoesDeContatos", move |env| {
@@ -8304,6 +8330,91 @@ async fn handler_importar_contatos(
                 resposta(&contagens, true, importacao_id),
             )
         }
+    }
+}
+
+/// B2 (plano 44) — o estado da pergunta e da sincronização da agenda por
+/// conexão. `id` opcional filtra uma conexão (status do pareamento).
+#[tracing::instrument(skip_all, fields(rpc = "EstadoDaAgendaDasConexoes", tenant_id = %env.tenant_id))]
+async fn handler_estado_da_agenda(store: &dyn ports::ClienteStore, env: Envelope) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let id = payload
+        .get("id")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .filter(|v| *v > 0);
+    let ctx = contexto_do_envelope(&env);
+    match store.estado_da_agenda_das_conexoes(&ctx, id).await {
+        Ok(itens) => ok_reply(
+            &env,
+            "EstadoDaAgendaDasConexoesReply",
+            serde_json::json!({ "itens": itens }),
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// B2 (plano 44) — grava a resposta da pergunta "Deseja sincronizar os
+/// contatos do celular?". A primeira vale (`alterado = false` nas seguintes).
+/// Auditoria `contato.pergunta_agenda_respondida` só quando grava, sem
+/// telefone.
+#[tracing::instrument(skip_all, fields(rpc = "ResponderPerguntaDaAgenda", tenant_id = %env.tenant_id))]
+async fn handler_responder_pergunta_da_agenda(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let instance_id = payload
+        .get("instance_id")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .unwrap_or(0);
+    if instance_id <= 0 {
+        return erro(
+            error_core::AppError::Validation("conexão não informada".into()),
+            &env,
+        );
+    }
+    let Some(sincronizar) = payload.get("sincronizar").and_then(|v| v.as_bool()) else {
+        return erro(
+            error_core::AppError::Validation("sincronizar ausente".into()),
+            &env,
+        );
+    };
+    let ctx = contexto_do_envelope(&env);
+    match store
+        .responder_pergunta_da_agenda(&ctx, instance_id, sincronizar)
+        .await
+    {
+        Ok(Some(alterado)) => {
+            if alterado {
+                audit
+                    .publish(
+                        &env,
+                        "contato.pergunta_agenda_respondida",
+                        format!(
+                            "Pergunta da agenda respondida na conexão {instance_id}: {}",
+                            if sincronizar { "sim" } else { "agora não" }
+                        ),
+                        serde_json::json!({
+                            "instance_id": instance_id,
+                            "sincronizar": sincronizar,
+                        }),
+                    )
+                    .await;
+            }
+            ok_reply(
+                &env,
+                "ResponderPerguntaDaAgendaReply",
+                serde_json::json!({ "alterado": alterado }),
+            )
+        }
+        Ok(None) => erro(
+            error_core::AppError::Validation("conexão não encontrada".into()),
+            &env,
+        ),
+        Err(e) => erro(e.into(), &env),
     }
 }
 
@@ -17288,6 +17399,73 @@ mod tests_importacao_de_contatos_unit {
         .await;
         assert_eq!(fora.kind, MessageKind::Error as i32);
         assert_eq!(fora.error.unwrap().code, "CONFLICT");
+    }
+}
+
+/// B2 (plano 44) — `ResponderPerguntaDaAgenda`: validação, a primeira
+/// resposta audita e a repetida não.
+#[cfg(test)]
+mod tests_pergunta_da_agenda_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockClienteStore};
+
+    fn envelope(payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: "ResponderPerguntaDaAgenda".to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            auth_user_id: 7,
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn sem_resposta_e_erro_de_contrato() {
+        let mut store = MockClienteStore::new();
+        store.expect_responder_pergunta_da_agenda().never();
+        let audit = MockAuditPort::new();
+        let resp = handler_responder_pergunta_da_agenda(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "instance_id": 3 })),
+        )
+        .await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    #[tokio::test]
+    async fn primeira_resposta_audita_e_repetida_nao() {
+        let mut store = MockClienteStore::new();
+        let mut chamadas = 0;
+        store
+            .expect_responder_pergunta_da_agenda()
+            .times(2)
+            .returning(move |_, _, _| {
+                chamadas += 1;
+                Ok(Some(chamadas == 1))
+            });
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, meta| {
+                evento == "contato.pergunta_agenda_respondida"
+                    && meta["instance_id"] == 3
+                    && meta["sincronizar"] == true
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+        for esperado in [true, false] {
+            let resp = handler_responder_pergunta_da_agenda(
+                &store,
+                &audit,
+                envelope(serde_json::json!({ "instance_id": 3, "sincronizar": true })),
+            )
+            .await;
+            assert_eq!(resp.kind, MessageKind::Reply as i32);
+            let c: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+            assert_eq!(c["alterado"], esperado);
+        }
     }
 }
 

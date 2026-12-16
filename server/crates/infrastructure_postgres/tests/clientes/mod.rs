@@ -2163,3 +2163,123 @@ async fn test_importacao_de_contatos() {
 
     tx.rollback().await.unwrap();
 }
+
+/// B2 (plano 44) — a pergunta da agenda no pareamento: estado por conexão, a
+/// primeira resposta vale, a sincronização deixa de estar pendente depois do
+/// primeiro lote da agenda (mesmo vazio), e RLS.
+#[tokio::test]
+async fn test_pergunta_da_agenda_e_sincronizacao_pendente() {
+    use domain_contatos::ItemDeAgenda;
+    use infrastructure_postgres::clientes::importacao::{
+        aplicar_itens, DesfechoImportacao, FonteDoLote, PedidoDeImportacao,
+    };
+    use infrastructure_postgres::integracoes::agenda::{estado_das_conexoes, responder_pergunta};
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant B2 Agenda").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let conexao: i32 = sqlx::query_scalar(
+        "INSERT INTO whatsapp_instance (tenant_id, name, api_key, provider, connection_state)
+         VALUES ($1, 'conexao-b2', 'x', 'evolution', 'connected') RETURNING id",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+
+    // 1. Conexão nova: ainda não perguntada.
+    let estado = estado_das_conexoes(&mut tx, &ctx, Some(conexao))
+        .await
+        .unwrap();
+    assert_eq!(estado.len(), 1);
+    assert_eq!(estado[0].resposta, None);
+    assert_eq!(estado[0].provider, "evolution");
+    assert!(!estado[0].sincronizada);
+
+    // 2. A primeira resposta vale; a segunda não muda nada.
+    assert_eq!(
+        responder_pergunta(&mut tx, &ctx, conexao, true)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        responder_pergunta(&mut tx, &ctx, conexao, false)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+    let estado = estado_das_conexoes(&mut tx, &ctx, None).await.unwrap();
+    assert_eq!(estado[0].resposta, Some(true));
+    assert!(!estado[0].sincronizada);
+
+    // 3. Um lote da agenda desta conexão, mesmo vazio, tira a pendência.
+    let fonte = FonteDoLote::Agenda {
+        instance_id: conexao,
+        gatilho: "pareamento".into(),
+    };
+    let sem_itens: Vec<ItemDeAgenda> = Vec::new();
+    let lote = aplicar_itens(
+        &mut tx,
+        &ctx,
+        &fonte,
+        &sem_itens,
+        PedidoDeImportacao {
+            esperado: Some(0),
+            teto: 5_000,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        lote,
+        DesfechoImportacao::Aplicado { criados: 0, .. }
+    ));
+    let gatilho: String = sqlx::query_scalar(
+        "SELECT gatilho FROM contato_importacao WHERE tenant_id = $1 AND instance_id = $2",
+    )
+    .bind(tenant.id)
+    .bind(conexao)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(gatilho, "pareamento");
+    let estado = estado_das_conexoes(&mut tx, &ctx, Some(conexao))
+        .await
+        .unwrap();
+    assert!(estado[0].sincronizada);
+
+    // 4. Quem só lê não responde; tenant B não enxerga a conexão do A.
+    let leitor = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["operacional:read".into()],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert!(responder_pergunta(&mut tx, &leitor, conexao, true)
+        .await
+        .is_err());
+    assert_eq!(
+        estado_das_conexoes(&mut tx, &leitor, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant B2 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert_eq!(
+        responder_pergunta(&mut tx, &ctx_b, conexao, true)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(estado_das_conexoes(&mut tx, &ctx_b, None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    tx.rollback().await.unwrap();
+}
