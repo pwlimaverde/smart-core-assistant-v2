@@ -15,6 +15,8 @@ observability            = { workspace = true }
 infrastructure_messaging = { path = "../../crates/infrastructure_messaging" }
 infrastructure_evolution = { path = "../../crates/infrastructure_evolution" }
 infrastructure_meta_cloud = { path = "../../crates/infrastructure_meta_cloud" }
+# B1 (plano 44): filtro puro da agenda do aparelho (regra B-D2).
+domain_contatos = { path = "../../crates/domain_contatos" }
 tokio      = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }

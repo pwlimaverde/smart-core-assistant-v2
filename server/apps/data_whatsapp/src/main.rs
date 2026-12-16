@@ -80,6 +80,8 @@ async fn main() -> anyhow::Result<()> {
     let s_react = state.clone();
     let s_presence = state.clone();
     let s_profile = state.clone();
+    let s_agenda_listar = state.clone();
+    let s_agenda_contar = state.clone();
     let s_foto = state.clone();
     let s_download = state.clone();
     let s_provedores = state.clone();
@@ -147,6 +149,15 @@ async fn main() -> anyhow::Result<()> {
         .route("GetWhatsappProfilePicture", move |env| {
             let s = s_profile.clone();
             Box::pin(async move { handler_get_whatsapp_profile_picture(s, env).await })
+        })
+        // B1 (plano 44) — a agenda que o celular sincronizou com a conexão.
+        .route("ListarAgendaDaConexao", move |env| {
+            let s = s_agenda_listar.clone();
+            Box::pin(async move { handler_listar_agenda_da_conexao(s, env).await })
+        })
+        .route("ContarAgendaDaConexao", move |env| {
+            let s = s_agenda_contar.clone();
+            Box::pin(async move { handler_contar_agenda_da_conexao(s, env).await })
         })
         .route("BaixarFotoDoContato", move |env| {
             let s = s_foto.clone();
@@ -2526,6 +2537,124 @@ async fn handler_get_whatsapp_profile_picture(state: AppState, env: Envelope) ->
     }
 }
 
+/// B1 (plano 44) — lê a agenda da conexão `id` no provedor. A conexão é a do
+/// tenant do envelope (o `data_postgres` só devolve conexão do tenant). Erro
+/// de provedor sem agenda (Cloud API) é `Validation`; falha do provedor é
+/// `Internal` sem o corpo (pode citar números).
+async fn agenda_da_conexao(
+    state: &AppState,
+    env: &Envelope,
+) -> Result<Vec<domain_contatos::agenda::ItemBruto>, error_core::AppError> {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload)
+        .map_err(|e| error_core::AppError::Validation(e.to_string()))?;
+    let db_id = payload
+        .get("id")
+        .and_then(|v| v.as_i64())
+        .filter(|v| *v > 0)
+        .ok_or_else(|| error_core::AppError::Validation("conexão não informada".into()))?;
+    let instance = chamar_data_postgres(
+        "GetWhatsappInstance",
+        &env.tenant_id,
+        serde_json::json!({ "id": db_id }),
+        env,
+    )
+    .await?;
+    let name = endereco_no_provedor(state, &instance).ok_or_else(|| {
+        error_core::AppError::Database("não encontrado: Instância não encontrada".into())
+    })?;
+    let api_key = instance
+        .get("api_key")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| error_core::AppError::Validation("Chave da instância ausente".into()))?;
+    let provider_name = instance
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or("evolution");
+    let p = state
+        .registry
+        .resolve(provider_name)
+        .map_err(|e| error_core::AppError::Internal(e.to_string()))?;
+    let agenda = p.agenda().ok_or_else(|| {
+        error_core::AppError::Validation(
+            "esta conexão não tem agenda do celular (só conexões por QR code)".into(),
+        )
+    })?;
+    let brutos = agenda
+        .listar_agenda(name, &SecretString::from(api_key.to_string()))
+        .await
+        .map_err(|e| {
+            tracing::warn!(
+                error_code = "PROVIDER_ERROR",
+                "falha ao ler a agenda no provedor"
+            );
+            error_core::AppError::Internal(format!("não foi possível ler a agenda agora: {e}"))
+        })?;
+    Ok(brutos
+        .into_iter()
+        .map(|b| domain_contatos::agenda::ItemBruto {
+            jid: b.jid,
+            nome_completo: b.nome_completo,
+            primeiro_nome: b.primeiro_nome,
+            nome_de_perfil: b.nome_de_perfil,
+        })
+        .collect())
+}
+
+/// B1 (plano 44) — a agenda da conexão, filtrada no servidor pela regra
+/// B-D2: só `{telefone, nome}` de quem tem nome da agenda e telefone, e as
+/// contagens do que ficou de fora. Nada de nome ou telefone no span.
+#[tracing::instrument(
+    skip_all,
+    name = "agenda.listar_da_conexao",
+    fields(rpc = "ListarAgendaDaConexao", tenant_id = %env.tenant_id, itens = tracing::field::Empty)
+)]
+async fn handler_listar_agenda_da_conexao(state: AppState, env: Envelope) -> Envelope {
+    let brutos = match agenda_da_conexao(&state, &env).await {
+        Ok(b) => b,
+        Err(e) => return erro(e, &env),
+    };
+    let filtrada = domain_contatos::agenda::filtrar(&brutos);
+    tracing::Span::current().record("itens", filtrada.itens.len());
+    let itens: Vec<serde_json::Value> = filtrada
+        .itens
+        .iter()
+        .map(|i| serde_json::json!({ "telefone": i.telefone, "nome": i.nome }))
+        .collect();
+    ok_reply(
+        &env,
+        "ListarAgendaDaConexaoReply",
+        serde_json::json!({
+            "itens": itens,
+            "descartados": {
+                "so_nome_de_perfil": filtrada.so_nome_de_perfil,
+                "sem_telefone": filtrada.sem_telefone,
+                "grupos_e_outros": filtrada.grupos_e_outros,
+            },
+        }),
+    )
+}
+
+/// B1/B2 (plano 44) — só a contagem da agenda, sem nenhum item: o polling de
+/// 5 s depois do pareamento (B-D12).
+#[tracing::instrument(
+    skip_all,
+    name = "agenda.contar",
+    fields(rpc = "ContarAgendaDaConexao", tenant_id = %env.tenant_id)
+)]
+async fn handler_contar_agenda_da_conexao(state: AppState, env: Envelope) -> Envelope {
+    match agenda_da_conexao(&state, &env).await {
+        Ok(brutos) => {
+            let c = domain_contatos::agenda::contar(&brutos);
+            ok_reply(
+                &env,
+                "ContarAgendaDaConexaoReply",
+                serde_json::json!({ "com_nome_da_agenda": c.com_nome_da_agenda, "total": c.total }),
+            )
+        }
+        Err(e) => erro(e, &env),
+    }
+}
+
 #[tracing::instrument(skip_all, fields(rpc = "DownloadWhatsappMedia", tenant_id = %env.tenant_id))]
 async fn handler_download_whatsapp_media(state: AppState, env: Envelope) -> Envelope {
     let payload: serde_json::Value = match serde_json::from_slice(&env.payload) {
@@ -4653,6 +4782,59 @@ mod tests {
 
     /// Conexão sem QR: o status confere a saúde e NÃO entra no ciclo de
     /// pareamento (nenhum `/instance/connect` nem `/instance/qr`).
+    /// B1 (plano 44) — a agenda chega filtrada (B-D2) e a Cloud API recusa.
+    #[tokio::test]
+    async fn agenda_da_conexao_filtrada_e_contada() {
+        let (server, state, pg_handle) = setup_test_env().await;
+        Mock::given(method("GET"))
+            .and(path("/user/contacts"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [
+                    { "Jid": "5500000000001@s.whatsapp.net", "FullName": "Ana", "PushName": "A" },
+                    { "Jid": "5500000000002@s.whatsapp.net", "FullName": "", "PushName": "Perfil" },
+                    { "Jid": "100000000000001@lid", "FirstName": "Bia" },
+                    { "Jid": "120363000000000001@g.us", "FullName": "Grupo" }
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let lista = handler_listar_agenda_da_conexao(
+            state.clone(),
+            pedido("ListarAgendaDaConexao", serde_json::json!({ "id": 42 })),
+        )
+        .await;
+        assert_eq!(lista.kind, MessageKind::Reply as i32);
+        let corpo: serde_json::Value = serde_json::from_slice(&lista.payload).unwrap();
+        assert_eq!(
+            corpo["itens"],
+            serde_json::json!([{ "telefone": "5500000000001", "nome": "Ana" }])
+        );
+        assert_eq!(corpo["descartados"]["so_nome_de_perfil"], 1);
+        assert_eq!(corpo["descartados"]["sem_telefone"], 1);
+        assert_eq!(corpo["descartados"]["grupos_e_outros"], 1);
+
+        let contagem = handler_contar_agenda_da_conexao(
+            state.clone(),
+            pedido("ContarAgendaDaConexao", serde_json::json!({ "id": 42 })),
+        )
+        .await;
+        let corpo: serde_json::Value = serde_json::from_slice(&contagem.payload).unwrap();
+        assert_eq!(corpo["com_nome_da_agenda"], 1);
+        assert_eq!(corpo["total"], 4);
+        assert!(corpo.get("itens").is_none());
+
+        // Conexão da Cloud API (id 77): sem agenda.
+        let meta = handler_contar_agenda_da_conexao(
+            state,
+            pedido("ContarAgendaDaConexao", serde_json::json!({ "id": 77 })),
+        )
+        .await;
+        assert_eq!(meta.kind, MessageKind::Error as i32);
+
+        pg_handle.abort();
+    }
+
     #[tokio::test]
     async fn status_de_conexao_por_token_nao_pede_qr() {
         let (server, state, pg_handle) = setup_test_env().await;

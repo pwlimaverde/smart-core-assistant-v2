@@ -106,3 +106,32 @@ Campos da BrasilAPI usados pelo plano: `razao_social`, `nome_fantasia`, `descric
   - O crate `csv` 1.x (BurntSushi) não está; conferir a API pelo Context7 na D1 ou usar leitor RFC 4180 próprio.
   - `file_picker ^11.0.2` já é usado em `operacional_module` e `treinamento_module`; usar `withData: true` para ter os bytes no web.
 - **Tamanho:** a borda gRPC-Web não define `max_decoding_message_size` (`runtime_api/src/grpc_web.rs:12118-12127`), então vale o padrão do tonic, 4 MB por mensagem decodificada (`DEFAULT_MAX_RECV_MESSAGE_SIZE`, `tonic-0.12.3/src/codec/mod.rs:100`, conferido no registro local do cargo). Daí o teto de 3 MB.
+
+## B0 — medição do store da conexão da dev (2026-12-16)
+
+Só contagens, lidas direto de `whatsmeow_contacts` (a tabela que o
+`GetAllContacts` da evolution-go lê) para o aparelho da conexão 181 da dev.
+Nenhum nome ou número saiu da consulta.
+
+| Medida | Itens |
+|---|---|
+| Total no store | 2.974 |
+| `@s.whatsapp.net` | 2.871 |
+| `@lid` | 103 |
+| Grupos, broadcast, newsletter | 0 |
+| Com nome da agenda (`FullName`/`FirstName`) | 2.482 |
+| … com telefone (`@s.whatsapp.net`) | 2.482 |
+| … por LID, sem telefone | 0 |
+| Só nome de perfil | 467 |
+
+- **Gate:** LID sem telefone entre os itens com nome da agenda = 0% (limite
+  ~30%). A B1b (patch `contacts-pn.patch` na imagem `evolution-go-wa`) **não é
+  necessária**.
+- **Escala:** 2.482 itens a sincronizar cabem num clique (teto de 5.000
+  alterações por lote).
+- **Pendente (ação do dono):** o tempo até a agenda chegar depois de um
+  pareamento novo. Exige parear uma conexão de teste lendo o QR no celular do
+  dono; não foi contornado. Passo: na dev, Conexões → Nova conexão → ler o QR →
+  responder "Sim" na pergunta e anotar quanto tempo o diálogo fica em
+  "Aguardando a agenda do WhatsApp" (o polling de 5 s com teto de 3 min de
+  B-D12 continua valendo até essa medida).

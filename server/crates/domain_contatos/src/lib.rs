@@ -8,6 +8,7 @@
 //! Nenhuma função daqui loga: nome e telefone são dados de terceiros. Os erros
 //! de linha levam só o número da linha e um motivo fixo.
 
+pub mod agenda;
 pub mod classificar;
 pub mod item;
 pub mod leitura;

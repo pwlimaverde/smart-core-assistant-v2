@@ -133,6 +133,9 @@ pub enum Capacidade {
     DownloadMidia,
     FotoPerfil,
     Templates,
+    /// B1 (plano 44) — lê a agenda que o celular sincronizou com a conexão
+    /// ([`crate::AgendaDoAparelho`]).
+    Agenda,
 }
 
 /// Tudo que um provedor declara: identidade, modo de conexão, formulário e
@@ -178,6 +181,7 @@ pub fn descritor_efetivo(p: &dyn crate::MessagingProvider) -> ChannelDescriptor 
         Capacidade::FotoPerfil,
         Capacidade::QrPairing,
         Capacidade::TokenConnect,
+        Capacidade::Agenda,
     ];
     d.capacidades.retain(|c| !derivadas.contains(c));
     let presentes = [
@@ -188,6 +192,7 @@ pub fn descritor_efetivo(p: &dyn crate::MessagingProvider) -> ChannelDescriptor 
         (Capacidade::FotoPerfil, p.profiles().is_some()),
         (Capacidade::QrPairing, p.qr_pairing().is_some()),
         (Capacidade::TokenConnect, p.token_connect().is_some()),
+        (Capacidade::Agenda, p.agenda().is_some()),
     ];
     for (c, tem) in presentes {
         if tem {

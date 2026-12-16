@@ -283,6 +283,34 @@ pub trait AdvancedSettingsControl: Send + Sync {
     ) -> Result<(), MessagingProviderError>;
 }
 
+/// B1 (plano 44) — um item da agenda que o WhatsApp sincronizou com a conexão,
+/// como o provedor o devolve. Nome e telefone de terceiros: nunca em log.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemBrutoDaAgenda {
+    /// JID do contato (`…@s.whatsapp.net`, `…@lid`, grupo…).
+    pub jid: String,
+    /// Nome completo da agenda do aparelho principal.
+    pub nome_completo: String,
+    /// Primeiro nome da agenda.
+    pub primeiro_nome: String,
+    /// Nome que a própria pessoa pôs no perfil do WhatsApp.
+    pub nome_de_perfil: String,
+    /// Nome comercial (WhatsApp Business).
+    pub nome_comercial: String,
+}
+
+/// B1 (plano 44) — a agenda que o aparelho principal sincronizou com a
+/// conexão (só leitura). Implementada só por quem tem agenda (Evolution); a
+/// Cloud API da Meta não tem (regra de honestidade do descritor).
+#[async_trait]
+pub trait AgendaDoAparelho: Send + Sync {
+    async fn listar_agenda(
+        &self,
+        instancia: &str,
+        token: &SecretString,
+    ) -> Result<Vec<ItemBrutoDaAgenda>, MessagingProviderError>;
+}
+
 // ---------- Fachada: núcleo + DESCOBERTA de capacidades (default None) ----------
 pub trait MessagingProvider: InstanceManager + MessageSender {
     /// O que o provedor declara de si. Obrigatório: sem descritor a tela não
@@ -311,6 +339,10 @@ pub trait MessagingProvider: InstanceManager + MessageSender {
         None
     }
     fn advanced_settings(&self) -> Option<&dyn AdvancedSettingsControl> {
+        None
+    }
+    /// B1 (plano 44) — a agenda do aparelho, quando o provedor tem.
+    fn agenda(&self) -> Option<&dyn AgendaDoAparelho> {
         None
     }
 }
