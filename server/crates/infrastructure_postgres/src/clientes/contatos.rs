@@ -62,6 +62,10 @@ pub struct ContatoDaLista {
     /// pode ver conversas (`atendimentos:read`/`tenant:admin`) ou o fluxo da
     /// conversa daquela imagem.
     pub miniatura_chave: Option<String>,
+    /// A1 (plano 44) — o número está na lista branca (`whatsapp_whitelist`
+    /// valendo, por `contact_id` ou telefone): as mensagens dele são
+    /// descartadas na entrada.
+    pub na_lista_branca: bool,
 }
 
 impl std::ops::Deref for ContatoDaLista {
@@ -332,6 +336,9 @@ impl ContatoRepository for PostgresContatoRepository {
         .fetch_one(&mut **tx)
         .await
         .map_err(DbError::from_sqlx_unique)?;
+        // A-D9 (plano 44): entrada da lista branca sem contato, com este
+        // telefone, passa a apontar para o contato recém-criado.
+        crate::integracoes::whitelist::vincular_entrada_orfa(tx, ctx, row.id, telefone).await?;
         Ok(row)
     }
 
@@ -550,7 +557,9 @@ impl ContatoRepository for PostgresContatoRepository {
             "SELECT id, tenant_id, telefone, nome_contato, slug, email,
                       nome_perfil_whatsapp, data_cadastro, ultima_interacao,
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
-                      foto_verificada_em, ia_ativa, mi.miniatura_chave
+                      foto_verificada_em, ia_ativa, mi.miniatura_chave, ",
+            crate::contato_na_lista_branca!(),
+            " AS na_lista_branca
                FROM oraculo_contato c
                LEFT JOIN LATERAL (
                    SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave
@@ -605,6 +614,14 @@ pub struct ContagemIaLote {
     pub ja_no_estado: i64,
     /// Inativos que casam com a busca: ficam fora do lote.
     pub ignorados_inativos: i64,
+    /// A1 (plano 44) — ativos na lista branca: casam com a busca mas ficam
+    /// fora do lote, e o `ia_ativa` guardado deles não muda (A-D3).
+    ///
+    /// As contagens são disjuntas, nesta precedência: inativo →
+    /// `ignorados_inativos`; ativo na lista → `na_lista_branca`; demais
+    /// ativos → `a_alterar` ou `ja_no_estado`. Assim
+    /// `total_no_filtro = a_alterar + ja_no_estado + na_lista_branca`.
+    pub na_lista_branca: i64,
 }
 
 /// F6 — o que aconteceu com o pedido de lote.
@@ -659,17 +676,24 @@ pub async fn ia_em_lote(
         .execute(&mut **tx)
         .await?;
 
+    // A1 (plano 44): quem está na lista branca casa com a busca, mas fica
+    // fora do lote e é contado à parte (`na_lista`).
     let sql = concat!(
         "SELECT COUNT(*) FILTER (WHERE ativo) AS total_no_filtro,
-                COUNT(*) FILTER (WHERE ativo AND ia_ativa <> $3) AS a_alterar,
-                COUNT(*) FILTER (WHERE ativo AND ia_ativa = $3) AS ja_no_estado,
-                COUNT(*) FILTER (WHERE NOT ativo) AS ignorados_inativos
-           FROM oraculo_contato
-          WHERE ",
-        filtro_da_busca!()
+                COUNT(*) FILTER (WHERE ativo AND NOT na_lista AND ia_ativa <> $3) AS a_alterar,
+                COUNT(*) FILTER (WHERE ativo AND NOT na_lista AND ia_ativa = $3) AS ja_no_estado,
+                COUNT(*) FILTER (WHERE NOT ativo) AS ignorados_inativos,
+                COUNT(*) FILTER (WHERE ativo AND na_lista) AS na_lista_branca
+           FROM (SELECT c.ativo, c.ia_ativa, ",
+        crate::contato_na_lista_branca!(),
+        " AS na_lista
+                   FROM oraculo_contato c
+                  WHERE ",
+        filtro_da_busca!(),
+        ") t"
     );
-    let (total_no_filtro, a_alterar, ja_no_estado, ignorados_inativos) =
-        sqlx::query_as::<_, (i64, i64, i64, i64)>(sql)
+    let (total_no_filtro, a_alterar, ja_no_estado, ignorados_inativos, na_lista_branca) =
+        sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(sql)
             .bind(ctx.tenant_id)
             .bind(busca)
             .bind(alvo)
@@ -680,6 +704,7 @@ pub async fn ia_em_lote(
         a_alterar,
         ja_no_estado,
         ignorados_inativos,
+        na_lista_branca,
     };
 
     if contagem.a_alterar > teto {
@@ -693,10 +718,12 @@ pub async fn ia_em_lote(
     }
 
     let sql = concat!(
-        "UPDATE oraculo_contato SET ia_ativa = $3
+        "UPDATE oraculo_contato c SET ia_ativa = $3
           WHERE ",
         filtro_da_busca!(),
-        " AND ativo AND ia_ativa <> $3
+        " AND ativo AND ia_ativa <> $3 AND NOT ",
+        crate::contato_na_lista_branca!(),
+        "
       RETURNING id"
     );
     let mut alterados: Vec<i32> = sqlx::query_scalar::<_, i32>(sql)

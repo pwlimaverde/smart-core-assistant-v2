@@ -1598,6 +1598,9 @@ service AdminService {
   // F6 — ativar/desativar a IA de todos os contatos da busca, em dois passos
   // (simulação e confirmação com o número esperado). Escopo `clientes:write`.
   rpc DefinirIaDosContatosEmLote(DefinirIaDosContatosEmLoteRequest) returns (DefinirIaDosContatosEmLoteResponse);
+  // A1 (plano 44) — lista branca a partir do contato, em dois passos
+  // (simulação e confirmação). Escopo `operacional:admin`.
+  rpc DefinirListaBrancaDoContato(DefinirListaBrancaDoContatoRequest) returns (DefinirListaBrancaDoContatoResponse);
   rpc DefinirBotDaConversa(DefinirBotDaConversaRequest) returns (DefinirBotDaConversaResponse);
   // B6 (N9/E4): abrir a conversa e chegar ao fim dela marca o que o contato mandou.
   rpc MarcarAtendimentoLido(MarcarAtendimentoLidoRequest) returns (MarcarAtendimentoLidoResponse);
@@ -1824,6 +1827,30 @@ message MyContato {
   // para a miniatura da lista. Vazia sem imagem, sem permissão de ver
   // conversas (ou o fluxo daquela conversa) ou com o storage fora do ar.
   string miniatura_url = 14;
+  // A1 (plano 44) — o número está na lista branca ("Números ignorados"): as
+  // mensagens dele são descartadas na entrada, sem atendimento, IA nem
+  // pesquisa. `optional`: servidor anterior não manda, e o app trata a
+  // ausência como "fora da lista".
+  optional bool na_lista_branca = 15;
+}
+
+// A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`
+// vem das claims; o servidor resolve o telefone e a entrada da lista.
+message DefinirListaBrancaDoContatoRequest {
+  int32 contato_id = 1;
+  bool na_lista = 2;
+  // true = só devolve o estado atual e quantos atendimentos abertos o contato
+  // tem (texto do diálogo de confirmação); não altera nada.
+  bool simulacao = 3;
+}
+
+message DefinirListaBrancaDoContatoResponse {
+  // Estado depois do pedido (na simulação, o estado atual).
+  bool na_lista = 1;
+  // Atendimentos abertos do contato: continuam no quadro.
+  int32 atendimentos_abertos = 2;
+  // true só quando o banco mudou.
+  bool alterado = 3;
 }
 
 // F2 — liga ou desliga a IA de um contato. O `tenant_id` vem das claims.
@@ -1860,6 +1887,9 @@ message DefinirIaDosContatosEmLoteResponse {
   int32 ja_no_estado = 5;
   // Inativos que casam com a busca: ficam fora do lote.
   int32 ignorados_inativos = 6;
+  // A1 (plano 44) — ativos na lista branca que casam com a busca: ficam fora
+  // do lote. total_no_filtro = a_alterar + ja_no_estado + na_lista_branca.
+  int32 na_lista_branca = 7;
 }
 
 // --- N9 E13: campos do cartao de atendimento -----------------------------

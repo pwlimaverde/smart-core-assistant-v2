@@ -93,6 +93,12 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         contact_id: Option<i32>,
     ) -> Result<WhiteList, DbError> {
         ctx.exigir_qualquer(&["operacional:admin", "tenant:admin"])?;
+        // A-D9 (plano 44): sem contato informado, vincula ao contato do mesmo
+        // telefone (com ou sem o nono dígito), se houver exatamente um.
+        let contact_id = match contact_id {
+            Some(id) => Some(id),
+            None => contato_unico_do_telefone(tx, ctx, phone_number).await?,
+        };
         let row = sqlx::query_as!(
             WhiteList,
             r#"INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number, contact_id)
@@ -222,4 +228,222 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         .await?;
         Ok(r.rows_affected() > 0)
     }
+}
+
+/// A1 (plano 44) — a condição "o contato `c` está na lista branca", para
+/// consultas sobre `oraculo_contato c`: uma entrada valendo (ativa e não
+/// excluída) ligada ao contato, ou com o telefone dele em qualquer das formas
+/// (com ou sem o nono dígito, `telefone_variante` da migration 0060). É a
+/// mesma regra da ingestão, que casa pelas variantes.
+#[macro_export]
+macro_rules! contato_na_lista_branca {
+    () => {
+        "EXISTS (SELECT 1 FROM whatsapp_whitelist w
+                  WHERE w.tenant_id = c.tenant_id
+                    AND w.active AND w.excluido_em IS NULL
+                    AND (w.contact_id = c.id
+                         OR w.phone_number = c.telefone
+                         OR w.phone_number = telefone_variante(c.telefone)))"
+    };
+}
+
+/// A-D9 — o único contato não excluído do tenant com este telefone (ou a
+/// variante do nono dígito). `None` sem contato ou com mais de um: na dúvida
+/// não se vincula, e o selo da tela casa pelo telefone.
+async fn contato_unico_do_telefone(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    telefone: &str,
+) -> Result<Option<i32>, DbError> {
+    let ids: Vec<i32> = sqlx::query_scalar::<_, i32>(
+        r#"SELECT id FROM oraculo_contato
+            WHERE tenant_id = $1 AND excluido_em IS NULL
+              AND telefone = ANY($2::text[])
+            LIMIT 2"#,
+    )
+    .bind(ctx.tenant_id)
+    .bind(domain_whatsapp::telefone::variantes(telefone))
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(match ids.as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    })
+}
+
+/// A1 — o estado da lista branca de um contato depois do pedido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct EstadoListaBranca {
+    /// O contato está (ou ficou) na lista branca.
+    pub na_lista: bool,
+    /// Atendimentos abertos do contato: continuam no quadro (A-D8), e o
+    /// diálogo da tela avisa quantos são.
+    pub atendimentos_abertos: i64,
+    /// `true` só quando o banco mudou (não na simulação nem quando o contato
+    /// já estava no estado pedido).
+    pub alterado: bool,
+}
+
+/// A1 (plano 44) — põe o contato na lista branca ou o tira dela.
+///
+/// - `na_lista = true`: reativa a entrada que já existe para o contato (por
+///   `contact_id` ou pelo telefone em qualquer forma) ou cria uma, com o
+///   telefone e o nome do contato e o `contact_id` preenchido;
+/// - `na_lista = false`: desativa (`active = false`) todas as entradas do
+///   contato, sem apagar — a memória de que o número esteve fora fica (A-D7);
+/// - `simulacao`: não altera nada; devolve o estado atual e os atendimentos
+///   abertos, que é o texto do diálogo de confirmação.
+///
+/// Idempotente: pedir o estado em que o contato já está devolve
+/// `alterado = false`. `None` quando o contato não existe, está excluído ou é
+/// de outro tenant — os três respondem igual. Exige `operacional:admin` ou
+/// `tenant:admin` (A-D5): ignorar um número cala o atendimento dele para
+/// todos. Nada de telefone ou nome no span.
+#[tracing::instrument(skip_all, fields(contato_id = contato_id, na_lista = na_lista, simulacao = simulacao))]
+pub async fn definir_para_contato(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    na_lista: bool,
+    simulacao: bool,
+) -> Result<Option<EstadoListaBranca>, DbError> {
+    ctx.exigir_qualquer(&["operacional:admin", "tenant:admin"])?;
+
+    let contato = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
+        r#"SELECT telefone, nome_contato, nome_perfil_whatsapp
+             FROM oraculo_contato
+            WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL"#,
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((telefone, nome, perfil)) = contato else {
+        return Ok(None);
+    };
+    let telefone = telefone.unwrap_or_default();
+
+    let (atual, atendimentos_abertos) = sqlx::query_as::<_, (bool, i64)>(concat!(
+        "SELECT ",
+        contato_na_lista_branca!(),
+        ",
+                (SELECT COUNT(*) FROM oraculo_atendimento a
+                  WHERE a.tenant_id = c.tenant_id AND a.contato_id = c.id
+                    AND a.excluido_em IS NULL
+                    AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado'))
+           FROM oraculo_contato c
+          WHERE c.tenant_id = $1 AND c.id = $2"
+    ))
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    if simulacao || atual == na_lista {
+        return Ok(Some(EstadoListaBranca {
+            na_lista: atual,
+            atendimentos_abertos,
+            alterado: false,
+        }));
+    }
+
+    if na_lista {
+        // Entrada viva do contato: a ligada a ele primeiro, depois a do
+        // telefone. O índice único (tenant, telefone) das vivas impede duas.
+        let existente: Option<i32> = sqlx::query_scalar::<_, i32>(
+            r#"SELECT id FROM whatsapp_whitelist
+                WHERE tenant_id = $1 AND excluido_em IS NULL
+                  AND (contact_id = $2
+                       OR ($3 <> '' AND (phone_number = $3
+                                         OR phone_number = telefone_variante($3))))
+                ORDER BY (contact_id IS NOT DISTINCT FROM $2) DESC, id
+                LIMIT 1"#,
+        )
+        .bind(ctx.tenant_id)
+        .bind(contato_id)
+        .bind(&telefone)
+        .fetch_optional(&mut **tx)
+        .await?;
+        match existente {
+            Some(id) => {
+                sqlx::query(
+                    r#"UPDATE whatsapp_whitelist
+                          SET active = true, contact_id = COALESCE(contact_id, $3)
+                        WHERE tenant_id = $1 AND id = $2"#,
+                )
+                .bind(ctx.tenant_id)
+                .bind(id)
+                .bind(contato_id)
+                .execute(&mut **tx)
+                .await?;
+            }
+            None => {
+                if telefone.is_empty() {
+                    // Sem telefone não há o que a ingestão comparar.
+                    return Ok(None);
+                }
+                let rotulo: String = nome
+                    .filter(|n| !n.trim().is_empty())
+                    .or(perfil.filter(|n| !n.trim().is_empty()))
+                    .unwrap_or_else(|| telefone.clone())
+                    .chars()
+                    .take(100)
+                    .collect();
+                sqlx::query(
+                    r#"INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number, contact_id)
+                       VALUES ($1, $2, $3, $4)"#,
+                )
+                .bind(ctx.tenant_id)
+                .bind(rotulo)
+                .bind(&telefone)
+                .bind(contato_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(DbError::from_sqlx_unique)?;
+            }
+        }
+    } else {
+        sqlx::query(
+            r#"UPDATE whatsapp_whitelist
+                  SET active = false
+                WHERE tenant_id = $1 AND excluido_em IS NULL AND active
+                  AND (contact_id = $2
+                       OR ($3 <> '' AND (phone_number = $3
+                                         OR phone_number = telefone_variante($3))))"#,
+        )
+        .bind(ctx.tenant_id)
+        .bind(contato_id)
+        .bind(&telefone)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    Ok(Some(EstadoListaBranca {
+        na_lista,
+        atendimentos_abertos,
+        alterado: true,
+    }))
+}
+
+/// A-D9 — vincula ao contato recém-criado a entrada da lista sem contato
+/// que tem o mesmo telefone (em qualquer forma). Chamado por quem cria o
+/// contato de propósito (`criar_manual`).
+pub async fn vincular_entrada_orfa(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    telefone: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        r#"UPDATE whatsapp_whitelist
+              SET contact_id = $2
+            WHERE tenant_id = $1 AND contact_id IS NULL AND excluido_em IS NULL
+              AND (phone_number = $3 OR phone_number = telefone_variante($3))"#,
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(telefone)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

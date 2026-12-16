@@ -172,6 +172,16 @@ pub trait ClienteStore: Send + Sync {
         habilitado: bool,
     ) -> Result<bool, DbError>;
 
+    /// A1 (plano 44) — põe o contato na lista branca ou o tira dela (ver
+    /// `whitelist::definir_para_contato`). `None` = não achou no tenant.
+    async fn definir_lista_branca_do_contato(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        na_lista: bool,
+        simulacao: bool,
+    ) -> Result<Option<infrastructure_postgres::integracoes::whitelist::EstadoListaBranca>, DbError>;
+
     /// F6 — liga ou desliga a IA de todos os contatos da busca, numa
     /// transação (ver `contatos::ia_em_lote`). `busca` owned pelo `automock`.
     async fn definir_ia_em_lote(

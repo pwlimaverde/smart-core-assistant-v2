@@ -470,6 +470,7 @@ async fn main() -> anyhow::Result<()> {
     let s_contato_update = state_clone.clone();
     let s_contato_ativo = state_clone.clone();
     let s_contato_ia = state_clone.clone();
+    let s_contato_lista_branca = state_clone.clone();
     let s_contato_ia_lote = state_clone.clone();
     let s_excluir_item = state_clone.clone();
     let s_item_ativo = state_clone.clone();
@@ -1402,6 +1403,17 @@ async fn main() -> anyhow::Result<()> {
             Box::pin(async move {
                 handler_definir_ia_do_contato(state.cliente.as_ref(), state.audit.as_ref(), env)
                     .await
+            })
+        })
+        .route("DefinirListaBrancaDoContato", move |env| {
+            let state = s_contato_lista_branca.clone();
+            Box::pin(async move {
+                handler_definir_lista_branca_do_contato(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
             })
         })
         .route("DefinirContatoAtivo", move |env| {
@@ -7938,6 +7950,100 @@ async fn handler_definir_ia_do_contato(
     }
 }
 
+/// A1 (plano 44) — põe o contato na lista branca ou o tira dela
+/// (`DefinirListaBrancaDoContato`).
+///
+/// Dois passos, como o lote de IA: `simulacao = true` só devolve o estado e
+/// quantos atendimentos abertos o contato tem (o texto do diálogo). Contato
+/// inexistente, excluído ou de outro tenant responde igual. A auditoria
+/// `contato.lista_branca_alterada` sai só quando algo mudou, sem telefone nem
+/// nome (o IP fica `NULL`, como nas demais trilhas do `data_postgres`).
+#[tracing::instrument(
+    skip_all,
+    fields(
+        rpc = "DefinirListaBrancaDoContato",
+        tenant_id = %env.tenant_id,
+        na_lista = tracing::field::Empty,
+        simulacao = tracing::field::Empty,
+    )
+)]
+async fn handler_definir_lista_branca_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let id = payload
+        .get("contato_id")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .unwrap_or(0);
+    if id <= 0 {
+        return erro(
+            error_core::AppError::Validation("contato não informado".into()),
+            &env,
+        );
+    }
+    let Some(na_lista) = payload.get("na_lista").and_then(|v| v.as_bool()) else {
+        return erro(
+            error_core::AppError::Validation("na_lista ausente".into()),
+            &env,
+        );
+    };
+    let simulacao = payload
+        .get("simulacao")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let span = tracing::Span::current();
+    span.record("na_lista", na_lista);
+    span.record("simulacao", simulacao);
+
+    let ctx = contexto_do_envelope(&env);
+    match store
+        .definir_lista_branca_do_contato(&ctx, id, na_lista, simulacao)
+        .await
+    {
+        Ok(Some(estado)) => {
+            if estado.alterado {
+                audit
+                    .publish(
+                        &env,
+                        "contato.lista_branca_alterada",
+                        if estado.na_lista {
+                            format!("Contato {id} ADICIONADO à lista branca")
+                        } else {
+                            format!("Contato {id} RETIRADO da lista branca")
+                        },
+                        serde_json::json!({
+                            "contato_id": id,
+                            "na_lista": estado.na_lista,
+                            "atendimentos_abertos": estado.atendimentos_abertos,
+                        }),
+                    )
+                    .await;
+            }
+            ok_reply(
+                &env,
+                "DefinirListaBrancaDoContatoReply",
+                serde_json::json!({
+                    "na_lista": estado.na_lista,
+                    "atendimentos_abertos": estado.atendimentos_abertos,
+                    "alterado": estado.alterado,
+                }),
+            )
+        }
+        // Inexistente, excluído ou de outro tenant: a mesma resposta.
+        Ok(None) => erro(
+            error_core::AppError::Validation("contato não encontrado".into()),
+            &env,
+        ),
+        Err(e) => {
+            tracing::warn!(error_code = %e.code(), "falha ao alterar a lista branca do contato");
+            erro(e.into(), &env)
+        }
+    }
+}
+
 /// F6 — limite do texto da busca no lote, igual ao que a tela aceita.
 const LIMITE_BUSCA_IA_LOTE: usize = 100;
 
@@ -7955,6 +8061,7 @@ fn json_do_lote(
         "a_alterar": a_alterar,
         "ja_no_estado": c.ja_no_estado,
         "ignorados_inativos": c.ignorados_inativos,
+        "na_lista_branca": c.na_lista_branca,
     })
 }
 
@@ -7982,6 +8089,7 @@ fn json_do_lote(
         a_alterar = tracing::field::Empty,
         ja_no_estado = tracing::field::Empty,
         ignorados_inativos = tracing::field::Empty,
+        na_lista_branca = tracing::field::Empty,
         aplicado = tracing::field::Empty,
     )
 )]
@@ -8054,6 +8162,7 @@ async fn handler_definir_ia_em_lote(
         span.record("a_alterar", a_alterar);
         span.record("ja_no_estado", c.ja_no_estado);
         span.record("ignorados_inativos", c.ignorados_inativos);
+        span.record("na_lista_branca", c.na_lista_branca);
         span.record("aplicado", aplicado);
     };
 
@@ -8109,6 +8218,7 @@ async fn handler_definir_ia_em_lote(
                             "a_alterar": a_alterar,
                             "ja_no_estado": contagem.ja_no_estado,
                             "ignorados_inativos": contagem.ignorados_inativos,
+                            "na_lista_branca": contagem.na_lista_branca,
                             "contato_ids": alterados,
                         }),
                     )
@@ -16443,6 +16553,181 @@ mod tests_ia_do_contato_unit {
     }
 }
 
+/// A1 (plano 44) — `DefinirListaBrancaDoContato`: validação, simulação sem
+/// auditoria, auditoria só quando muda e sem PII, e a mesma resposta para
+/// contato inexistente ou de outro tenant.
+#[cfg(test)]
+mod tests_lista_branca_do_contato_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockClienteStore};
+    use infrastructure_postgres::integracoes::whitelist::EstadoListaBranca;
+
+    fn envelope(payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: "DefinirListaBrancaDoContato".to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            auth_user_id: 7,
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    fn corpo(resp: &Envelope) -> serde_json::Value {
+        serde_json::from_slice(&resp.payload).unwrap()
+    }
+
+    #[tokio::test]
+    async fn na_lista_ausente_e_erro_de_contrato_sem_tocar_o_banco() {
+        let mut store = MockClienteStore::new();
+        store.expect_definir_lista_branca_do_contato().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "contato_id": 5 })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.error.unwrap().code, "VALIDATION_FAILED");
+    }
+
+    #[tokio::test]
+    async fn contato_ausente_e_recusado() {
+        let mut store = MockClienteStore::new();
+        store.expect_definir_lista_branca_do_contato().never();
+        let audit = MockAuditPort::new();
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "na_lista": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    #[tokio::test]
+    async fn simulacao_devolve_estado_sem_auditar() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_lista_branca_do_contato()
+            .withf(|_, id, na_lista, simulacao| *id == 5 && *na_lista && *simulacao)
+            .times(1)
+            .returning(|_, _, _, _| {
+                Ok(Some(EstadoListaBranca {
+                    na_lista: false,
+                    atendimentos_abertos: 2,
+                    alterado: false,
+                }))
+            });
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "contato_id": 5, "na_lista": true, "simulacao": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c = corpo(&resp);
+        assert_eq!(c["na_lista"], false);
+        assert_eq!(c["atendimentos_abertos"], 2);
+        assert_eq!(c["alterado"], false);
+    }
+
+    #[tokio::test]
+    async fn adicionar_grava_e_audita_uma_vez_sem_pii() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_lista_branca_do_contato()
+            .withf(|_, id, na_lista, simulacao| *id == 5 && *na_lista && !*simulacao)
+            .times(1)
+            .returning(|_, _, _, _| {
+                Ok(Some(EstadoListaBranca {
+                    na_lista: true,
+                    atendimentos_abertos: 1,
+                    alterado: true,
+                }))
+            });
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, meta| {
+                evento == "contato.lista_branca_alterada"
+                    && meta["contato_id"] == 5
+                    && meta["na_lista"] == true
+                    && meta["atendimentos_abertos"] == 1
+                    && meta.as_object().map(|m| m.len()) == Some(3)
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "contato_id": 5, "na_lista": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        assert_eq!(corpo(&resp)["alterado"], true);
+    }
+
+    #[tokio::test]
+    async fn sem_mudanca_nao_audita() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_lista_branca_do_contato()
+            .times(1)
+            .returning(|_, _, _, _| {
+                Ok(Some(EstadoListaBranca {
+                    na_lista: false,
+                    atendimentos_abertos: 0,
+                    alterado: false,
+                }))
+            });
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "contato_id": 5, "na_lista": false })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    #[tokio::test]
+    async fn inexistente_ou_de_outro_tenant_responde_igual() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_lista_branca_do_contato()
+            .times(1)
+            .returning(|_, _, _, _| Ok(None));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_definir_lista_branca_do_contato(
+            &store,
+            &audit,
+            envelope(serde_json::json!({ "contato_id": 99, "na_lista": true })),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert!(resp.error.unwrap().message.contains("não encontrado"));
+    }
+}
+
 /// F6 — `DefinirIaDosContatosEmLote`: validação, dois passos, teto e uma
 /// auditoria por lote aplicado (nenhuma na simulação, na divergência ou sem
 /// ninguém alterado).
@@ -16465,10 +16750,11 @@ mod tests_ia_em_lote_unit {
 
     fn contagem(a_alterar: i64) -> ContagemIaLote {
         ContagemIaLote {
-            total_no_filtro: a_alterar + 5,
+            total_no_filtro: a_alterar + 5 + 1,
             a_alterar,
             ja_no_estado: 5,
             ignorados_inativos: 2,
+            na_lista_branca: 1,
         }
     }
 
@@ -16525,7 +16811,9 @@ mod tests_ia_em_lote_unit {
         assert_eq!(c["a_alterar"], 37);
         assert_eq!(c["ja_no_estado"], 5);
         assert_eq!(c["ignorados_inativos"], 2);
-        assert_eq!(c["total_no_filtro"], 42);
+        // A1 (plano 44): quem está na lista branca vem à parte.
+        assert_eq!(c["na_lista_branca"], 1);
+        assert_eq!(c["total_no_filtro"], 43);
     }
 
     #[tokio::test]
