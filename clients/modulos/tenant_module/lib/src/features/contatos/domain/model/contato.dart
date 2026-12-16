@@ -34,6 +34,10 @@ class Contato {
   /// pesquisa. O `iaAtiva` guardado não muda enquanto ele está na lista.
   final bool naListaBranca;
 
+  /// D2 (plano 44) — de onde o contato veio: `mensagem`, `manual`,
+  /// `agenda_whatsapp`, `arquivo`. Vazio = legado.
+  final String origem;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -47,6 +51,7 @@ class Contato {
     this.iaAtiva = true,
     this.miniaturaUrl = '',
     this.naListaBranca = false,
+    this.origem = '',
   });
 
   /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
@@ -69,6 +74,7 @@ class Contato {
     iaAtiva: iaAtiva ?? this.iaAtiva,
     miniaturaUrl: miniaturaUrl,
     naListaBranca: naListaBranca ?? this.naListaBranca,
+    origem: origem,
   );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,

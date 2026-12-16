@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:return_success_or_error/return_success_or_error.dart';
+
+import '../model/importacao.dart';
 
 final class ListarContatosParameters extends Parameters {
   /// Vazio = sem filtro. O servidor casa contra nome, telefone e nome de
@@ -96,4 +100,42 @@ final class DefinirListaBrancaParameters extends Parameters {
     required this.naLista,
     this.simulacao = false,
   });
+}
+
+/// D2 (plano 44) — prévia ou confirmação de um arquivo de contatos.
+///
+/// O conteúdo vai já sem as fotos do vCard. A confirmação reenvia o mesmo
+/// arquivo com o [esperado] e o [conteudoSha256] que a prévia devolveu.
+final class ImportarArquivoParameters extends Parameters {
+  final String nomeArquivo;
+  final Uint8List conteudo;
+  final bool simulacao;
+  final int esperado;
+  final String conteudoSha256;
+  final bool iaAtiva;
+  final bool naoRenomearDeClientes;
+  final MapeamentoColunas? mapeamento;
+
+  const ImportarArquivoParameters({
+    required this.nomeArquivo,
+    required this.conteudo,
+    required this.simulacao,
+    this.esperado = 0,
+    this.conteudoSha256 = '',
+    this.iaAtiva = false,
+    this.naoRenomearDeClientes = false,
+    this.mapeamento,
+  });
+}
+
+/// D2 — a lista de lotes de importação.
+final class ListarImportacoesParameters extends Parameters {
+  const ListarImportacoesParameters();
+}
+
+/// D2 — desfazer um lote.
+final class DesfazerImportacaoParameters extends Parameters {
+  final int importacaoId;
+
+  const DesfazerImportacaoParameters({required this.importacaoId});
 }

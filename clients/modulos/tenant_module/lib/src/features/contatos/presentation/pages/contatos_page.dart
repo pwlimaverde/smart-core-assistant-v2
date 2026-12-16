@@ -12,6 +12,8 @@ import '../../domain/model/contato.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
+import '../widgets/dialogo_importacoes.dart';
+import '../widgets/dialogo_importar_arquivo.dart';
 import '../widgets/dialogo_lista_branca.dart';
 
 /// Contatos do tenant — quem fala com a empresa pelo WhatsApp.
@@ -65,6 +67,22 @@ class _ContatosPageState extends State<ContatosPage> {
       title: 'Contatos',
       drawer: const TenantDrawer(),
       actions: [
+        // D2 (plano 44) — importar arquivo .vcf/.csv e o histórico de lotes.
+        // Importar contatos de terceiros em massa é do administrador.
+        if (sessaoPodeAlterar('/tenant/contatos/importar')) ...[
+          IconButton(
+            key: const ValueKey('importar-arquivo'),
+            icon: const Icon(Icons.upload_file),
+            tooltip: 'Importar arquivo (.vcf ou .csv)',
+            onPressed: () => abrirImportacaoDeArquivo(context, _controller),
+          ),
+          IconButton(
+            key: const ValueKey('importacoes'),
+            icon: const Icon(Icons.history),
+            tooltip: 'Importações',
+            onPressed: () => abrirImportacoes(context, _controller),
+          ),
+        ],
         IconButton(
           icon: const Icon(Icons.refresh),
           tooltip: 'Recarregar',
@@ -208,6 +226,16 @@ class _LinhaContato extends StatelessWidget {
                       _Etiqueta(
                         texto: 'Sem cadastro',
                         cor: context.colors.warning,
+                      ),
+                    ],
+                    // D2 (plano 44) — contato que veio de importação.
+                    if (item.origem == 'arquivo' ||
+                        item.origem == 'agenda_whatsapp') ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      _Etiqueta(
+                        key: ValueKey('selo-origem-${item.id}'),
+                        texto: item.origem == 'arquivo' ? 'Arquivo' : 'Agenda',
+                        cor: muted,
                       ),
                     ],
                     // A2 (plano 44) — o sistema ignora este número.

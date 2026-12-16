@@ -58,6 +58,9 @@ const Map<String, List<String>?> escoposParaAbrir = {
 /// usuários já são só do admin; aplicativos conectados são da própria pessoa).
 const Map<String, List<String>> escoposParaAlterar = {
   '/tenant/contatos': ['clientes:write'],
+  // D2 (plano 44) — ImportarContatosDeArquivo: importar contatos de terceiros
+  // em massa é do administrador da conexão.
+  '/tenant/contatos/importar': ['operacional:admin'],
   '/tenant/clientes': ['clientes:write'],
   '/tenant/equipe': ['operacional:admin'],
   '/tenant/fluxos': ['kanban:admin'],

@@ -452,6 +452,27 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<ImportarArquivoUsecase>(
+      () => ImportarArquivoUsecase(
+        repository: ImportarArquivoRepository(
+          datasource: ImportarArquivoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    i.lazySingleton<ListarImportacoesUsecase>(
+      () => ListarImportacoesUsecase(
+        repository: ListarImportacoesRepository(
+          datasource: ListarImportacoesDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    i.lazySingleton<DesfazerImportacaoUsecase>(
+      () => DesfazerImportacaoUsecase(
+        repository: DesfazerImportacaoRepository(
+          datasource: DesfazerImportacaoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
 
     // ── pagamento da assinatura (pós-login) ───────────────────────────────
     i.lazySingleton<QuitarAssinaturaUsecase>(

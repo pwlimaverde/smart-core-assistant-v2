@@ -4237,6 +4237,7 @@ const MyContato$json = {
       '10': 'naListaBranca',
       '17': true
     },
+    {'1': 'origem', '3': 16, '4': 1, '5': 9, '10': 'origem'},
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -4254,8 +4255,293 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'gJUgVjYXJnbxIaCghzZWdtZW50bxgKIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZXMYCyAB'
     'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJsEh4KCGlhX2F0aXZhGA'
     '0gASgISABSB2lhQXRpdmGIAQESIwoNbWluaWF0dXJhX3VybBgOIAEoCVIMbWluaWF0dXJhVXJs'
-    'EisKD25hX2xpc3RhX2JyYW5jYRgPIAEoCEgBUg1uYUxpc3RhQnJhbmNhiAEBQgsKCV9pYV9hdG'
-    'l2YUISChBfbmFfbGlzdGFfYnJhbmNh');
+    'EisKD25hX2xpc3RhX2JyYW5jYRgPIAEoCEgBUg1uYUxpc3RhQnJhbmNhiAEBEhYKBm9yaWdlbR'
+    'gQIAEoCVIGb3JpZ2VtQgsKCV9pYV9hdGl2YUISChBfbmFfbGlzdGFfYnJhbmNh');
+
+@$core.Deprecated('Use mapeamentoDeColunasDescriptor instead')
+const MapeamentoDeColunas$json = {
+  '1': 'MapeamentoDeColunas',
+  '2': [
+    {'1': 'coluna_nome', '3': 1, '4': 1, '5': 5, '10': 'colunaNome'},
+    {'1': 'coluna_sobrenome', '3': 2, '4': 1, '5': 5, '10': 'colunaSobrenome'},
+    {'1': 'colunas_telefone', '3': 3, '4': 3, '5': 5, '10': 'colunasTelefone'},
+  ],
+};
+
+/// Descriptor for `MapeamentoDeColunas`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List mapeamentoDeColunasDescriptor = $convert.base64Decode(
+    'ChNNYXBlYW1lbnRvRGVDb2x1bmFzEh8KC2NvbHVuYV9ub21lGAEgASgFUgpjb2x1bmFOb21lEi'
+    'kKEGNvbHVuYV9zb2JyZW5vbWUYAiABKAVSD2NvbHVuYVNvYnJlbm9tZRIpChBjb2x1bmFzX3Rl'
+    'bGVmb25lGAMgAygFUg9jb2x1bmFzVGVsZWZvbmU=');
+
+@$core.Deprecated('Use importarContatosDeArquivoRequestDescriptor instead')
+const ImportarContatosDeArquivoRequest$json = {
+  '1': 'ImportarContatosDeArquivoRequest',
+  '2': [
+    {'1': 'nome_arquivo', '3': 1, '4': 1, '5': 9, '10': 'nomeArquivo'},
+    {'1': 'conteudo', '3': 2, '4': 1, '5': 12, '10': 'conteudo'},
+    {'1': 'simulacao', '3': 3, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'esperado', '3': 4, '4': 1, '5': 5, '10': 'esperado'},
+    {'1': 'conteudo_sha256', '3': 5, '4': 1, '5': 9, '10': 'conteudoSha256'},
+    {'1': 'ia_ativa', '3': 6, '4': 1, '5': 8, '10': 'iaAtiva'},
+    {
+      '1': 'nao_renomear_de_clientes',
+      '3': 7,
+      '4': 1,
+      '5': 8,
+      '10': 'naoRenomearDeClientes'
+    },
+    {
+      '1': 'mapeamento',
+      '3': 8,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.MapeamentoDeColunas',
+      '10': 'mapeamento'
+    },
+  ],
+};
+
+/// Descriptor for `ImportarContatosDeArquivoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List importarContatosDeArquivoRequestDescriptor = $convert.base64Decode(
+    'CiBJbXBvcnRhckNvbnRhdG9zRGVBcnF1aXZvUmVxdWVzdBIhCgxub21lX2FycXVpdm8YASABKA'
+    'lSC25vbWVBcnF1aXZvEhoKCGNvbnRldWRvGAIgASgMUghjb250ZXVkbxIcCglzaW11bGFjYW8Y'
+    'AyABKAhSCXNpbXVsYWNhbxIaCghlc3BlcmFkbxgEIAEoBVIIZXNwZXJhZG8SJwoPY29udGV1ZG'
+    '9fc2hhMjU2GAUgASgJUg5jb250ZXVkb1NoYTI1NhIZCghpYV9hdGl2YRgGIAEoCFIHaWFBdGl2'
+    'YRI3ChhuYW9fcmVub21lYXJfZGVfY2xpZW50ZXMYByABKAhSFW5hb1Jlbm9tZWFyRGVDbGllbn'
+    'RlcxJQCgptYXBlYW1lbnRvGAggASgLMjAuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVzLk1h'
+    'cGVhbWVudG9EZUNvbHVuYXNSCm1hcGVhbWVudG8=');
+
+@$core.Deprecated('Use contagensDeImportacaoDescriptor instead')
+const ContagensDeImportacao$json = {
+  '1': 'ContagensDeImportacao',
+  '2': [
+    {'1': 'novos', '3': 1, '4': 1, '5': 5, '10': 'novos'},
+    {'1': 'nomes_a_atualizar', '3': 2, '4': 1, '5': 5, '10': 'nomesAAtualizar'},
+    {'1': 'sem_alteracao', '3': 3, '4': 1, '5': 5, '10': 'semAlteracao'},
+    {'1': 'excluidos_antes', '3': 4, '4': 1, '5': 5, '10': 'excluidosAntes'},
+    {'1': 'na_lista_branca', '3': 5, '4': 1, '5': 5, '10': 'naListaBranca'},
+    {'1': 'sem_telefone', '3': 6, '4': 1, '5': 5, '10': 'semTelefone'},
+    {'1': 'duplicados', '3': 7, '4': 1, '5': 5, '10': 'duplicados'},
+    {
+      '1': 'nomes_de_clientes_a_atualizar',
+      '3': 8,
+      '4': 1,
+      '5': 5,
+      '10': 'nomesDeClientesAAtualizar'
+    },
+    {'1': 'so_nome_de_perfil', '3': 9, '4': 1, '5': 5, '10': 'soNomeDePerfil'},
+    {'1': 'grupos_e_outros', '3': 10, '4': 1, '5': 5, '10': 'gruposEOutros'},
+    {'1': 'acima_do_teto', '3': 11, '4': 1, '5': 5, '10': 'acimaDoTeto'},
+    {'1': 'a_aplicar', '3': 12, '4': 1, '5': 5, '10': 'aAplicar'},
+  ],
+};
+
+/// Descriptor for `ContagensDeImportacao`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List contagensDeImportacaoDescriptor = $convert.base64Decode(
+    'ChVDb250YWdlbnNEZUltcG9ydGFjYW8SFAoFbm92b3MYASABKAVSBW5vdm9zEioKEW5vbWVzX2'
+    'FfYXR1YWxpemFyGAIgASgFUg9ub21lc0FBdHVhbGl6YXISIwoNc2VtX2FsdGVyYWNhbxgDIAEo'
+    'BVIMc2VtQWx0ZXJhY2FvEicKD2V4Y2x1aWRvc19hbnRlcxgEIAEoBVIOZXhjbHVpZG9zQW50ZX'
+    'MSJgoPbmFfbGlzdGFfYnJhbmNhGAUgASgFUg1uYUxpc3RhQnJhbmNhEiEKDHNlbV90ZWxlZm9u'
+    'ZRgGIAEoBVILc2VtVGVsZWZvbmUSHgoKZHVwbGljYWRvcxgHIAEoBVIKZHVwbGljYWRvcxJACh'
+    '1ub21lc19kZV9jbGllbnRlc19hX2F0dWFsaXphchgIIAEoBVIZbm9tZXNEZUNsaWVudGVzQUF0'
+    'dWFsaXphchIpChFzb19ub21lX2RlX3BlcmZpbBgJIAEoBVIOc29Ob21lRGVQZXJmaWwSJgoPZ3'
+    'J1cG9zX2Vfb3V0cm9zGAogASgFUg1ncnVwb3NFT3V0cm9zEiIKDWFjaW1hX2RvX3RldG8YCyAB'
+    'KAVSC2FjaW1hRG9UZXRvEhsKCWFfYXBsaWNhchgMIAEoBVIIYUFwbGljYXI=');
+
+@$core.Deprecated('Use erroDeLinhaDescriptor instead')
+const ErroDeLinha$json = {
+  '1': 'ErroDeLinha',
+  '2': [
+    {'1': 'linha', '3': 1, '4': 1, '5': 5, '10': 'linha'},
+    {'1': 'motivo', '3': 2, '4': 1, '5': 9, '10': 'motivo'},
+  ],
+};
+
+/// Descriptor for `ErroDeLinha`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List erroDeLinhaDescriptor = $convert.base64Decode(
+    'CgtFcnJvRGVMaW5oYRIUCgVsaW5oYRgBIAEoBVIFbGluaGESFgoGbW90aXZvGAIgASgJUgZtb3'
+    'Rpdm8=');
+
+@$core.Deprecated('Use linhaDeAmostraDescriptor instead')
+const LinhaDeAmostra$json = {
+  '1': 'LinhaDeAmostra',
+  '2': [
+    {'1': 'celulas', '3': 1, '4': 3, '5': 9, '10': 'celulas'},
+  ],
+};
+
+/// Descriptor for `LinhaDeAmostra`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List linhaDeAmostraDescriptor = $convert
+    .base64Decode('Cg5MaW5oYURlQW1vc3RyYRIYCgdjZWx1bGFzGAEgAygJUgdjZWx1bGFz');
+
+@$core.Deprecated('Use importarContatosDeArquivoResponseDescriptor instead')
+const ImportarContatosDeArquivoResponse$json = {
+  '1': 'ImportarContatosDeArquivoResponse',
+  '2': [
+    {'1': 'simulacao', '3': 1, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'aplicado', '3': 2, '4': 1, '5': 8, '10': 'aplicado'},
+    {
+      '1': 'contagens',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContagensDeImportacao',
+      '10': 'contagens'
+    },
+    {'1': 'formato', '3': 4, '4': 1, '5': 9, '10': 'formato'},
+    {'1': 'conteudo_sha256', '3': 5, '4': 1, '5': 9, '10': 'conteudoSha256'},
+    {'1': 'importacao_id', '3': 6, '4': 1, '5': 5, '10': 'importacaoId'},
+    {
+      '1': 'erros',
+      '3': 7,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ErroDeLinha',
+      '10': 'erros'
+    },
+    {'1': 'total_erros', '3': 8, '4': 1, '5': 5, '10': 'totalErros'},
+    {
+      '1': 'campos_desconhecidos',
+      '3': 9,
+      '4': 1,
+      '5': 5,
+      '10': 'camposDesconhecidos'
+    },
+    {
+      '1': 'acentos_suspeitos',
+      '3': 10,
+      '4': 1,
+      '5': 5,
+      '10': 'acentosSuspeitos'
+    },
+    {'1': 'exemplos_acentos', '3': 11, '4': 3, '5': 9, '10': 'exemplosAcentos'},
+    {
+      '1': 'precisa_mapeamento',
+      '3': 12,
+      '4': 1,
+      '5': 8,
+      '10': 'precisaMapeamento'
+    },
+    {'1': 'colunas', '3': 13, '4': 3, '5': 9, '10': 'colunas'},
+    {
+      '1': 'amostra',
+      '3': 14,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.LinhaDeAmostra',
+      '10': 'amostra'
+    },
+    {
+      '1': 'registros_no_arquivo',
+      '3': 15,
+      '4': 1,
+      '5': 5,
+      '10': 'registrosNoArquivo'
+    },
+    {'1': 'numeros_gerados', '3': 16, '4': 1, '5': 5, '10': 'numerosGerados'},
+  ],
+};
+
+/// Descriptor for `ImportarContatosDeArquivoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List importarContatosDeArquivoResponseDescriptor = $convert.base64Decode(
+    'CiFJbXBvcnRhckNvbnRhdG9zRGVBcnF1aXZvUmVzcG9uc2USHAoJc2ltdWxhY2FvGAEgASgIUg'
+    'lzaW11bGFjYW8SGgoIYXBsaWNhZG8YAiABKAhSCGFwbGljYWRvElAKCWNvbnRhZ2VucxgDIAEo'
+    'CzIyLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcmllcy5Db250YWdlbnNEZUltcG9ydGFjYW9SCW'
+    'NvbnRhZ2VucxIYCgdmb3JtYXRvGAQgASgJUgdmb3JtYXRvEicKD2NvbnRldWRvX3NoYTI1NhgF'
+    'IAEoCVIOY29udGV1ZG9TaGEyNTYSIwoNaW1wb3J0YWNhb19pZBgGIAEoBVIMaW1wb3J0YWNhb0'
+    'lkEj4KBWVycm9zGAcgAygLMiguc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVzLkVycm9EZUxp'
+    'bmhhUgVlcnJvcxIfCgt0b3RhbF9lcnJvcxgIIAEoBVIKdG90YWxFcnJvcxIxChRjYW1wb3NfZG'
+    'VzY29uaGVjaWRvcxgJIAEoBVITY2FtcG9zRGVzY29uaGVjaWRvcxIrChFhY2VudG9zX3N1c3Bl'
+    'aXRvcxgKIAEoBVIQYWNlbnRvc1N1c3BlaXRvcxIpChBleGVtcGxvc19hY2VudG9zGAsgAygJUg'
+    '9leGVtcGxvc0FjZW50b3MSLQoScHJlY2lzYV9tYXBlYW1lbnRvGAwgASgIUhFwcmVjaXNhTWFw'
+    'ZWFtZW50bxIYCgdjb2x1bmFzGA0gAygJUgdjb2x1bmFzEkUKB2Ftb3N0cmEYDiADKAsyKy5zbW'
+    'FydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuTGluaGFEZUFtb3N0cmFSB2Ftb3N0cmESMAoUcmVn'
+    'aXN0cm9zX25vX2FycXVpdm8YDyABKAVSEnJlZ2lzdHJvc05vQXJxdWl2bxInCg9udW1lcm9zX2'
+    'dlcmFkb3MYECABKAVSDm51bWVyb3NHZXJhZG9z');
+
+@$core.Deprecated('Use listarImportacoesDeContatosRequestDescriptor instead')
+const ListarImportacoesDeContatosRequest$json = {
+  '1': 'ListarImportacoesDeContatosRequest',
+};
+
+/// Descriptor for `ListarImportacoesDeContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarImportacoesDeContatosRequestDescriptor =
+    $convert.base64Decode('CiJMaXN0YXJJbXBvcnRhY29lc0RlQ29udGF0b3NSZXF1ZXN0');
+
+@$core.Deprecated('Use importacaoDeContatosDescriptor instead')
+const ImportacaoDeContatos$json = {
+  '1': 'ImportacaoDeContatos',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'criado_em', '3': 2, '4': 1, '5': 3, '10': 'criadoEm'},
+    {'1': 'origem', '3': 3, '4': 1, '5': 9, '10': 'origem'},
+    {'1': 'gatilho', '3': 4, '4': 1, '5': 9, '10': 'gatilho'},
+    {'1': 'criados', '3': 5, '4': 1, '5': 5, '10': 'criados'},
+    {'1': 'renomeados', '3': 6, '4': 1, '5': 5, '10': 'renomeados'},
+    {'1': 'removiveis', '3': 7, '4': 1, '5': 5, '10': 'removiveis'},
+    {'1': 'desfeita', '3': 8, '4': 1, '5': 8, '10': 'desfeita'},
+    {'1': 'pode_desfazer', '3': 9, '4': 1, '5': 8, '10': 'podeDesfazer'},
+  ],
+};
+
+/// Descriptor for `ImportacaoDeContatos`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List importacaoDeContatosDescriptor = $convert.base64Decode(
+    'ChRJbXBvcnRhY2FvRGVDb250YXRvcxIOCgJpZBgBIAEoBVICaWQSGwoJY3JpYWRvX2VtGAIgAS'
+    'gDUghjcmlhZG9FbRIWCgZvcmlnZW0YAyABKAlSBm9yaWdlbRIYCgdnYXRpbGhvGAQgASgJUgdn'
+    'YXRpbGhvEhgKB2NyaWFkb3MYBSABKAVSB2NyaWFkb3MSHgoKcmVub21lYWRvcxgGIAEoBVIKcm'
+    'Vub21lYWRvcxIeCgpyZW1vdml2ZWlzGAcgASgFUgpyZW1vdml2ZWlzEhoKCGRlc2ZlaXRhGAgg'
+    'ASgIUghkZXNmZWl0YRIjCg1wb2RlX2Rlc2ZhemVyGAkgASgIUgxwb2RlRGVzZmF6ZXI=');
+
+@$core.Deprecated('Use listarImportacoesDeContatosResponseDescriptor instead')
+const ListarImportacoesDeContatosResponse$json = {
+  '1': 'ListarImportacoesDeContatosResponse',
+  '2': [
+    {
+      '1': 'itens',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ImportacaoDeContatos',
+      '10': 'itens'
+    },
+  ],
+};
+
+/// Descriptor for `ListarImportacoesDeContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarImportacoesDeContatosResponseDescriptor =
+    $convert.base64Decode(
+        'CiNMaXN0YXJJbXBvcnRhY29lc0RlQ29udGF0b3NSZXNwb25zZRJHCgVpdGVucxgBIAMoCzIxLn'
+        'NtYXJ0Y29yZS5jb250cmFjdHMucXVlcmllcy5JbXBvcnRhY2FvRGVDb250YXRvc1IFaXRlbnM=');
+
+@$core.Deprecated('Use desfazerImportacaoDeContatosRequestDescriptor instead')
+const DesfazerImportacaoDeContatosRequest$json = {
+  '1': 'DesfazerImportacaoDeContatosRequest',
+  '2': [
+    {'1': 'importacao_id', '3': 1, '4': 1, '5': 5, '10': 'importacaoId'},
+  ],
+};
+
+/// Descriptor for `DesfazerImportacaoDeContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List desfazerImportacaoDeContatosRequestDescriptor =
+    $convert.base64Decode(
+        'CiNEZXNmYXplckltcG9ydGFjYW9EZUNvbnRhdG9zUmVxdWVzdBIjCg1pbXBvcnRhY2FvX2lkGA'
+        'EgASgFUgxpbXBvcnRhY2FvSWQ=');
+
+@$core.Deprecated('Use desfazerImportacaoDeContatosResponseDescriptor instead')
+const DesfazerImportacaoDeContatosResponse$json = {
+  '1': 'DesfazerImportacaoDeContatosResponse',
+  '2': [
+    {'1': 'removidos', '3': 1, '4': 1, '5': 5, '10': 'removidos'},
+    {'1': 'mantidos', '3': 2, '4': 1, '5': 5, '10': 'mantidos'},
+  ],
+};
+
+/// Descriptor for `DesfazerImportacaoDeContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List desfazerImportacaoDeContatosResponseDescriptor =
+    $convert.base64Decode(
+        'CiREZXNmYXplckltcG9ydGFjYW9EZUNvbnRhdG9zUmVzcG9uc2USHAoJcmVtb3ZpZG9zGAEgAS'
+        'gFUglyZW1vdmlkb3MSGgoIbWFudGlkb3MYAiABKAVSCG1hbnRpZG9z');
 
 @$core.Deprecated('Use definirListaBrancaDoContatoRequestDescriptor instead')
 const DefinirListaBrancaDoContatoRequest$json = {

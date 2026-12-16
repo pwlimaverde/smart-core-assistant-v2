@@ -6,6 +6,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
@@ -116,4 +117,55 @@ final class DefinirListaBrancaRepository
     StackTrace s,
     DefinirListaBrancaParameters p,
   ) => _traduzir(e, 'lista branca do contato');
+}
+
+final class ImportarArquivoRepository
+    extends
+        RepositoryBase<
+          ResultadoImportacaoArquivo,
+          ImportarArquivoParameters,
+          ContatosError
+        > {
+  const ImportarArquivoRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    ImportarArquivoParameters p,
+  ) => _traduzir(e, 'importar arquivo de contatos');
+}
+
+final class ListarImportacoesRepository
+    extends
+        RepositoryBase<
+          List<LoteDeImportacao>,
+          ListarImportacoesParameters,
+          ContatosError
+        > {
+  const ListarImportacoesRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    ListarImportacoesParameters p,
+  ) => _traduzir(e, 'listar importações de contatos');
+}
+
+final class DesfazerImportacaoRepository
+    extends
+        RepositoryBase<
+          ResultadoDesfazer,
+          DesfazerImportacaoParameters,
+          ContatosError
+        > {
+  const DesfazerImportacaoRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    DesfazerImportacaoParameters p,
+  ) => _traduzir(e, 'desfazer importação de contatos');
 }

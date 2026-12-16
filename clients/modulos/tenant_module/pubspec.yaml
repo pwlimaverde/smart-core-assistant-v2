@@ -24,6 +24,9 @@ dependencies:
   presentation_module:
     path: ../presentation_module
   url_launcher: ^6.3.1
+  # D2 (plano 44): seletor do arquivo de contatos (.vcf/.csv), a mesma versão
+  # do operacional_module.
+  file_picker: ^11.0.2
   # C3: este modulo fornece ao quadro a busca de clientes (cadastro e assunto
   # daqui). Mao unica, como onboarding_module acima — o operacional_module nao
   # conhece tenant_module, e e o app que compoe os dois.

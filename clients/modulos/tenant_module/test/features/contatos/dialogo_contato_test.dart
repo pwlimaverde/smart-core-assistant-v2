@@ -83,6 +83,21 @@ void main() {
         datasource: DefinirListaBrancaDatasource(client: client),
       ),
     ),
+    importarArquivo: ImportarArquivoUsecase(
+      repository: ImportarArquivoRepository(
+        datasource: ImportarArquivoDatasource(client: client),
+      ),
+    ),
+    listarImportacoes: ListarImportacoesUsecase(
+      repository: ListarImportacoesRepository(
+        datasource: ListarImportacoesDatasource(client: client),
+      ),
+    ),
+    desfazerImportacao: DesfazerImportacaoUsecase(
+      repository: DesfazerImportacaoRepository(
+        datasource: DesfazerImportacaoDatasource(client: client),
+      ),
+    ),
   );
 
   Future<ContatosController> montar(
