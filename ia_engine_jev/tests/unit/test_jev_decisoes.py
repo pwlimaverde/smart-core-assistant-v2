@@ -141,6 +141,17 @@ def test_lista_e_texto():
     assert not esta_no_texto("", "qualquer")
 
 
+def test_trecho_no_texto_acha_cnpj_alfanumerico():
+    # C0 (plano 44): CNPJ com letras, com máscara e em minúsculas.
+    msg = "meu cnpj é 00.000.000/e08g-12, obrigado"
+    assert trecho_no_texto("00000000E08G12", msg) == "00.000.000/e08g-12"
+    assert trecho_no_texto("00000000E08G12", "cnpj 00 000 000 E08G 12") == (
+        "00 000 000 E08G 12"
+    )
+    # Pedaço de uma sequência maior não é o documento.
+    assert trecho_no_texto("00000000E08G12", "ref 9900000000E08G12") == ""
+
+
 def test_trecho_no_texto_recorta_como_o_cliente_escreveu():
     # Acento, caixa e espaços repetidos não impedem achar; o recorte é o
     # original da mensagem (é ele que o servidor confere).

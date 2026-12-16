@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 domain_whatsapp = { path = "../../crates/domain_whatsapp" }
+domain_clientes = { path = "../../crates/domain_clientes" }
 tokio = { workspace = true, features = ["full"] }
 sqlx = { workspace = true }
 uuid = { workspace = true }

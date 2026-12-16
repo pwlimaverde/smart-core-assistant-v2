@@ -307,6 +307,30 @@ async fn test_busca_por_documento_com_mascara_e_sugestao_de_vinculo() {
         Some(antigo.id),
         "documento gravado com máscara tem de casar pelos dígitos"
     );
+    // C0 (plano 44): CNPJ alfanumérico casa na busca (sem diferenciar
+    // maiúsculas) e na sugestão de vínculo, com ou sem máscara.
+    let id_alfa = repo::criar_cliente(
+        &mut tx,
+        &ctx,
+        &DadosCliente {
+            nome_fantasia: "Loja Alfanumérica".into(),
+            tipo: Some("pj".into()),
+            cnpj: Some("00000000E08G12".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("Falha ao criar cliente com CNPJ alfanumérico");
+    let por_letras = repo::listar_clientes(&mut tx, &ctx, "e08g", false, 10)
+        .await
+        .unwrap();
+    assert_eq!(ids(por_letras), vec![id_alfa]);
+    assert_eq!(
+        repo::cliente_do_documento_sem_vinculo(&mut tx, &ctx, a, "00.000.000/e08g-12")
+            .await
+            .unwrap(),
+        Some(id_alfa)
+    );
     // Documento válido que ninguém tem, e documento de tamanho errado.
     assert_eq!(
         repo::cliente_do_documento_sem_vinculo(&mut tx, &ctx, a, "11144477735")

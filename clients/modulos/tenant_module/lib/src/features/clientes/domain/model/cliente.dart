@@ -92,9 +92,37 @@ class ContatoDoCliente {
 
 String _digitos(String valor) => valor.replaceAll(RegExp(r'\D'), '');
 
-/// `12345678000190` → `12.345.678/0001-90`. Fora do tamanho, devolve o que veio.
+/// CNPJ sem máscara e em maiúsculas: desde 2026 a Receita emite CNPJ com
+/// letras nas 12 primeiras posições (plano 44, C0).
+String normalizarCnpj(String valor) =>
+    valor.toUpperCase().replaceAll(RegExp(r'[^0-9A-Z]'), '');
+
+/// Dígito verificador do CNPJ, numérico ou alfanumérico. O valor de cada
+/// caractere é o código ASCII − 48 (`0` vale 0, `A` vale 17), pesos de 2 a 9
+/// da direita para a esquerda. Aceita com ou sem máscara.
+bool cnpjValido(String valor) {
+  final c = normalizarCnpj(valor);
+  if (!RegExp(r'^[0-9A-Z]{12}\d{2}$').hasMatch(c)) return false;
+  if (c.codeUnits.every((u) => u == c.codeUnits.first)) return false;
+  final v = [for (final u in c.codeUnits) u - 48];
+  int dv(int n) {
+    var soma = 0;
+    var peso = 2;
+    for (var i = n - 1; i >= 0; i--) {
+      soma += v[i] * peso;
+      peso = peso == 9 ? 2 : peso + 1;
+    }
+    final resto = soma % 11;
+    return resto < 2 ? 0 : 11 - resto;
+  }
+
+  return dv(12) == v[12] && dv(13) == v[13];
+}
+
+/// `12345678000190` → `12.345.678/0001-90`; `00000000E08G12` →
+/// `00.000.000/E08G-12`. Fora do tamanho, devolve o que veio.
 String formatarCnpj(String valor) {
-  final d = _digitos(valor);
+  final d = normalizarCnpj(valor);
   if (d.length != 14) return valor;
   return '${d.substring(0, 2)}.${d.substring(2, 5)}.${d.substring(5, 8)}/'
       '${d.substring(8, 12)}-${d.substring(12)}';

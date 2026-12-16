@@ -23,24 +23,42 @@ abstract final class DocumentosDaConversa {
     return dv(9) == d[9] && dv(10) == d[10];
   }
 
+  /// CNPJ numérico ou alfanumérico (plano 44, C0): desde 2026 a Receita
+  /// emite CNPJ com letras nas 12 primeiras posições. O valor de cada
+  /// caractere é o código ASCII − 48 (`0` vale 0, `A` vale 17); para CNPJ só
+  /// com dígitos o cálculo é o antigo. Recebe o CNPJ sem máscara, em
+  /// maiúsculas.
   static bool cnpjValido(String cnpj) {
-    if (cnpj.length != 14 || !_somenteDigitos(cnpj) || _todosIguais(cnpj)) {
+    if (!_formatoDeCnpj.hasMatch(cnpj) || _todosIguais(cnpj)) {
       return false;
     }
-    final d = _digitos(cnpj);
-    const pesos1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const pesos2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    int dv(List<int> pesos, int n) {
+    final d = [for (final c in cnpj.codeUnits) c - 48];
+    int dv(int n) {
       var soma = 0;
-      for (var i = 0; i < n; i++) {
-        soma += pesos[i] * d[i];
+      var peso = 2;
+      for (var i = n - 1; i >= 0; i--) {
+        soma += d[i] * peso;
+        peso = peso == 9 ? 2 : peso + 1;
       }
       final resto = soma % 11;
       return resto < 2 ? 0 : 11 - resto;
     }
 
-    return dv(pesos1, 12) == d[12] && dv(pesos2, 13) == d[13];
+    return dv(12) == d[12] && dv(13) == d[13];
   }
+
+  static final RegExp _formatoDeCnpj = RegExp(r'^[0-9A-Z]{12}\d{2}$');
+
+  /// CNPJ alfanumérico no texto (plano 44, C0): os blocos 2-3-3-4-2 de
+  /// letras e dígitos, com a máscara ou um espaço opcional entre eles, sem
+  /// letra ou dígito colado antes ou depois. Só vale se tiver ao menos uma
+  /// letra (o numérico segue [_candidato]) e o DV conferir.
+  static final RegExp _candidatoAlfanumerico = RegExp(
+    r'(?<![\w.\-/])'
+    r'[0-9A-Za-z]{2}[ .\-/]?[0-9A-Za-z]{3}[ .\-/]?[0-9A-Za-z]{3}'
+    r'[ .\-/]?[0-9A-Za-z]{4}[ .\-/]?\d{2}'
+    r'(?![\w]|[.\-/]\w)',
+  );
 
   /// Onde pode haver um documento no texto. Duas formas, a mesma regra do
   /// servidor (`digitos_delimitados`):
@@ -72,6 +90,16 @@ abstract final class DocumentosDaConversa {
             (digitos.length == 11 && cpfValido(digitos)) ||
             (digitos.length == 14 && cnpjValido(digitos));
         if (valido && !achados.contains(digitos)) achados.add(digitos);
+      }
+      for (final m in _candidatoAlfanumerico.allMatches(texto)) {
+        final cnpj = m
+            .group(0)!
+            .toUpperCase()
+            .replaceAll(RegExp(r'[^0-9A-Z]'), '');
+        final temLetra = cnpj.contains(RegExp(r'[A-Z]'));
+        if (temLetra && cnpjValido(cnpj) && !achados.contains(cnpj)) {
+          achados.add(cnpj);
+        }
       }
     }
     return achados;

@@ -1179,6 +1179,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "contracts",
+ "domain_clientes",
  "domain_whatsapp",
  "error_core",
  "futures-util",
@@ -1328,6 +1329,10 @@ dependencies = [
  "quote",
  "syn 2.0.117",
 ]
+
+[[package]]
+name = "domain_clientes"
+version = "0.1.0"
 
 [[package]]
 name = "domain_whatsapp"

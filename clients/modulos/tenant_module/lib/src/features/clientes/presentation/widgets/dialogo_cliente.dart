@@ -136,9 +136,10 @@ Future<void> _abrir(
                       const SizedBox(height: AppSpacing.sm),
                       AppTextField(
                         label: 'CNPJ (opcional)',
-                        hint: '00.000.000/0000-00',
+                        // C0 (plano 44): o CNPJ novo pode ter letras.
+                        hint: '00.000.000/0000-00 ou 12.ABC.345/01DE-35',
                         controller: cnpj,
-                        keyboardType: TextInputType.number,
+                        keyboardType: TextInputType.text,
                       ),
                     ] else ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -206,6 +207,15 @@ Future<void> _abrir(
                         if (nomeFantasia.text.trim().isEmpty) {
                           setDialogState(
                             () => erro = 'Informe o nome do cliente.',
+                          );
+                          return;
+                        }
+                        if (tipo == 'pj' &&
+                            cnpj.text.trim().isNotEmpty &&
+                            !cnpjValido(cnpj.text)) {
+                          setDialogState(
+                            () => erro =
+                                'CNPJ inválido: confira letras e dígitos.',
                           );
                           return;
                         }

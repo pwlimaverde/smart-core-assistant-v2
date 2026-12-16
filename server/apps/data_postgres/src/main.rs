@@ -7179,24 +7179,10 @@ fn cpf_valido(cpf: &str) -> bool {
     verificador(9) == d[9] && verificador(10) == d[10]
 }
 
-/// Dígito verificador do CNPJ (Receita Federal). Recebe só dígitos.
+/// Dígito verificador do CNPJ (Receita Federal), numérico ou alfanumérico
+/// (plano 44, C0). A regra mora em `domain_clientes::cnpj`.
 fn cnpj_valido(cnpj: &str) -> bool {
-    let d: Vec<u32> = cnpj.chars().filter_map(|c| c.to_digit(10)).collect();
-    if d.len() != 14 || d.iter().all(|&x| x == d[0]) {
-        return false;
-    }
-    const PESOS_1: [u32; 12] = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const PESOS_2: [u32; 13] = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    let digito = |pesos: &[u32], n: usize| {
-        let soma: u32 = pesos.iter().zip(&d[..n]).map(|(p, x)| p * x).sum();
-        let resto = soma % 11;
-        if resto < 2 {
-            0
-        } else {
-            11 - resto
-        }
-    };
-    digito(&PESOS_1, 12) == d[12] && digito(&PESOS_2, 13) == d[13]
+    domain_clientes::cnpj::valido(cnpj)
 }
 
 /// Na criação, todo documento informado precisa ser válido. Na alteração, só
@@ -7285,7 +7271,8 @@ fn documento_minimo(
 
 /// B10 (N11 E5) — lê e confere os campos de um cliente.
 ///
-/// Documento vira só dígitos e precisa ter o tamanho certo (CNPJ 14, CPF 11);
+/// CPF vira só dígitos (11); CNPJ fica sem máscara, em maiúsculas, com 14
+/// caracteres (pode ter letras desde 2026);
 /// UF vira maiúscula de duas letras; CEP, oito dígitos. Nada disso vai para log:
 /// CNPJ/CPF e endereço são dado protegido.
 fn dados_do_cliente(
@@ -7321,6 +7308,21 @@ fn dados_do_cliente(
         }
     };
 
+    // C0 (plano 44) — o CNPJ pode ter letras nas 12 primeiras posições:
+    // tira a máscara, passa para maiúsculas e confere só o formato aqui; o DV
+    // é conferido em `validar_documentos_alterados`.
+    let cnpj = {
+        let bruto = texto("cnpj");
+        if bruto.is_empty() {
+            None
+        } else {
+            Some(domain_clientes::cnpj::normalizar(&bruto).ok_or_else(|| {
+                "CNPJ precisa ter 14 caracteres: 12 letras ou dígitos e 2 dígitos finais"
+                    .to_string()
+            })?)
+        }
+    };
+
     let nome_fantasia = texto("nome_fantasia");
     if nome_fantasia.is_empty() {
         return Err("informe o nome do cliente".into());
@@ -7343,7 +7345,7 @@ fn dados_do_cliente(
         nome_fantasia,
         razao_social: opcional("razao_social", 200, "razão social")?,
         tipo,
-        cnpj: digitos("cnpj", 14, "CNPJ")?,
+        cnpj,
         cpf: digitos("cpf", 11, "CPF")?,
         telefone: opcional("telefone", 20, "telefone")?,
         site: opcional("site", 200, "site")?,
@@ -15237,6 +15239,37 @@ mod tests_atendimento_cliente_unit {
         assert!(!cnpj_valido("11222333000182"));
         assert!(!cnpj_valido("00000000000000"));
         assert!(!cnpj_valido("1122233300018"));
+        // C0 (plano 44): CNPJ alfanumérico da Receita.
+        assert!(cnpj_valido("00000000E08G12"));
+        assert!(!cnpj_valido("00000000E08G13"));
+    }
+
+    /// C0 (plano 44): o cadastro aceita CNPJ alfanumérico, com máscara e em
+    /// minúsculas, e grava sem máscara e em maiúsculas.
+    #[test]
+    fn dados_do_cliente_aceita_cnpj_alfanumerico() {
+        let ok = dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "Loja Nova",
+            "tipo": "pj",
+            "cnpj": "00.000.000/e08g-12",
+        }))
+        .expect("CNPJ alfanumérico tem formato válido");
+        assert_eq!(ok.cnpj.as_deref(), Some("00000000E08G12"));
+        assert!(validar_documentos_alterados(&ok, None).is_ok());
+
+        // Letra no lugar do DV não tem formato de CNPJ.
+        assert!(dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x",
+            "cnpj": "00000000E08G1A",
+        }))
+        .is_err());
+        // Formato certo, DV errado: recusado na validação dos documentos.
+        let dv_errado = dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x",
+            "cnpj": "00000000E08G13",
+        }))
+        .expect("formato de CNPJ");
+        assert!(validar_documentos_alterados(&dv_errado, None).is_err());
     }
 
     /// D3: criação exige nome, tipo e o documento do tipo.

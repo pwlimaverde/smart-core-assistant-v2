@@ -171,6 +171,9 @@ _RE_DOCUMENTO = re.compile(r"[\d.\-/\s]+")
 # Tamanho dos blocos da máscara oficial: CPF 000.000.000-00 e
 # CNPJ 00.000.000/0000-00.
 _BLOCOS_DO_DOCUMENTO = {11: (3, 3, 3, 2), 14: (2, 3, 3, 4, 2)}
+# CNPJ alfanumérico (Receita, desde 2026): letras e dígitos nas 12 primeiras
+# posições, 2 dígitos verificadores no fim, com a mesma máscara do numérico.
+_RE_CNPJ_ALFANUMERICO = re.compile(r"[0-9A-Za-z.\-/\s]+")
 # Data já normalizada pela LLM.
 _RE_DATA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Número simples ("1500", "1500,5", "-3") e número com milhar ("1.500,50").
@@ -229,6 +232,8 @@ def _padrao_numerico(valor: str) -> re.Pattern[str] | None:
             rf"(?<![\w.,/-])(?:{sem_espaco}|(?<!\d ){em_blocos}(?! \d))"
             r"(?![\w]|[.,/-]\d)"
         )
+    if (padrao := _padrao_cnpj_alfanumerico(valor)) is not None:
+        return padrao
     formas: list[str] = []
     for regex in (_RE_NUMERO_MILHAR, _RE_NUMERO_SIMPLES):
         if m := regex.fullmatch(valor):
@@ -243,6 +248,38 @@ def _padrao_numerico(valor: str) -> re.Pattern[str] | None:
         f"(?:{f})" for f in sorted(set(formas), key=len, reverse=True)
     )
     return re.compile(rf"(?<![\w.,])(?:{alternativas})(?![\w]|[.,]\d)")
+
+
+def _padrao_cnpj_alfanumerico(valor: str) -> re.Pattern[str] | None:
+    """Padrão do CNPJ alfanumérico (plano 44, C0), ou `None` se o valor não
+    tem esse formato.
+
+    Mesmas duas formas do documento numérico — sem espaço, com a máscara
+    opcional, ou os blocos 2-3-3-4-2 com um espaço ou caractere de máscara
+    entre eles —, sem diferenciar maiúsculas. Espelha o `cnpj_delimitado`
+    do servidor.
+    """
+    if not _RE_CNPJ_ALFANUMERICO.fullmatch(valor):
+        return None
+    caracteres = "".join(c for c in valor if c.isascii() and c.isalnum()).upper()
+    if (
+        len(caracteres) != 14
+        or not any(c.isalpha() for c in caracteres)
+        or not caracteres[12:].isdigit()
+    ):
+        return None
+    sem_espaco = r"[.\-/]?".join(caracteres)
+    blocos: list[str] = []
+    inicio = 0
+    for tamanho in _BLOCOS_DO_DOCUMENTO[14]:
+        blocos.append(caracteres[inicio : inicio + tamanho])
+        inicio += tamanho
+    em_blocos = r"[ .\-/]".join(blocos)
+    return re.compile(
+        rf"(?<![\w.,/-])(?:{sem_espaco}|(?<!\d ){em_blocos}(?! \d))"
+        r"(?![\w]|[.,/-]\w)",
+        re.IGNORECASE,
+    )
 
 
 def trecho_no_texto(valor: str, mensagem: str) -> str:

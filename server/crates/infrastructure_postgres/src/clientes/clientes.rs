@@ -374,7 +374,7 @@ const SQL_LISTAR_CLIENTES: &str = r#"SELECT c.id, c.nome_fantasia,
            WHERE c.tenant_id = $1 AND c.excluido_em IS NULL AND ($2 OR c.ativo)
              AND ($3 = '' OR c.nome_fantasia ILIKE '%' || $3 || '%'
                   OR COALESCE(c.razao_social, '') ILIKE '%' || $3 || '%'
-                  OR COALESCE(c.cnpj, '') LIKE '%' || $3 || '%'
+                  OR COALESCE(c.cnpj, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.cpf, '') LIKE '%' || $3 || '%'
                   -- Documento digitado com máscara ("123.456.789-09") casa
                   -- pelos dígitos. Só quando o termo não tem letra: "Loja
@@ -692,7 +692,7 @@ pub async fn linhas_de_origem(
     Ok(linhas)
 }
 
-/// V3 — o cliente já cadastrado com este CPF/CNPJ (só dígitos), quando o
+/// V3 — o cliente já cadastrado com este CPF/CNPJ (sem máscara), quando o
 /// contato do atendimento ainda não está ligado a ele. É a base da sugestão
 /// de vínculo: a IA não vincula, só aponta (D2).
 ///
@@ -707,8 +707,15 @@ pub async fn cliente_do_documento_sem_vinculo(
     documento: &str,
 ) -> Result<Option<i32>, DbError> {
     ctx.exigir_qualquer(&["clientes:read", "tenant:admin"])?;
-    let digitos: String = documento.chars().filter(char::is_ascii_digit).collect();
-    if digitos.len() != 11 && digitos.len() != 14 {
+    // C0 (plano 44): CNPJ pode ter letras. Compara letras e dígitos, sem
+    // máscara e em maiúsculas; CPF (11) continua só com dígitos.
+    let digitos: String = documento
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let cpf = digitos.len() == 11 && digitos.chars().all(|c| c.is_ascii_digit());
+    if !cpf && digitos.len() != 14 {
         return Ok(None);
     }
     let id: Option<(i32,)> = sqlx::query_as(
@@ -716,7 +723,7 @@ pub async fn cliente_do_documento_sem_vinculo(
            FROM oraculo_cliente c
            WHERE c.tenant_id = $1 AND c.excluido_em IS NULL
              AND (regexp_replace(COALESCE(c.cpf, ''), '\D', '', 'g') = $3
-                  OR regexp_replace(COALESCE(c.cnpj, ''), '\D', '', 'g') = $3)
+                  OR upper(regexp_replace(COALESCE(c.cnpj, ''), '[^0-9A-Za-z]', '', 'g')) = $3)
              AND NOT EXISTS (
                SELECT 1
                FROM oraculo_cliente_contatos cc
