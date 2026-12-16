@@ -820,6 +820,17 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// A1 (plano 44) — lista branca a partir do contato, em dois passos
+  /// (simulação e confirmação). Escopo `operacional:admin`.
+  $grpc.ResponseFuture<$0.DefinirListaBrancaDoContatoResponse>
+      definirListaBrancaDoContato(
+    $0.DefinirListaBrancaDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$definirListaBrancaDoContato, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.DefinirBotDaConversaResponse> definirBotDaConversa(
     $0.DefinirBotDaConversaRequest request, {
     $grpc.CallOptions? options,
@@ -1830,6 +1841,12 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/DefinirIaDosContatosEmLote',
       ($0.DefinirIaDosContatosEmLoteRequest value) => value.writeToBuffer(),
       $0.DefinirIaDosContatosEmLoteResponse.fromBuffer);
+  static final _$definirListaBrancaDoContato = $grpc.ClientMethod<
+          $0.DefinirListaBrancaDoContatoRequest,
+          $0.DefinirListaBrancaDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/DefinirListaBrancaDoContato',
+      ($0.DefinirListaBrancaDoContatoRequest value) => value.writeToBuffer(),
+      $0.DefinirListaBrancaDoContatoResponse.fromBuffer);
   static final _$definirBotDaConversa = $grpc.ClientMethod<
           $0.DefinirBotDaConversaRequest, $0.DefinirBotDaConversaResponse>(
       '/smartcore.contracts.queries.AdminService/DefinirBotDaConversa',
@@ -3033,6 +3050,16 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.DefinirIaDosContatosEmLoteRequest.fromBuffer(value),
         ($0.DefinirIaDosContatosEmLoteResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DefinirListaBrancaDoContatoRequest,
+            $0.DefinirListaBrancaDoContatoResponse>(
+        'DefinirListaBrancaDoContato',
+        definirListaBrancaDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DefinirListaBrancaDoContatoRequest.fromBuffer(value),
+        ($0.DefinirListaBrancaDoContatoResponse value) =>
             value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.DefinirBotDaConversaRequest,
             $0.DefinirBotDaConversaResponse>(
@@ -4474,6 +4501,16 @@ abstract class AdminServiceBase extends $grpc.Service {
   $async.Future<$0.DefinirIaDosContatosEmLoteResponse>
       definirIaDosContatosEmLote(
           $grpc.ServiceCall call, $0.DefinirIaDosContatosEmLoteRequest request);
+
+  $async.Future<$0.DefinirListaBrancaDoContatoResponse>
+      definirListaBrancaDoContato_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.DefinirListaBrancaDoContatoRequest> $request) async {
+    return definirListaBrancaDoContato($call, await $request);
+  }
+
+  $async.Future<$0.DefinirListaBrancaDoContatoResponse>
+      definirListaBrancaDoContato($grpc.ServiceCall call,
+          $0.DefinirListaBrancaDoContatoRequest request);
 
   $async.Future<$0.DefinirBotDaConversaResponse> definirBotDaConversa_Pre(
       $grpc.ServiceCall $call,

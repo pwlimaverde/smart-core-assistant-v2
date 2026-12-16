@@ -23,6 +23,10 @@ class ResultadoIaEmLote {
   /// Inativos que casam com a busca: ficam fora do lote.
   final int ignoradosInativos;
 
+  /// A2 (plano 44) — ativos na lista branca: casam com a busca, mas ficam
+  /// fora do lote (o `iaAtiva` deles não muda).
+  final int naListaBranca;
+
   const ResultadoIaEmLote({
     required this.simulacao,
     required this.aplicado,
@@ -30,5 +34,6 @@ class ResultadoIaEmLote {
     required this.aAlterar,
     required this.jaNoEstado,
     required this.ignoradosInativos,
+    this.naListaBranca = 0,
   });
 }

@@ -12,6 +12,7 @@ import '../../domain/model/contato.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
+import '../widgets/dialogo_lista_branca.dart';
 
 /// Contatos do tenant — quem fala com a empresa pelo WhatsApp.
 ///
@@ -209,6 +210,15 @@ class _LinhaContato extends StatelessWidget {
                         cor: context.colors.warning,
                       ),
                     ],
+                    // A2 (plano 44) — o sistema ignora este número.
+                    if (item.naListaBranca) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      _Etiqueta(
+                        key: ValueKey('selo-lista-branca-${item.id}'),
+                        texto: 'Lista branca',
+                        cor: context.colors.danger,
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xs),
@@ -217,9 +227,8 @@ class _LinhaContato extends StatelessWidget {
                     if (item.telefone.isNotEmpty) item.telefone,
                     if (item.email.isNotEmpty) item.email,
                   ].join(' · '),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: muted),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: muted),
                 ),
               ],
             ),
@@ -236,12 +245,26 @@ class _LinhaContato extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Text(
             _quando(item.ultimaInteracao),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: muted),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: muted),
           ),
           const SizedBox(width: AppSpacing.sm),
           _InterruptorDeIa(item: item, controller: controller),
+          // A2 (plano 44) — a lista branca é a dos "Números ignorados": só
+          // quem administra essa tela (`operacional:admin`) mexe nela.
+          if (sessaoPodeAlterar('/tenant/ignorados'))
+            IconButton(
+              key: ValueKey('lista-branca-${item.id}'),
+              icon: Icon(
+                item.naListaBranca
+                    ? Icons.do_not_disturb_off_outlined
+                    : Icons.do_not_disturb_on_outlined,
+              ),
+              tooltip: item.naListaBranca
+                  ? 'Retirar da lista branca'
+                  : 'Adicionar à lista branca',
+              onPressed: () => abrirListaBranca(context, item, controller),
+            ),
           if (sessaoPodeAlterar('/tenant/contatos')) ...[
             IconButton(
               icon: const Icon(Icons.edit_outlined),
@@ -326,7 +349,12 @@ class _InterruptorDeIa extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ligada = item.iaAtiva;
-    final dica = ligada
+    // A2 (plano 44) — na lista branca as mensagens nem entram: o interruptor
+    // fica desabilitado, e o estado guardado volta quando ele sair da lista.
+    final naLista = item.naListaBranca;
+    final dica = naLista
+        ? 'Na lista branca: o sistema ignora este número'
+        : ligada
         ? 'IA ligada: responde a este contato'
         : 'IA desligada: este contato não recebe resposta automática';
     if (!sessaoPodeAlterar('/tenant/contatos')) {
@@ -354,7 +382,7 @@ class _InterruptorDeIa extends StatelessWidget {
           Switch(
             key: ValueKey('ia-contato-${item.id}'),
             value: ligada,
-            onChanged: (v) => _alternar(context, v),
+            onChanged: naLista ? null : (v) => _alternar(context, v),
           ),
         ],
       ),
@@ -363,7 +391,10 @@ class _InterruptorDeIa extends StatelessWidget {
 
   Future<void> _alternar(BuildContext context, bool habilitado) async {
     final messenger = ScaffoldMessenger.of(context);
-    final erro = await controller.definirIa(id: item.id, habilitado: habilitado);
+    final erro = await controller.definirIa(
+      id: item.id,
+      habilitado: habilitado,
+    );
     if (erro == null) return;
     // Sem detalhe técnico; a linha já voltou ao estado anterior. A falta de
     // permissão tem texto próprio: a mensagem genérica da feature fala em
@@ -396,7 +427,7 @@ class _Etiqueta extends StatelessWidget {
   final String texto;
   final Color cor;
 
-  const _Etiqueta({required this.texto, required this.cor});
+  const _Etiqueta({super.key, required this.texto, required this.cor});
 
   @override
   Widget build(BuildContext context) {

@@ -81,3 +81,19 @@ final class IaEmLoteParametros extends Parameters {
     this.esperado = 0,
   });
 }
+
+/// A2 (plano 44) — pôr o contato na lista branca ou tirá-lo dela.
+///
+/// [simulacao] só devolve o estado atual e os atendimentos abertos (texto do
+/// diálogo); a confirmação altera.
+final class DefinirListaBrancaParameters extends Parameters {
+  final int contatoId;
+  final bool naLista;
+  final bool simulacao;
+
+  const DefinirListaBrancaParameters({
+    required this.contatoId,
+    required this.naLista,
+    this.simulacao = false,
+  });
+}

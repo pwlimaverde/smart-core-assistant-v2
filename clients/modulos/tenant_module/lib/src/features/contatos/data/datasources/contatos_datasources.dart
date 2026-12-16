@@ -3,6 +3,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
 Contato _contato(proto.MyContato c) => Contato(
@@ -20,6 +21,8 @@ Contato _contato(proto.MyContato c) => Contato(
   // Servidor anterior ao campo não o manda: todo contato tinha a IA ligada.
   iaAtiva: c.hasIaAtiva() ? c.iaAtiva : true,
   miniaturaUrl: c.miniaturaUrl,
+  // A2 — servidor anterior ao campo não o manda: fora da lista.
+  naListaBranca: c.hasNaListaBranca() && c.naListaBranca,
 );
 
 final class ListarContatosDatasource
@@ -156,6 +159,36 @@ final class DefinirIaEmLoteDatasource
       aAlterar: resp.aAlterar,
       jaNoEstado: resp.jaNoEstado,
       ignoradosInativos: resp.ignoradosInativos,
+      naListaBranca: resp.naListaBranca,
+    );
+  }
+}
+
+/// A2 (plano 44) — simulação ou confirmação da lista branca de um contato.
+final class DefinirListaBrancaDatasource
+    implements Datasource<ResultadoListaBranca, DefinirListaBrancaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const DefinirListaBrancaDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ResultadoListaBranca> call(
+    DefinirListaBrancaParameters parameters,
+  ) async {
+    final resp = await _client.definirListaBrancaDoContato(
+      proto.DefinirListaBrancaDoContatoRequest(
+        contatoId: parameters.contatoId,
+        naLista: parameters.naLista,
+        simulacao: parameters.simulacao,
+      ),
+    );
+    return ResultadoListaBranca(
+      naLista: resp.naLista,
+      atendimentosAbertos: resp.atendimentosAbertos,
+      alterado: resp.alterado,
     );
   }
 }
