@@ -831,6 +831,35 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// D1 (plano 44) — importação de contatos por arquivo .vcf/.csv, histórico de
+  /// lotes e desfazer (30 dias). Escopo `operacional:admin`.
+  $grpc.ResponseFuture<$0.ImportarContatosDeArquivoResponse>
+      importarContatosDeArquivo(
+    $0.ImportarContatosDeArquivoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$importarContatosDeArquivo, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ListarImportacoesDeContatosResponse>
+      listarImportacoesDeContatos(
+    $0.ListarImportacoesDeContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarImportacoesDeContatos, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.DesfazerImportacaoDeContatosResponse>
+      desfazerImportacaoDeContatos(
+    $0.DesfazerImportacaoDeContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$desfazerImportacaoDeContatos, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.DefinirBotDaConversaResponse> definirBotDaConversa(
     $0.DefinirBotDaConversaRequest request, {
     $grpc.CallOptions? options,
@@ -1847,6 +1876,24 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/DefinirListaBrancaDoContato',
       ($0.DefinirListaBrancaDoContatoRequest value) => value.writeToBuffer(),
       $0.DefinirListaBrancaDoContatoResponse.fromBuffer);
+  static final _$importarContatosDeArquivo = $grpc.ClientMethod<
+          $0.ImportarContatosDeArquivoRequest,
+          $0.ImportarContatosDeArquivoResponse>(
+      '/smartcore.contracts.queries.AdminService/ImportarContatosDeArquivo',
+      ($0.ImportarContatosDeArquivoRequest value) => value.writeToBuffer(),
+      $0.ImportarContatosDeArquivoResponse.fromBuffer);
+  static final _$listarImportacoesDeContatos = $grpc.ClientMethod<
+          $0.ListarImportacoesDeContatosRequest,
+          $0.ListarImportacoesDeContatosResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarImportacoesDeContatos',
+      ($0.ListarImportacoesDeContatosRequest value) => value.writeToBuffer(),
+      $0.ListarImportacoesDeContatosResponse.fromBuffer);
+  static final _$desfazerImportacaoDeContatos = $grpc.ClientMethod<
+          $0.DesfazerImportacaoDeContatosRequest,
+          $0.DesfazerImportacaoDeContatosResponse>(
+      '/smartcore.contracts.queries.AdminService/DesfazerImportacaoDeContatos',
+      ($0.DesfazerImportacaoDeContatosRequest value) => value.writeToBuffer(),
+      $0.DesfazerImportacaoDeContatosResponse.fromBuffer);
   static final _$definirBotDaConversa = $grpc.ClientMethod<
           $0.DefinirBotDaConversaRequest, $0.DefinirBotDaConversaResponse>(
       '/smartcore.contracts.queries.AdminService/DefinirBotDaConversa',
@@ -3060,6 +3107,35 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.DefinirListaBrancaDoContatoRequest.fromBuffer(value),
         ($0.DefinirListaBrancaDoContatoResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ImportarContatosDeArquivoRequest,
+            $0.ImportarContatosDeArquivoResponse>(
+        'ImportarContatosDeArquivo',
+        importarContatosDeArquivo_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ImportarContatosDeArquivoRequest.fromBuffer(value),
+        ($0.ImportarContatosDeArquivoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarImportacoesDeContatosRequest,
+            $0.ListarImportacoesDeContatosResponse>(
+        'ListarImportacoesDeContatos',
+        listarImportacoesDeContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarImportacoesDeContatosRequest.fromBuffer(value),
+        ($0.ListarImportacoesDeContatosResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DesfazerImportacaoDeContatosRequest,
+            $0.DesfazerImportacaoDeContatosResponse>(
+        'DesfazerImportacaoDeContatos',
+        desfazerImportacaoDeContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DesfazerImportacaoDeContatosRequest.fromBuffer(value),
+        ($0.DesfazerImportacaoDeContatosResponse value) =>
             value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.DefinirBotDaConversaRequest,
             $0.DefinirBotDaConversaResponse>(
@@ -4511,6 +4587,37 @@ abstract class AdminServiceBase extends $grpc.Service {
   $async.Future<$0.DefinirListaBrancaDoContatoResponse>
       definirListaBrancaDoContato($grpc.ServiceCall call,
           $0.DefinirListaBrancaDoContatoRequest request);
+
+  $async.Future<$0.ImportarContatosDeArquivoResponse>
+      importarContatosDeArquivo_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.ImportarContatosDeArquivoRequest> $request) async {
+    return importarContatosDeArquivo($call, await $request);
+  }
+
+  $async.Future<$0.ImportarContatosDeArquivoResponse> importarContatosDeArquivo(
+      $grpc.ServiceCall call, $0.ImportarContatosDeArquivoRequest request);
+
+  $async.Future<$0.ListarImportacoesDeContatosResponse>
+      listarImportacoesDeContatos_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.ListarImportacoesDeContatosRequest> $request) async {
+    return listarImportacoesDeContatos($call, await $request);
+  }
+
+  $async.Future<$0.ListarImportacoesDeContatosResponse>
+      listarImportacoesDeContatos($grpc.ServiceCall call,
+          $0.ListarImportacoesDeContatosRequest request);
+
+  $async.Future<$0.DesfazerImportacaoDeContatosResponse>
+      desfazerImportacaoDeContatos_Pre(
+          $grpc.ServiceCall $call,
+          $async.Future<$0.DesfazerImportacaoDeContatosRequest>
+              $request) async {
+    return desfazerImportacaoDeContatos($call, await $request);
+  }
+
+  $async.Future<$0.DesfazerImportacaoDeContatosResponse>
+      desfazerImportacaoDeContatos($grpc.ServiceCall call,
+          $0.DesfazerImportacaoDeContatosRequest request);
 
   $async.Future<$0.DefinirBotDaConversaResponse> definirBotDaConversa_Pre(
       $grpc.ServiceCall $call,

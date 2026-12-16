@@ -77,6 +77,7 @@ void main() {
     /// A chamada do botão principal de cada tela.
     const aoAlterar = <String, String>{
       '/tenant/contatos': 'CreateContato',
+      '/tenant/contatos/importar': 'ImportarContatosDeArquivo',
       '/tenant/clientes': 'CreateCliente',
       '/tenant/equipe': 'CreateDepartamento',
       '/tenant/fluxos': 'CreateFluxo',
