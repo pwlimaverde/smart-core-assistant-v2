@@ -126,6 +126,9 @@ _BLOCO_DOCUMENTO = (
     "Se o CLIENTE escrever um CPF ou CNPJ que não tenha 11 ou 14 dígitos, "
     "não o devolva em `campos_extraidos`. Peça com educação que ele confira "
     "e envie o documento de novo.\n"
+    "O CNPJ novo da Receita pode ter LETRAS nas 12 primeiras posições "
+    "(ex.: 12.ABC.345/01DE-35): conta como 14 caracteres e é válido. "
+    "Devolva-o com as letras, como o cliente escreveu.\n"
 )
 
 

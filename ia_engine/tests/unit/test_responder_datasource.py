@@ -163,6 +163,8 @@ def test_bloco_de_endereco_lista_os_slugs_do_cliente():
 def test_bloco_de_documento_nao_devolve_cpf_com_digitos_errados():
     assert "11 ou 14 dígitos" in _BLOCO_DOCUMENTO
     assert "não o devolva" in _BLOCO_DOCUMENTO
+    # C0 (plano 44): o CNPJ alfanumérico não pode ser recusado pela IA.
+    assert "LETRAS" in _BLOCO_DOCUMENTO
 
 
 def test_campo_extraido_sem_frase_de_origem_fica_vazio_por_padrao():

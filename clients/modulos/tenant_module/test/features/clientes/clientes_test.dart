@@ -34,6 +34,18 @@ void main() {
       expect(formatarCnpj('12345678000190'), '12.345.678/0001-90');
       expect(formatarCpf('12345678901'), '123.456.789-01');
       expect(formatarCnpj('123'), '123');
+      // C0 (plano 44): CNPJ alfanumérico.
+      expect(formatarCnpj('00000000e08g12'), '00.000.000/E08G-12');
+    });
+
+    test('CNPJ numérico e alfanumérico conferem o DV (plano 44, C0)', () {
+      expect(cnpjValido('11.222.333/0001-81'), isTrue);
+      expect(cnpjValido('11222333000182'), isFalse);
+      expect(cnpjValido('00.000.000/E08G-12'), isTrue);
+      expect(cnpjValido('00000000e08g12'), isTrue);
+      expect(cnpjValido('00000000E08G13'), isFalse);
+      expect(cnpjValido('00000000000000'), isFalse);
+      expect(cnpjValido('123'), isFalse);
     });
 
     test('o documento mostrado segue o tipo', () {

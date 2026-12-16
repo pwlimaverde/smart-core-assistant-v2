@@ -13,6 +13,25 @@ void main() {
       expect(DocumentosDaConversa.cnpjValido('00000000000000'), isFalse);
     });
 
+    test('CNPJ alfanumérico confere o dígito verificador (plano 44, C0)', () {
+      expect(DocumentosDaConversa.cnpjValido('00000000E08G12'), isTrue);
+      expect(DocumentosDaConversa.cnpjValido('12ABC34501DE35'), isTrue);
+      expect(DocumentosDaConversa.cnpjValido('00000000E08G13'), isFalse);
+      expect(DocumentosDaConversa.cnpjValido('00000000E08G1A'), isFalse);
+    });
+
+    test('extrai CNPJ alfanumérico com máscara, espaço ou minúsculas', () {
+      final achados = DocumentosDaConversa.extrair([
+        'meu cnpj é 00.000.000/E08G-12, obrigado',
+        'confirmo 00000000e08g12',
+        'cnpj 12 ABC 345 01DE 35',
+        // DV errado e pedaço de sequência maior ficam de fora.
+        'cnpj 00.000.000/E08G-13',
+        'ref 9900000000E08G12',
+      ]);
+      expect(achados, ['00000000E08G12', '12ABC34501DE35']);
+    });
+
     test('extrai documento válido com ou sem pontuação, sem repetir', () {
       final achados = DocumentosDaConversa.extrair([
         'meu CPF é 529.982.247-25, obrigado',

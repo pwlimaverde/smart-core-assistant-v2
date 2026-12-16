@@ -1,0 +1,7 @@
+[package]
+name = "domain_clientes"
+version = "0.1.0"
+edition = "2021"
+
+# Regras puras do cadastro de clientes (plano 44): sem I/O, sem banco, sem rede.
+[dependencies]

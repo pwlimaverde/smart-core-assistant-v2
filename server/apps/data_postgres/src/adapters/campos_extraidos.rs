@@ -85,11 +85,20 @@ pub fn valor_para_o_tipo(valor_json: &str, tipo: &str, opcoes: &Value) -> Option
             }
             _ => None,
         },
+        // C0 (plano 44): o CNPJ pode ter letras. Primeiro tenta o valor como
+        // CNPJ (com ou sem máscara, letras em maiúsculas); se vier com texto
+        // em volta ("CNPJ: 11.222.333/0001-81"), cai na leitura antiga, só
+        // pelos dígitos, que vale para o CNPJ numérico.
         "cnpj" => match &v {
             Value::String(s) => {
-                let digitos: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
-                (digitos.len() == 14 && crate::cnpj_valido(&digitos))
-                    .then_some(Value::String(digitos))
+                let normalizado = domain_clientes::cnpj::normalizar(s)
+                    .filter(|c| crate::cnpj_valido(c))
+                    .map(Value::String);
+                normalizado.or_else(|| {
+                    let digitos: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+                    (digitos.len() == 14 && crate::cnpj_valido(&digitos))
+                        .then_some(Value::String(digitos))
+                })
             }
             _ => None,
         },
@@ -180,6 +189,89 @@ pub fn digitos_delimitados(frase: &str, valor: &str) -> bool {
         return true;
     }
     blocos_da_mascara(frase, &alvo)
+}
+
+/// C0 (plano 44) — [`digitos_delimitados`] para o CNPJ, que desde 2026 pode
+/// ter letras nas 12 primeiras posições.
+///
+/// CNPJ só com dígitos segue exatamente a regra de [`digitos_delimitados`].
+/// Com letras, valem as mesmas duas formas, comparando letras e dígitos sem
+/// diferenciar maiúsculas:
+///
+/// 1. um token sem espaço (letras, dígitos e máscara) igual ao CNPJ;
+/// 2. os blocos 2-3-3-4-2 separados por um espaço ou caractere de máscara.
+///    Palavra só de letras ("cnpj", "é") não é bloco: separa números, como o
+///    espaço fora do desenho. Limite conhecido: bloco do CNPJ formado só por
+///    letras (`ABCD`) só casa na forma 1.
+pub fn cnpj_delimitado(frase: &str, valor: &str) -> bool {
+    if !domain_clientes::cnpj::tem_letra(valor) {
+        return digitos_delimitados(frase, valor);
+    }
+    let Some(alvo) = domain_clientes::cnpj::normalizar(valor) else {
+        return false;
+    };
+    let normal = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    if frase
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/')))
+        .any(|token| normal(token) == alvo)
+    {
+        return true;
+    }
+    blocos_alfanumericos(frase, &alvo)
+}
+
+/// Forma 2 de [`cnpj_delimitado`]: grupos de letras e dígitos (com ao menos
+/// um dígito) no desenho 2-3-3-4-2, cada um ligado ao seguinte por um único
+/// espaço ou caractere de máscara.
+fn blocos_alfanumericos(frase: &str, alvo: &str) -> bool {
+    const DESENHO: [usize; 5] = [2, 3, 3, 4, 2];
+    let mut grupos: Vec<(String, String)> = Vec::new();
+    let mut separador = String::new();
+    let mut atual = String::new();
+    let mut fechar = |separador: &mut String, atual: &mut String| {
+        if atual.is_empty() {
+            return;
+        }
+        if atual.chars().any(|c| c.is_ascii_digit()) {
+            grupos.push((std::mem::take(separador), atual.to_ascii_uppercase()));
+            atual.clear();
+        } else {
+            // Palavra só de letras vira parte do separador: quebra a cadeia.
+            separador.push_str(atual);
+            atual.clear();
+        }
+    };
+    for c in frase.chars() {
+        if c.is_ascii_alphanumeric() {
+            atual.push(c);
+        } else {
+            fechar(&mut separador, &mut atual);
+            separador.push(c);
+        }
+    }
+    fechar(&mut separador, &mut atual);
+    let liga = |sep: &str| matches!(sep, " " | "." | "-" | "/");
+    let mut inicio = 0;
+    while inicio < grupos.len() {
+        let mut fim = inicio + 1;
+        while fim < grupos.len() && liga(&grupos[fim].0) {
+            fim += 1;
+        }
+        let cadeia = &grupos[inicio..fim];
+        if cadeia.len() == DESENHO.len()
+            && cadeia.iter().zip(DESENHO).all(|((_, g), n)| g.len() == n)
+            && cadeia.iter().map(|(_, g)| g.as_str()).collect::<String>() == alvo
+        {
+            return true;
+        }
+        inicio = fim;
+    }
+    false
 }
 
 /// Forma 2 de [`digitos_delimitados`]: os blocos da máscara oficial, cada um
@@ -772,6 +864,41 @@ mod tests {
     }
 
     /// Documento extraído pela IA só entra com dígito verificador válido.
+    #[test]
+    fn cnpj_alfanumerico_entra_normalizado() {
+        assert_eq!(
+            valor_para_o_tipo("\"00.000.000/e08g-12\"", "cnpj", &json!([])),
+            Some(json!("00000000E08G12"))
+        );
+        assert_eq!(
+            valor_para_o_tipo("\"00000000E08G13\"", "cnpj", &json!([])),
+            None
+        );
+        // Texto em volta do CNPJ numérico continua aceito (leitura antiga).
+        assert_eq!(
+            valor_para_o_tipo("\"CNPJ: 11.222.333/0001-81\"", "cnpj", &json!([])),
+            Some(json!("11222333000181"))
+        );
+    }
+
+    #[test]
+    fn cnpj_delimitado_alfanumerico() {
+        assert!(cnpj_delimitado(
+            "meu cnpj é 00.000.000/E08G-12, obrigado",
+            "00000000E08G12"
+        ));
+        assert!(cnpj_delimitado("cnpj 00000000e08g12", "00000000E08G12"));
+        assert!(cnpj_delimitado("cnpj 00 000 000 E08G 12", "00000000E08G12"));
+        // Pedaço de uma sequência maior não sustenta o CNPJ.
+        assert!(!cnpj_delimitado("ref 9900000000E08G12", "00000000E08G12"));
+        assert!(!cnpj_delimitado("00 000 000 E08G 12 34", "00000000E08G12"));
+        // Numérico segue a regra antiga.
+        assert!(cnpj_delimitado(
+            "o cnpj é 11.222.333/0001-81",
+            "11222333000181"
+        ));
+    }
+
     #[test]
     fn cpf_e_cnpj_so_entram_validos() {
         assert_eq!(

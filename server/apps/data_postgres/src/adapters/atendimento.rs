@@ -2109,8 +2109,8 @@ impl AtendimentoStore for PgAtendimentoStore {
         piso_confianca: f64,
     ) -> Result<ResumoCamposExtraidos, DbError> {
         use crate::adapters::campos_extraidos::{
-            digitos_delimitados, frase_sustenta_data, frase_sustenta_lista, frase_sustenta_numero,
-            literal_exigido, valor_para_o_tipo,
+            cnpj_delimitado, digitos_delimitados, frase_sustenta_data, frase_sustenta_lista,
+            frase_sustenta_numero, literal_exigido, valor_para_o_tipo,
         };
         use infrastructure_postgres::clientes::{clientes as repo_cliente, endereco};
 
@@ -2218,9 +2218,11 @@ impl AtendimentoStore for PgAtendimentoStore {
                 let valor_sustentado = match def.tipo.as_str() {
                     // Dígitos do valor como número inteiro na frase, não
                     // como pedaço de um número maior.
-                    "cpf" | "cnpj" => valor
+                    "cpf" => valor
                         .as_str()
                         .is_some_and(|v| digitos_delimitados(frase, v)),
+                    // C0 (plano 44): CNPJ pode ter letras.
+                    "cnpj" => valor.as_str().is_some_and(|v| cnpj_delimitado(frase, v)),
                     "data" => valor
                         .as_str()
                         .and_then(|v| chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").ok())
