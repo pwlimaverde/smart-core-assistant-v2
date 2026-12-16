@@ -1752,3 +1752,414 @@ async fn test_backfill_do_contato_da_lista_branca() {
 
     tx.rollback().await.unwrap();
 }
+
+/// D1 (plano 44) — o motor de importação contra o banco real: cada linha da
+/// tabela B-D3, dois passos com `esperado`, opção de não renomear clientes,
+/// lote vazio, teto em cliques sucessivos, histórico de nome, desfazer
+/// (só os criados elegíveis, nunca o nome, prazo de 30 dias), RLS e permissão.
+#[tokio::test]
+async fn test_importacao_de_contatos() {
+    use domain_contatos::classificar::Contagens;
+    use domain_contatos::ItemDeAgenda;
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        AtendimentoRepository, PostgresAtendimentoRepository,
+    };
+    use infrastructure_postgres::clientes::clientes::{self as repo_cliente, DadosCliente};
+    use infrastructure_postgres::clientes::contatos::{definir_ia, EdicaoContato};
+    use infrastructure_postgres::clientes::importacao::{
+        aplicar_itens, desfazer, listar, DesfechoDesfazer, DesfechoImportacao, FonteDoLote,
+        PedidoDeImportacao,
+    };
+    use infrastructure_postgres::integracoes::whitelist::definir_para_contato;
+    use infrastructure_postgres::operacional::departamentos::{
+        DepartamentoRepository, PostgresDepartamentoRepository,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant D1 Importação").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    // Base: Ana (ligada a cliente, IA ligada), Bia (inativa), Caio
+    // (excluído) e Dora (na lista branca).
+    let ana = repo
+        .salvar(&mut tx, &ctx, "5511987660001", Some("Ana"))
+        .await
+        .unwrap();
+    definir_ia(&mut tx, &ctx, ana.id, true).await.unwrap();
+    let cliente = repo_cliente::criar_cliente(
+        &mut tx,
+        &ctx,
+        &DadosCliente {
+            nome_fantasia: "Cliente D1".into(),
+            tipo: Some("pj".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    repo_cliente::vincular_contato(&mut tx, &ctx, cliente, ana.id, true)
+        .await
+        .unwrap();
+    let bia = repo
+        .salvar(&mut tx, &ctx, "5511987660002", Some("Bia"))
+        .await
+        .unwrap();
+    repo.desativar(&mut tx, &ctx, bia.id, false).await.unwrap();
+    let caio = repo
+        .salvar(&mut tx, &ctx, "5511987660003", Some("Caio"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE oraculo_contato SET excluido_em = NOW() WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant.id)
+        .bind(caio.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let dora = repo
+        .salvar(&mut tx, &ctx, "5511987660004", Some("Dora"))
+        .await
+        .unwrap();
+    definir_para_contato(&mut tx, &ctx, dora.id, true, false)
+        .await
+        .unwrap();
+
+    let item = |t: &str, n: &str| ItemDeAgenda {
+        telefone: t.into(),
+        nome: n.into(),
+    };
+    let itens = vec![
+        item("551187660001", "Ana Paula"),  // 5: renomeia pela variante
+        item("5511987660002", "Bia"),       // 4: mesmo nome
+        item("5511987660003", "Caio"),      // 7: excluído não volta
+        item("5511987660004", "Dora Nova"), // 3: lista branca
+        item("5511987660005", "Edu"),       // 8: novo
+        item("5511987660006", ""),          // 8: novo sem nome
+    ];
+    let fonte = FonteDoLote::Arquivo {
+        formato: "csv".into(),
+        conteudo_sha256: "a".repeat(64),
+    };
+    let pedido = |simulacao: bool, esperado: Option<i64>, nao_renomear: bool| PedidoDeImportacao {
+        ia_ativa: false,
+        nao_renomear_de_clientes: nao_renomear,
+        simulacao,
+        esperado,
+        teto: 5_000,
+        contagens_da_fonte: Contagens {
+            sem_telefone: 2,
+            duplicados: 1,
+            ..Default::default()
+        },
+    };
+
+    // 1. Prévia: uma contagem por linha da tabela.
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(true, None, false))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Simulado(c) = sim else {
+        panic!("esperava prévia, veio {sim:?}");
+    };
+    assert_eq!(c.novos, 2);
+    assert_eq!(c.nomes_a_atualizar, 1);
+    assert_eq!(c.sem_alteracao, 1);
+    assert_eq!(c.excluidos_antes, 1);
+    assert_eq!(c.na_lista_branca, 1);
+    assert_eq!(c.nomes_de_clientes_a_atualizar, 1);
+    assert_eq!(c.sem_telefone, 2);
+    assert_eq!(c.duplicados, 1);
+    assert_eq!(c.a_aplicar(), 3);
+
+    // 2. Mudar a opção muda o `esperado`: confirmar com o número antigo não
+    //    grava nada.
+    let div = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(false, Some(3), true))
+        .await
+        .unwrap();
+    assert!(matches!(div, DesfechoImportacao::Divergente(c) if c.a_aplicar() == 2));
+    assert_eq!(
+        repo.buscar_por_id(&mut tx, &ctx, ana.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .nome_contato
+            .as_deref(),
+        Some("Ana")
+    );
+
+    // 3. Confirmação.
+    let apl = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(false, Some(3), false))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Aplicado {
+        importacao_id: lote,
+        criados,
+        renomeados,
+        ..
+    } = apl
+    else {
+        panic!("esperava aplicado, veio {apl:?}");
+    };
+    assert_eq!((criados, renomeados), (2, 1));
+    // Ana: só o nome mudou; IA, ativo e vínculo intactos; sem importacao_id.
+    let (nome, ia, ativo, importacao_da_ana): (Option<String>, bool, bool, Option<i32>) =
+        sqlx::query_as(
+            "SELECT nome_contato, ia_ativa, ativo, importacao_id FROM oraculo_contato
+              WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant.id)
+        .bind(ana.id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(nome.as_deref(), Some("Ana Paula"));
+    assert!(ia && ativo);
+    assert_eq!(importacao_da_ana, None);
+    let historico: (Option<String>, Option<String>, String, Option<i32>) = sqlx::query_as(
+        "SELECT nome_anterior, nome_novo, origem, importacao_id FROM contato_nome_historico
+          WHERE tenant_id = $1 AND contato_id = $2",
+    )
+    .bind(tenant.id)
+    .bind(ana.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        historico,
+        (
+            Some("Ana".into()),
+            Some("Ana Paula".into()),
+            "arquivo".into(),
+            Some(lote)
+        )
+    );
+    // Novos: origem, lote e IA desligada.
+    let novos: Vec<(String, Option<String>, String, bool)> = sqlx::query_as(
+        "SELECT telefone, nome_contato, origem, ia_ativa FROM oraculo_contato
+          WHERE tenant_id = $1 AND importacao_id = $2 ORDER BY telefone",
+    )
+    .bind(tenant.id)
+    .bind(lote)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        novos,
+        vec![
+            (
+                "5511987660005".into(),
+                Some("Edu".into()),
+                "arquivo".into(),
+                false
+            ),
+            ("5511987660006".into(), None, "arquivo".into(), false),
+        ]
+    );
+    // Excluído não voltou; lista branca intacta.
+    let vivos_caio: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM oraculo_contato
+          WHERE tenant_id = $1 AND telefone = '5511987660003' AND excluido_em IS NULL",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(vivos_caio, 0);
+    assert_eq!(
+        repo.buscar_por_id(&mut tx, &ctx, dora.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .nome_contato
+            .as_deref(),
+        Some("Dora")
+    );
+
+    // 4. De novo: nada a mudar, e a confirmação com zero grava lote vazio.
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(true, None, false))
+        .await
+        .unwrap();
+    assert!(
+        matches!(sim, DesfechoImportacao::Simulado(c) if c.a_aplicar() == 0 && c.sem_alteracao == 4)
+    );
+    let vazio = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(false, Some(0), false))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Aplicado {
+        importacao_id: lote_vazio,
+        criados: 0,
+        renomeados: 0,
+        ..
+    } = vazio
+    else {
+        panic!("esperava lote vazio, veio {vazio:?}");
+    };
+
+    // 5. Lista de lotes: o vazio não tem o que desfazer.
+    let lotes = listar(&mut tx, &ctx, 10).await.unwrap();
+    assert_eq!(lotes.len(), 2);
+    assert_eq!(lotes[0].id, lote_vazio);
+    assert!(!lotes[0].pode_desfazer);
+    assert_eq!(lotes[1].id, lote);
+    assert_eq!((lotes[1].criados, lotes[1].removiveis), (2, 2));
+    assert!(lotes[1].pode_desfazer);
+
+    // 6. Desfazer: o novo que já conversou fica; o nome da Ana não volta.
+    let edu: i32 = sqlx::query_scalar(
+        "SELECT id FROM oraculo_contato WHERE tenant_id = $1 AND telefone = '5511987660005'",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let depto = PostgresDepartamentoRepository
+        .criar(&mut tx, &ctx, "Suporte D1", None)
+        .await
+        .unwrap();
+    PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, edu, Some(depto.id), None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        desfazer(&mut tx, &ctx, lote).await.unwrap(),
+        DesfechoDesfazer::Desfeita {
+            removidos: 1,
+            mantidos: 1
+        }
+    );
+    assert_eq!(
+        repo.buscar_por_id(&mut tx, &ctx, ana.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .nome_contato
+            .as_deref(),
+        Some("Ana Paula")
+    );
+    assert_eq!(
+        desfazer(&mut tx, &ctx, lote).await.unwrap(),
+        DesfechoDesfazer::JaDesfeita
+    );
+    assert_eq!(
+        desfazer(&mut tx, &ctx, lote_vazio).await.unwrap(),
+        DesfechoDesfazer::NadaADesfazer
+    );
+
+    // 7. Teto: aplica o primeiro pelo telefone; o clique seguinte, o resto.
+    let dois = vec![item("5511987660008", "Gil"), item("5511987660007", "Fabi")];
+    let com_teto = |simulacao: bool, esperado: Option<i64>| PedidoDeImportacao {
+        teto: 1,
+        ..pedido(simulacao, esperado, false)
+    };
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &dois, com_teto(true, None))
+        .await
+        .unwrap();
+    assert!(matches!(sim, DesfechoImportacao::Simulado(c) if c.novos == 2 && c.acima_do_teto == 1));
+    aplicar_itens(&mut tx, &ctx, &fonte, &dois, com_teto(false, Some(1)))
+        .await
+        .unwrap();
+    let fabi: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM oraculo_contato WHERE tenant_id = $1 AND telefone = '5511987660007'",
+    )
+    .bind(tenant.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    assert!(fabi.is_some(), "o menor telefone entra primeiro");
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &dois, com_teto(true, None))
+        .await
+        .unwrap();
+    assert!(matches!(sim, DesfechoImportacao::Simulado(c) if c.novos == 1 && c.acima_do_teto == 0));
+    let apl = aplicar_itens(&mut tx, &ctx, &fonte, &dois, com_teto(false, Some(1)))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Aplicado {
+        importacao_id: lote_gil,
+        ..
+    } = apl
+    else {
+        panic!("esperava aplicado, veio {apl:?}");
+    };
+
+    // 8. Fora do prazo de 30 dias.
+    sqlx::query(
+        "UPDATE contato_importacao SET criado_em = NOW() - INTERVAL '31 days'
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.id)
+    .bind(lote_gil)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        desfazer(&mut tx, &ctx, lote_gil).await.unwrap(),
+        DesfechoDesfazer::ForaDoPrazo
+    );
+
+    // 9. Renomear à mão também vai para o histórico (origem manual); o
+    //    cadastro manual grava a origem `manual`.
+    repo.atualizar(
+        &mut tx,
+        &ctx,
+        bia.id,
+        EdicaoContato {
+            nome_contato: Some("Bia Souza".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let origem_manual: String = sqlx::query_scalar(
+        "SELECT origem FROM contato_nome_historico WHERE tenant_id = $1 AND contato_id = $2",
+    )
+    .bind(tenant.id)
+    .bind(bia.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(origem_manual, "manual");
+    let manual = repo
+        .criar_manual(&mut tx, &ctx, "5511987660009", Some("Hugo"), None)
+        .await
+        .unwrap();
+    let origem: Option<String> =
+        sqlx::query_scalar("SELECT origem FROM oraculo_contato WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant.id)
+            .bind(manual.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(origem.as_deref(), Some("manual"));
+    let origem_mensagem: Option<String> =
+        sqlx::query_scalar("SELECT origem FROM oraculo_contato WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant.id)
+            .bind(ana.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(origem_mensagem.as_deref(), Some("mensagem"));
+
+    // 10. Sem `operacional:admin`/`tenant:admin` é recusado.
+    let editor = infrastructure_postgres::RequestContext {
+        user_scopes: vec!["clientes:write".into()],
+        ..criar_contexto_teste(tenant.id)
+    };
+    assert!(
+        aplicar_itens(&mut tx, &editor, &fonte, &itens, pedido(true, None, false))
+            .await
+            .is_err()
+    );
+
+    // 11. RLS: o tenant B não vê nem desfaz o lote do A.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant D1 B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert!(listar(&mut tx, &ctx_b, 10).await.unwrap().is_empty());
+    assert_eq!(
+        desfazer(&mut tx, &ctx_b, lote_vazio).await.unwrap(),
+        DesfechoDesfazer::NaoEncontrado
+    );
+
+    tx.rollback().await.unwrap();
+}

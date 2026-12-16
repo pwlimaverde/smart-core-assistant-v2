@@ -471,6 +471,9 @@ async fn main() -> anyhow::Result<()> {
     let s_contato_ativo = state_clone.clone();
     let s_contato_ia = state_clone.clone();
     let s_contato_lista_branca = state_clone.clone();
+    let s_importar_arquivo = state_clone.clone();
+    let s_listar_importacoes = state_clone.clone();
+    let s_desfazer_importacao = state_clone.clone();
     let s_contato_ia_lote = state_clone.clone();
     let s_excluir_item = state_clone.clone();
     let s_item_ativo = state_clone.clone();
@@ -1414,6 +1417,24 @@ async fn main() -> anyhow::Result<()> {
                     env,
                 )
                 .await
+            })
+        })
+        // D1 (plano 44) — importação de contatos por arquivo (o `runtime_api`
+        // lê o arquivo e manda só a lista normalizada) e o histórico de lotes.
+        .route("ImportarContatosDeArquivo", move |env| {
+            let state = s_importar_arquivo.clone();
+            Box::pin(async move {
+                handler_importar_contatos(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        .route("ListarImportacoesDeContatos", move |env| {
+            let state = s_listar_importacoes.clone();
+            Box::pin(async move { handler_listar_importacoes(state.cliente.as_ref(), env).await })
+        })
+        .route("DesfazerImportacaoDeContatos", move |env| {
+            let state = s_desfazer_importacao.clone();
+            Box::pin(async move {
+                handler_desfazer_importacao(state.cliente.as_ref(), state.audit.as_ref(), env).await
             })
         })
         .route("DefinirContatoAtivo", move |env| {
@@ -8043,6 +8064,324 @@ async fn handler_definir_lista_branca_do_contato(
             tracing::warn!(error_code = %e.code(), "falha ao alterar a lista branca do contato");
             erro(e.into(), &env)
         }
+    }
+}
+
+/// D1/B2 (plano 44) — teto de itens que um lote aceita do `runtime_api`. O
+/// arquivo já chega limitado a 5.000 números; a agenda pode ser maior (o teto
+/// de 5.000 é de alterações, aplicado na classificação).
+const TETO_ITENS_POR_LOTE: usize = 50_000;
+
+/// D1/B2 — a fonte do lote, do payload do `runtime_api`.
+fn fonte_do_lote(
+    payload: &serde_json::Value,
+) -> Result<infrastructure_postgres::clientes::importacao::FonteDoLote, String> {
+    use infrastructure_postgres::clientes::importacao::FonteDoLote;
+    let fonte = payload.get("fonte").ok_or("fonte ausente")?;
+    let texto = |chave: &str| {
+        fonte
+            .get(chave)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    match texto("tipo").as_str() {
+        "arquivo" => {
+            let formato = texto("formato");
+            let conteudo_sha256 = texto("conteudo_sha256");
+            if !matches!(formato.as_str(), "vcf" | "csv") {
+                return Err("formato deve ser vcf ou csv".into());
+            }
+            if conteudo_sha256.len() != 64
+                || !conteudo_sha256.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                return Err("hash do conteúdo inválido".into());
+            }
+            Ok(FonteDoLote::Arquivo {
+                formato,
+                conteudo_sha256,
+            })
+        }
+        "agenda" => {
+            let instance_id = fonte
+                .get("instance_id")
+                .and_then(|v| v.as_i64())
+                .and_then(|v| i32::try_from(v).ok())
+                .filter(|v| *v > 0)
+                .ok_or("conexão não informada")?;
+            let gatilho = texto("gatilho");
+            if !matches!(gatilho.as_str(), "pareamento" | "botao") {
+                return Err("gatilho deve ser pareamento ou botao".into());
+            }
+            Ok(FonteDoLote::Agenda {
+                instance_id,
+                gatilho,
+            })
+        }
+        _ => Err("tipo de fonte desconhecido".into()),
+    }
+}
+
+/// D1/B2 — os itens normalizados do payload. Telefone só com dígitos (8 a 15,
+/// já canônico pelo `runtime_api`); nome arrumado e cortado no limite.
+fn itens_do_lote(
+    payload: &serde_json::Value,
+) -> Result<Vec<domain_contatos::ItemDeAgenda>, String> {
+    let lista = payload
+        .get("itens")
+        .and_then(|v| v.as_array())
+        .ok_or("itens ausentes")?;
+    if lista.len() > TETO_ITENS_POR_LOTE {
+        return Err(format!("mais de {TETO_ITENS_POR_LOTE} itens no lote"));
+    }
+    lista
+        .iter()
+        .map(|item| {
+            let telefone = item
+                .get("telefone")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if !(8..=15).contains(&telefone.len()) || !telefone.chars().all(|c| c.is_ascii_digit())
+            {
+                return Err("telefone fora do formato canônico".to_string());
+            }
+            let nome = item
+                .get("nome")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            Ok(domain_contatos::ItemDeAgenda {
+                telefone: telefone.to_string(),
+                nome: domain_contatos::item::arrumar_nome(nome),
+            })
+        })
+        .collect()
+}
+
+/// D1/B2 — simula ou aplica um lote de importação de contatos.
+///
+/// Dois passos: a simulação só conta; a confirmação leva o `esperado` (o
+/// `a_aplicar` que a pessoa viu) e, se a recontagem divergir, nada é gravado
+/// (`aplicado = false`). Auditoria `contato.importacao_aplicada` só quando
+/// grava, com o id do lote e contagens — sem nome, telefone ou nome de
+/// arquivo. Métrica `smartcore_contatos_importados_total{origem,resultado}`.
+#[tracing::instrument(
+    skip_all,
+    fields(
+        rpc = "ImportarContatos",
+        tenant_id = %env.tenant_id,
+        origem = tracing::field::Empty,
+        simulacao = tracing::field::Empty,
+        aplicado = tracing::field::Empty,
+    )
+)]
+async fn handler_importar_contatos(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    use infrastructure_postgres::clientes::importacao::{
+        DesfechoImportacao, FonteDoLote, PedidoDeImportacao, TETO_ALTERACOES,
+    };
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let validacao = |m: String| erro(error_core::AppError::Validation(m), &env);
+    let fonte = match fonte_do_lote(&payload) {
+        Ok(f) => f,
+        Err(m) => return validacao(m),
+    };
+    let itens = match itens_do_lote(&payload) {
+        Ok(i) => i,
+        Err(m) => return validacao(m),
+    };
+    let bool_de = |chave: &str| {
+        payload
+            .get(chave)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    };
+    let simulacao = bool_de("simulacao");
+    let esperado = payload.get("esperado").and_then(|v| v.as_i64());
+    if !simulacao && !esperado.is_some_and(|e| e >= 0) {
+        return validacao("esperado ausente: confirme a partir da prévia".into());
+    }
+    let da_fonte = payload.get("contagens_da_fonte");
+    let n_da_fonte = |chave: &str| {
+        da_fonte
+            .and_then(|f| f.get(chave))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0)
+            .max(0)
+    };
+    let pedido = PedidoDeImportacao {
+        ia_ativa: bool_de("ia_ativa"),
+        nao_renomear_de_clientes: bool_de("nao_renomear_de_clientes"),
+        simulacao,
+        esperado,
+        teto: TETO_ALTERACOES,
+        contagens_da_fonte: domain_contatos::classificar::Contagens {
+            sem_telefone: n_da_fonte("sem_telefone"),
+            duplicados: n_da_fonte("duplicados"),
+            so_nome_de_perfil: n_da_fonte("so_nome_de_perfil"),
+            grupos_e_outros: n_da_fonte("grupos_e_outros"),
+            ..Default::default()
+        },
+    };
+    let span = tracing::Span::current();
+    span.record("origem", fonte.origem());
+    span.record("simulacao", simulacao);
+
+    let ctx = contexto_do_envelope(&env);
+    let desfecho = match store
+        .importar_contatos(&ctx, fonte.clone(), itens, pedido)
+        .await
+    {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(error_code = %e.code(), "falha na importação de contatos");
+            return erro(e.into(), &env);
+        }
+    };
+    let resposta = |contagens: &domain_contatos::classificar::Contagens,
+                    aplicado: bool,
+                    importacao_id: i32| {
+        serde_json::json!({
+            "simulacao": simulacao,
+            "aplicado": aplicado,
+            "contagens": contagens,
+            "a_aplicar": contagens.a_aplicar(),
+            "importacao_id": importacao_id,
+        })
+    };
+    match desfecho {
+        DesfechoImportacao::Simulado(c) | DesfechoImportacao::Divergente(c) => {
+            span.record("aplicado", false);
+            ok_reply(&env, "ImportarContatosReply", resposta(&c, false, 0))
+        }
+        DesfechoImportacao::Aplicado {
+            contagens,
+            importacao_id,
+            criados,
+            renomeados,
+        } => {
+            span.record("aplicado", true);
+            let origem = fonte.origem();
+            observability::usage_metrics::registrar_contatos_importados(
+                origem,
+                "criado",
+                u64::try_from(criados).unwrap_or(0),
+            );
+            observability::usage_metrics::registrar_contatos_importados(
+                origem,
+                "renomeado",
+                u64::try_from(renomeados).unwrap_or(0),
+            );
+            let (formato, instance_id) = match &fonte {
+                FonteDoLote::Arquivo { formato, .. } => (Some(formato.clone()), None),
+                FonteDoLote::Agenda { instance_id, .. } => (None, Some(*instance_id)),
+            };
+            audit
+                .publish(
+                    &env,
+                    "contato.importacao_aplicada",
+                    format!(
+                        "Importação de contatos aplicada (lote {importacao_id}): {criados} criados, {renomeados} renomeados"
+                    ),
+                    serde_json::json!({
+                        "importacao_id": importacao_id,
+                        "origem": origem,
+                        "gatilho": fonte.gatilho(),
+                        "formato": formato,
+                        "instance_id": instance_id,
+                        "contagens": contagens,
+                        "ia_ativa": pedido.ia_ativa,
+                        "criados": criados,
+                        "renomeados": renomeados,
+                    }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "ImportarContatosReply",
+                resposta(&contagens, true, importacao_id),
+            )
+        }
+    }
+}
+
+/// D1 — os lotes de importação do tenant (sincronização e arquivo).
+#[tracing::instrument(skip_all, fields(rpc = "ListarImportacoesDeContatos", tenant_id = %env.tenant_id))]
+async fn handler_listar_importacoes(store: &dyn ports::ClienteStore, env: Envelope) -> Envelope {
+    let ctx = contexto_do_envelope(&env);
+    match store.listar_importacoes_de_contatos(&ctx, 100).await {
+        Ok(itens) => ok_reply(
+            &env,
+            "ListarImportacoesDeContatosReply",
+            serde_json::json!({ "itens": itens }),
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// D1 — desfaz um lote: apaga só os contatos que ele criou e que nunca
+/// conversaram, não são de cliente e não estão na lista branca. Nunca
+/// reverte nome. Auditoria `contato.importacao_desfeita` com as contagens.
+#[tracing::instrument(skip_all, fields(rpc = "DesfazerImportacaoDeContatos", tenant_id = %env.tenant_id))]
+async fn handler_desfazer_importacao(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    use infrastructure_postgres::clientes::importacao::{DesfechoDesfazer, DIAS_PARA_DESFAZER};
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let id = payload
+        .get("importacao_id")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .unwrap_or(0);
+    if id <= 0 {
+        return erro(
+            error_core::AppError::Validation("lote não informado".into()),
+            &env,
+        );
+    }
+    let ctx = contexto_do_envelope(&env);
+    let conflito = |m: String| erro(error_core::AppError::Conflict(m), &env);
+    match store.desfazer_importacao_de_contatos(&ctx, id).await {
+        Ok(DesfechoDesfazer::Desfeita {
+            removidos,
+            mantidos,
+        }) => {
+            audit
+                .publish(
+                    &env,
+                    "contato.importacao_desfeita",
+                    format!("Importação de contatos desfeita (lote {id}): {removidos} removidos"),
+                    serde_json::json!({
+                        "importacao_id": id,
+                        "removidos": removidos,
+                        "mantidos": mantidos,
+                    }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "DesfazerImportacaoDeContatosReply",
+                serde_json::json!({ "removidos": removidos, "mantidos": mantidos }),
+            )
+        }
+        Ok(DesfechoDesfazer::NaoEncontrado) => erro(
+            error_core::AppError::Validation("lote não encontrado".into()),
+            &env,
+        ),
+        Ok(DesfechoDesfazer::JaDesfeita) => conflito("este lote já foi desfeito".into()),
+        Ok(DesfechoDesfazer::ForaDoPrazo) => conflito(format!(
+            "o prazo para desfazer é de {DIAS_PARA_DESFAZER} dias"
+        )),
+        Ok(DesfechoDesfazer::NadaADesfazer) => conflito(
+            "nada a desfazer: este lote só atualizou nomes, ou os contatos criados já \
+             conversaram, viraram cliente ou estão na lista branca"
+                .into(),
+        ),
+        Err(e) => erro(e.into(), &env),
     }
 }
 
@@ -16758,6 +17097,197 @@ mod tests_lista_branca_do_contato_unit {
 
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert!(resp.error.unwrap().message.contains("não encontrado"));
+    }
+}
+
+/// D1 (plano 44) — `ImportarContatosDeArquivo`: validação do payload,
+/// prévia sem auditoria, auditoria só no lote aplicado (sem telefone, nome ou
+/// arquivo) e o desfazer.
+#[cfg(test)]
+mod tests_importacao_de_contatos_unit {
+    use super::*;
+    use crate::ports::{MockAuditPort, MockClienteStore};
+    use domain_contatos::classificar::Contagens;
+    use infrastructure_postgres::clientes::importacao::{DesfechoDesfazer, DesfechoImportacao};
+
+    fn envelope(metodo: &str, payload: serde_json::Value) -> Envelope {
+        Envelope {
+            kind: MessageKind::Request as i32,
+            method: metodo.to_string(),
+            tenant_id: uuid::Uuid::new_v4().to_string(),
+            auth_user_id: 7,
+            payload: serde_json::to_vec(&payload).unwrap(),
+            ..Default::default()
+        }
+    }
+
+    fn payload(simulacao: bool) -> serde_json::Value {
+        let mut p = serde_json::json!({
+            "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) },
+            "itens": [{ "telefone": "5511987650001", "nome": "  Ana   Souza " }],
+            "simulacao": simulacao,
+            "ia_ativa": false,
+            "nao_renomear_de_clientes": false,
+            "contagens_da_fonte": { "sem_telefone": 3, "duplicados": 1 },
+        });
+        if !simulacao {
+            p["esperado"] = 1.into();
+        }
+        p
+    }
+
+    #[tokio::test]
+    async fn payload_invalido_nao_toca_o_banco() {
+        let mut store = MockClienteStore::new();
+        store.expect_importar_contatos().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        for ruim in [
+            serde_json::json!({ "itens": [] }),
+            serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "pdf", "conteudo_sha256": "b".repeat(64) }, "itens": [] }),
+            serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) }, "itens": [{ "telefone": "12a", "nome": "x" }], "simulacao": true }),
+            // Confirmação sem `esperado`.
+            serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) }, "itens": [] }),
+        ] {
+            let resp = handler_importar_contatos(
+                &store,
+                &audit,
+                envelope("ImportarContatosDeArquivo", ruim),
+            )
+            .await;
+            assert_eq!(resp.kind, MessageKind::Error as i32);
+        }
+    }
+
+    #[tokio::test]
+    async fn previa_repassa_itens_arrumados_e_nao_audita() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_importar_contatos()
+            .withf(|_, _, itens, pedido| {
+                itens.len() == 1
+                    && itens[0].nome == "Ana Souza"
+                    && pedido.simulacao
+                    && pedido.contagens_da_fonte.sem_telefone == 3
+            })
+            .times(1)
+            .returning(|_, _, _, _| {
+                Ok(DesfechoImportacao::Simulado(Contagens {
+                    novos: 1,
+                    sem_telefone: 3,
+                    ..Default::default()
+                }))
+            });
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_importar_contatos(
+            &store,
+            &audit,
+            envelope("ImportarContatosDeArquivo", payload(true)),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(c["aplicado"], false);
+        assert_eq!(c["a_aplicar"], 1);
+        assert_eq!(c["contagens"]["sem_telefone"], 3);
+    }
+
+    #[tokio::test]
+    async fn lote_aplicado_audita_sem_pii() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_importar_contatos()
+            .times(1)
+            .returning(|_, _, _, _| {
+                Ok(DesfechoImportacao::Aplicado {
+                    contagens: Contagens {
+                        novos: 1,
+                        ..Default::default()
+                    },
+                    importacao_id: 42,
+                    criados: 1,
+                    renomeados: 0,
+                })
+            });
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, meta| {
+                let texto = meta.to_string();
+                evento == "contato.importacao_aplicada"
+                    && meta["importacao_id"] == 42
+                    && meta["origem"] == "arquivo"
+                    && meta["formato"] == "vcf"
+                    && !texto.contains("5511987650001")
+                    && !texto.contains("Ana")
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+
+        let resp = handler_importar_contatos(
+            &store,
+            &audit,
+            envelope("ImportarContatosDeArquivo", payload(false)),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let c: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(c["aplicado"], true);
+        assert_eq!(c["importacao_id"], 42);
+    }
+
+    #[tokio::test]
+    async fn desfazer_audita_e_recusa_o_que_nao_pode() {
+        let mut store = MockClienteStore::new();
+        store
+            .expect_desfazer_importacao_de_contatos()
+            .withf(|_, id| *id == 5)
+            .times(1)
+            .returning(|_, _| {
+                Ok(DesfechoDesfazer::Desfeita {
+                    removidos: 2,
+                    mantidos: 1,
+                })
+            });
+        store
+            .expect_desfazer_importacao_de_contatos()
+            .withf(|_, id| *id == 6)
+            .times(1)
+            .returning(|_, _| Ok(DesfechoDesfazer::ForaDoPrazo));
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, meta| {
+                evento == "contato.importacao_desfeita" && meta["removidos"] == 2
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+
+        let ok = handler_desfazer_importacao(
+            &store,
+            &audit,
+            envelope(
+                "DesfazerImportacaoDeContatos",
+                serde_json::json!({ "importacao_id": 5 }),
+            ),
+        )
+        .await;
+        assert_eq!(ok.kind, MessageKind::Reply as i32);
+        let fora = handler_desfazer_importacao(
+            &store,
+            &audit,
+            envelope(
+                "DesfazerImportacaoDeContatos",
+                serde_json::json!({ "importacao_id": 6 }),
+            ),
+        )
+        .await;
+        assert_eq!(fora.kind, MessageKind::Error as i32);
+        assert_eq!(fora.error.unwrap().code, "CONFLICT");
     }
 }
 

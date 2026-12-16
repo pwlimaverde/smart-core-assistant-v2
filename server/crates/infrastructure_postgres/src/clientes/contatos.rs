@@ -66,6 +66,9 @@ pub struct ContatoDaLista {
     /// valendo, por `contact_id` ou telefone): as mensagens dele são
     /// descartadas na entrada.
     pub na_lista_branca: bool,
+    /// D1 (plano 44) — de onde o contato veio (`mensagem`, `manual`,
+    /// `agenda_whatsapp`, `arquivo`); `None` = legado.
+    pub origem: Option<String>,
 }
 
 impl std::ops::Deref for ContatoDaLista {
@@ -339,6 +342,15 @@ impl ContatoRepository for PostgresContatoRepository {
         // A-D9 (plano 44): entrada da lista branca sem contato, com este
         // telefone, passa a apontar para o contato recém-criado.
         crate::integracoes::whitelist::vincular_entrada_orfa(tx, ctx, row.id, telefone).await?;
+        // D1 (plano 44): o cadastro manual tem origem própria (o default da
+        // coluna é `mensagem`, o caminho de quem escreve ao tenant).
+        sqlx::query(
+            "UPDATE oraculo_contato SET origem = 'manual' WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(ctx.tenant_id)
+        .bind(row.id)
+        .execute(&mut **tx)
+        .await?;
         Ok(row)
     }
 
@@ -359,6 +371,24 @@ impl ContatoRepository for PostgresContatoRepository {
                     "telefone já cadastrado em outro contato".into(),
                 ));
             }
+        }
+        // D1 (plano 44): trocar o nome à mão também deixa o anterior no
+        // histórico (origem `manual`), antes do UPDATE.
+        if let Some(novo) = edicao.nome_contato.as_deref() {
+            sqlx::query(
+                r#"INSERT INTO contato_nome_historico
+                       (tenant_id, contato_id, nome_anterior, nome_novo, origem, alterado_por_id)
+                   SELECT tenant_id, id, nome_contato, NULLIF($3, ''), 'manual', NULLIF($4, 0)
+                     FROM oraculo_contato
+                    WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL
+                      AND COALESCE(nome_contato, '') <> $3"#,
+            )
+            .bind(ctx.tenant_id)
+            .bind(id)
+            .bind(novo)
+            .bind(ctx.user_id)
+            .execute(&mut **tx)
+            .await?;
         }
         // `COALESCE($n, coluna)` faz o `None` significar "não mexe" num
         // statement só. A alternativa seria montar o UPDATE por concatenação,
@@ -559,7 +589,7 @@ impl ContatoRepository for PostgresContatoRepository {
                       ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
                       foto_verificada_em, ia_ativa, mi.miniatura_chave, ",
             crate::contato_na_lista_branca!(),
-            " AS na_lista_branca
+            " AS na_lista_branca, c.origem
                FROM oraculo_contato c
                LEFT JOIN LATERAL (
                    SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave

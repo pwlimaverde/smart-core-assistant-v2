@@ -145,6 +145,11 @@ pub const MAPA: &[(&str, &[&str])] = &[
     // A1 (plano 44) — a lista branca a partir do contato é a mesma lista dos
     // "Números ignorados": mexer nela é do administrador (A-D5).
     ("DefinirListaBrancaDoContato", &["operacional:admin"]),
+    // D1 (plano 44) — importar contatos de terceiros em massa é decisão do
+    // controlador, no nível de quem administra a conexão (B-D9).
+    ("ImportarContatosDeArquivo", &["operacional:admin"]),
+    ("ListarImportacoesDeContatos", &["operacional:admin"]),
+    ("DesfazerImportacaoDeContatos", &["operacional:admin"]),
     // Doc 39: o escopo certo depende do tipo, e é conferido de novo por tipo na
     // camada de banco (`TipoExcluivel::escopos`). Aqui entra qualquer escritor.
     (
@@ -304,6 +309,20 @@ mod tests {
         assert!(autorizado(&v(&["tenant:admin"]), rota, false));
         assert!(!autorizado(&v(&["clientes:write"]), rota, false));
         assert!(!autorizado(&v(&["operacional:read"]), rota, false));
+    }
+
+    #[test]
+    fn importacao_de_contatos_exige_operacional_admin() {
+        // D1 (plano 44) — `clientes:write` sozinho é negado.
+        for rpc in [
+            "ImportarContatosDeArquivo",
+            "ListarImportacoesDeContatos",
+            "DesfazerImportacaoDeContatos",
+        ] {
+            let rota = escopos_da_rota(rpc).unwrap();
+            assert!(autorizado(&v(&["operacional:admin"]), rota, false), "{rpc}");
+            assert!(!autorizado(&v(&["clientes:write"]), rota, false), "{rpc}");
+        }
     }
 
     #[test]

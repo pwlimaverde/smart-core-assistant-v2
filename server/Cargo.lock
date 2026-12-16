@@ -1180,6 +1180,7 @@ dependencies = [
  "chrono",
  "contracts",
  "domain_clientes",
+ "domain_contatos",
  "domain_whatsapp",
  "error_core",
  "futures-util",
@@ -1333,6 +1334,15 @@ dependencies = [
 [[package]]
 name = "domain_clientes"
 version = "0.1.0"
+
+[[package]]
+name = "domain_contatos"
+version = "0.1.0"
+dependencies = [
+ "domain_whatsapp",
+ "encoding_rs",
+ "serde",
+]
 
 [[package]]
 name = "domain_whatsapp"
@@ -2281,6 +2291,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dashmap",
+ "domain_contatos",
  "domain_whatsapp",
  "error_core",
  "moka",
@@ -3579,8 +3590,10 @@ dependencies = [
  "bytes",
  "chrono",
  "contracts",
+ "domain_contatos",
  "error_core",
  "futures-util",
+ "hex",
  "http",
  "ia_client",
  "infrastructure_email",
@@ -3591,6 +3604,7 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tokio-stream",
  "tonic 0.14.6",

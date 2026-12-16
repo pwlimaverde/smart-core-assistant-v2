@@ -1601,6 +1601,11 @@ service AdminService {
   // A1 (plano 44) — lista branca a partir do contato, em dois passos
   // (simulação e confirmação). Escopo `operacional:admin`.
   rpc DefinirListaBrancaDoContato(DefinirListaBrancaDoContatoRequest) returns (DefinirListaBrancaDoContatoResponse);
+  // D1 (plano 44) — importação de contatos por arquivo .vcf/.csv, histórico de
+  // lotes e desfazer (30 dias). Escopo `operacional:admin`.
+  rpc ImportarContatosDeArquivo(ImportarContatosDeArquivoRequest) returns (ImportarContatosDeArquivoResponse);
+  rpc ListarImportacoesDeContatos(ListarImportacoesDeContatosRequest) returns (ListarImportacoesDeContatosResponse);
+  rpc DesfazerImportacaoDeContatos(DesfazerImportacaoDeContatosRequest) returns (DesfazerImportacaoDeContatosResponse);
   rpc DefinirBotDaConversa(DefinirBotDaConversaRequest) returns (DefinirBotDaConversaResponse);
   // B6 (N9/E4): abrir a conversa e chegar ao fim dela marca o que o contato mandou.
   rpc MarcarAtendimentoLido(MarcarAtendimentoLidoRequest) returns (MarcarAtendimentoLidoResponse);
@@ -1832,6 +1837,130 @@ message MyContato {
   // pesquisa. `optional`: servidor anterior não manda, e o app trata a
   // ausência como "fora da lista".
   optional bool na_lista_branca = 15;
+  // D1 (plano 44) — de onde o contato veio: mensagem | manual |
+  // agenda_whatsapp | arquivo. Vazio = legado (antes da coluna existir).
+  string origem = 16;
+}
+
+// D1 (plano 44) — colunas escolhidas por quem importa um CSV cujo cabeçalho
+// não foi reconhecido. Índices a partir de 0; -1 = ausente.
+message MapeamentoDeColunas {
+  int32 coluna_nome = 1;
+  int32 coluna_sobrenome = 2;
+  repeated int32 colunas_telefone = 3;
+}
+
+// D1 — importar um arquivo .vcf ou .csv. O servidor lê, valida e normaliza;
+// o app não interpreta o arquivo (só tira PHOTO/LOGO/SOUND do vCard antes de
+// enviar). Prévia e confirmação sem estado no servidor: a confirmação reenvia
+// o mesmo arquivo com o `esperado` e o hash devolvidos pela prévia.
+message ImportarContatosDeArquivoRequest {
+  // Só para detectar o formato pela extensão; não é gravado nem logado.
+  string nome_arquivo = 1;
+  // Até 3 MB, já sem PHOTO/LOGO/SOUND.
+  bytes conteudo = 2;
+  bool simulacao = 3;
+  // novos + nomes a atualizar; obrigatório fora da simulação.
+  int32 esperado = 4;
+  // Devolvido pela prévia; obrigatório fora da simulação.
+  string conteudo_sha256 = 5;
+  // IA dos contatos novos (padrão da tela: desligada).
+  bool ia_ativa = 6;
+  // Não renomear contatos ligados a clientes.
+  bool nao_renomear_de_clientes = 7;
+  // Só para CSV sem cabeçalho reconhecido.
+  MapeamentoDeColunas mapeamento = 8;
+}
+
+// D1/B2 — as contagens da prévia e do lote (arquivo e agenda).
+message ContagensDeImportacao {
+  int32 novos = 1;
+  int32 nomes_a_atualizar = 2;
+  int32 sem_alteracao = 3;
+  int32 excluidos_antes = 4;
+  int32 na_lista_branca = 5;
+  int32 sem_telefone = 6;
+  int32 duplicados = 7;
+  // Ligados a cliente com outro nome na fonte (renomeados, ou protegidos pela
+  // opção "não atualizar nomes de contatos vinculados a clientes").
+  int32 nomes_de_clientes_a_atualizar = 8;
+  // Só agenda.
+  int32 so_nome_de_perfil = 9;
+  int32 grupos_e_outros = 10;
+  // Alterações que ficam para o próximo clique (agenda acima de 5.000).
+  int32 acima_do_teto = 11;
+  // O que a confirmação aplica: novos + nomes a atualizar − acima do teto.
+  // É o número do botão e o `esperado` da confirmação.
+  int32 a_aplicar = 12;
+}
+
+// D1 — uma linha que não virou contato: número da linha e motivo, nunca o
+// conteúdo.
+message ErroDeLinha {
+  int32 linha = 1;
+  string motivo = 2;
+}
+
+message LinhaDeAmostra {
+  repeated string celulas = 1;
+}
+
+message ImportarContatosDeArquivoResponse {
+  bool simulacao = 1;
+  // true só quando a confirmação gravou. false na simulação, quando a
+  // contagem mudou ou quando o arquivo não é o da prévia (hash diferente).
+  bool aplicado = 2;
+  ContagensDeImportacao contagens = 3;
+  // vcf | csv
+  string formato = 4;
+  string conteudo_sha256 = 5;
+  int32 importacao_id = 6;
+  // No máximo 50; o total vem em `total_erros`.
+  repeated ErroDeLinha erros = 7;
+  int32 total_erros = 8;
+  int32 campos_desconhecidos = 9;
+  int32 acentos_suspeitos = 10;
+  // Até 3, só nesta resposta (para quem enviou o arquivo).
+  repeated string exemplos_acentos = 11;
+  // CSV sem nome ou telefone reconhecido: escolha as colunas.
+  bool precisa_mapeamento = 12;
+  repeated string colunas = 13;
+  // Até 3 linhas, só nesta resposta.
+  repeated LinhaDeAmostra amostra = 14;
+  int32 registros_no_arquivo = 15;
+  int32 numeros_gerados = 16;
+}
+
+message ListarImportacoesDeContatosRequest {}
+
+message ImportacaoDeContatos {
+  int32 id = 1;
+  int64 criado_em = 2;
+  // agenda_whatsapp | arquivo
+  string origem = 3;
+  // pareamento | botao | arquivo
+  string gatilho = 4;
+  int32 criados = 5;
+  int32 renomeados = 6;
+  // Contatos criados pelo lote que o "Desfazer" ainda pode apagar.
+  int32 removiveis = 7;
+  bool desfeita = 8;
+  bool pode_desfazer = 9;
+}
+
+message ListarImportacoesDeContatosResponse {
+  repeated ImportacaoDeContatos itens = 1;
+}
+
+message DesfazerImportacaoDeContatosRequest {
+  int32 importacao_id = 1;
+}
+
+message DesfazerImportacaoDeContatosResponse {
+  int32 removidos = 1;
+  // Criados pelo lote que ficaram (já conversaram, viraram cliente ou estão
+  // na lista branca).
+  int32 mantidos = 2;
 }
 
 // A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`

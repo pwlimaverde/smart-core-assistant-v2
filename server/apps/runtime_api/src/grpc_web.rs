@@ -6100,6 +6100,188 @@ impl AdminService for AdminFacade {
         }))
     }
 
+    /// D1 (plano 44) — importar um arquivo `.vcf` ou `.csv`.
+    ///
+    /// A borda lê e normaliza o arquivo (puro, `domain_contatos`) e manda ao
+    /// `data_postgres` só a lista `{telefone, nome}`. O arquivo vive só na
+    /// memória desta chamada: não vai para banco, disco, bucket, cache, log
+    /// nem span (nem o nome dele). Prévia e confirmação sem estado: a
+    /// confirmação reenvia o arquivo, e hash diferente do da prévia vira
+    /// `aplicado = false` com a prévia refeita.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ImportarContatosDeArquivo",
+            traceparent,
+            simulacao = req.get_ref().simulacao,
+            tamanho_bytes = req.get_ref().conteudo.len(),
+            formato = tracing::field::Empty,
+            registros = tracing::field::Empty,
+            aplicado = tracing::field::Empty,
+        )
+    )]
+    async fn importar_contatos_de_arquivo(
+        &self,
+        req: Request<q::ImportarContatosDeArquivoRequest>,
+    ) -> Result<Response<q::ImportarContatosDeArquivoResponse>, Status> {
+        // Autoriza antes de ler: ler 3 MB é o trabalho caro desta rota.
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo_de_rota(&claims, "ImportarContatosDeArquivo")?;
+        let inner = req.get_ref();
+        let leitura = ler_arquivo_de_contatos(inner).await?;
+        let span = tracing::Span::current();
+        span.record("formato", leitura.formato);
+        let sha = leitura.sha256;
+        let lida = match leitura.resultado {
+            domain_contatos::planilha::LeituraCsv::PrecisaMapeamento { colunas, amostra } => {
+                span.record("aplicado", false);
+                return Ok(Response::new(q::ImportarContatosDeArquivoResponse {
+                    simulacao: inner.simulacao,
+                    precisa_mapeamento: true,
+                    colunas,
+                    amostra: amostra
+                        .into_iter()
+                        .map(|celulas| q::LinhaDeAmostra { celulas })
+                        .collect(),
+                    formato: leitura.formato.to_string(),
+                    conteudo_sha256: sha,
+                    ..Default::default()
+                }));
+            }
+            domain_contatos::planilha::LeituraCsv::Lida(l) => l,
+        };
+        span.record("registros", lida.registros);
+        if lida.itens.len() > domain_contatos::TETO_REGISTROS {
+            return Err(Status::invalid_argument(format!(
+                "o arquivo tem mais de {} números: divida o arquivo",
+                domain_contatos::TETO_REGISTROS
+            )));
+        }
+        // Confirmação com outro arquivo (hash diferente do da prévia): refaz a
+        // prévia em vez de gravar.
+        let simulacao = inner.simulacao || !inner.conteudo_sha256.eq_ignore_ascii_case(&sha);
+        let itens: Vec<serde_json::Value> = lida
+            .itens
+            .iter()
+            .map(|i| serde_json::json!({ "telefone": i.telefone, "nome": i.nome }))
+            .collect();
+        let mut payload = serde_json::json!({
+            "fonte": { "tipo": "arquivo", "formato": leitura.formato, "conteudo_sha256": sha },
+            "itens": itens,
+            "simulacao": simulacao,
+            "ia_ativa": inner.ia_ativa,
+            "nao_renomear_de_clientes": inner.nao_renomear_de_clientes,
+            "contagens_da_fonte": {
+                "sem_telefone": lida.sem_telefone,
+                "duplicados": lida.duplicados,
+            },
+        });
+        if !simulacao {
+            payload["esperado"] = inner.esperado.into();
+        }
+        let corpo = self
+            .encaminhar_tenant(&req, &self.deps.pg, "ImportarContatosDeArquivo", payload)
+            .await?;
+        let aplicado = corpo
+            .get("aplicado")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        span.record("aplicado", aplicado);
+        let n = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+        Ok(Response::new(q::ImportarContatosDeArquivoResponse {
+            simulacao: inner.simulacao,
+            aplicado,
+            contagens: Some(contagens_de_importacao_do_json(&corpo)),
+            formato: leitura.formato.to_string(),
+            conteudo_sha256: sha,
+            importacao_id: corpo
+                .get("importacao_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32,
+            erros: lida
+                .erros
+                .iter()
+                .map(|e| q::ErroDeLinha {
+                    linha: n(e.linha),
+                    motivo: e.motivo.to_string(),
+                })
+                .collect(),
+            total_erros: n(lida.total_erros),
+            campos_desconhecidos: n(lida.campos_desconhecidos),
+            acentos_suspeitos: n(lida.acentos_suspeitos),
+            exemplos_acentos: lida.exemplos_acentos.clone(),
+            precisa_mapeamento: false,
+            colunas: Vec::new(),
+            amostra: Vec::new(),
+            registros_no_arquivo: n(lida.registros),
+            numeros_gerados: i32::try_from(lida.itens.len()).unwrap_or(i32::MAX),
+        }))
+    }
+
+    /// D1 (plano 44) — os lotes de importação do tenant (arquivo e agenda).
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ListarImportacoesDeContatos",
+            traceparent
+        )
+    )]
+    async fn listar_importacoes_de_contatos(
+        &self,
+        req: Request<q::ListarImportacoesDeContatosRequest>,
+    ) -> Result<Response<q::ListarImportacoesDeContatosResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "ListarImportacoesDeContatos",
+                serde_json::json!({}),
+            )
+            .await?;
+        let itens = corpo
+            .get("itens")
+            .and_then(|v| v.as_array())
+            .map(|lista| lista.iter().map(importacao_do_json).collect())
+            .unwrap_or_default();
+        Ok(Response::new(q::ListarImportacoesDeContatosResponse {
+            itens,
+        }))
+    }
+
+    /// D1 (plano 44) — desfaz um lote (só os contatos criados e removíveis).
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "DesfazerImportacaoDeContatos",
+            traceparent
+        )
+    )]
+    async fn desfazer_importacao_de_contatos(
+        &self,
+        req: Request<q::DesfazerImportacaoDeContatosRequest>,
+    ) -> Result<Response<q::DesfazerImportacaoDeContatosResponse>, Status> {
+        let id = req.get_ref().importacao_id;
+        if id <= 0 {
+            return Err(Status::invalid_argument("lote inválido"));
+        }
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "DesfazerImportacaoDeContatos",
+                serde_json::json!({ "importacao_id": id }),
+            )
+            .await?;
+        let n = |chave: &str| corpo.get(chave).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        Ok(Response::new(q::DesfazerImportacaoDeContatosResponse {
+            removidos: n("removidos"),
+            mantidos: n("mantidos"),
+        }))
+    }
+
     /// A1 (plano 44) — põe o contato na lista branca ou o tira dela.
     /// `tenant_id` das claims e escopo `operacional:admin` (via
     /// `encaminhar_tenant` e `rbac::MAPA`). Nada de telefone no span.
@@ -11693,6 +11875,130 @@ fn cliente_do_json(v: &serde_json::Value) -> MyCliente {
     }
 }
 
+/// D1 (plano 44) — o arquivo lido pela borda: formato, hash e o resultado
+/// da leitura. O conteúdo não sai desta função.
+struct ArquivoDeContatosLido {
+    formato: &'static str,
+    sha256: String,
+    resultado: domain_contatos::planilha::LeituraCsv,
+}
+
+/// D1 — o formato pela extensão (`.vcf`/`.vcard`, `.csv`/`.txt`) ou, sem
+/// extensão conhecida, pelo começo do conteúdo (`BEGIN:VCARD`).
+fn formato_do_arquivo(nome_arquivo: &str, conteudo: &[u8]) -> Option<&'static str> {
+    let nome = nome_arquivo.trim().to_ascii_lowercase();
+    if nome.ends_with(".vcf") || nome.ends_with(".vcard") {
+        return Some("vcf");
+    }
+    if nome.ends_with(".csv") || nome.ends_with(".txt") {
+        return Some("csv");
+    }
+    let inicio: String = String::from_utf8_lossy(&conteudo[..conteudo.len().min(64)])
+        .trim_start_matches('\u{FEFF}')
+        .trim_start()
+        .chars()
+        .take(11)
+        .collect();
+    inicio.eq_ignore_ascii_case("BEGIN:VCARD").then_some("vcf")
+}
+
+/// D1 — valida o tamanho, detecta o formato, calcula o hash e lê o arquivo
+/// fora do executor assíncrono (até 3 MB de texto).
+async fn ler_arquivo_de_contatos(
+    inner: &q::ImportarContatosDeArquivoRequest,
+) -> Result<ArquivoDeContatosLido, Status> {
+    use sha2::Digest;
+    if inner.conteudo.is_empty() {
+        return Err(Status::invalid_argument("o arquivo está vazio"));
+    }
+    if inner.conteudo.len() > domain_contatos::TETO_BYTES {
+        return Err(Status::invalid_argument(
+            "o arquivo passa de 3 MB (sem as fotos): divida o arquivo",
+        ));
+    }
+    let formato = formato_do_arquivo(&inner.nome_arquivo, &inner.conteudo).ok_or_else(|| {
+        Status::invalid_argument("formato não reconhecido: envie um arquivo .vcf ou .csv")
+    })?;
+    let sha256 = hex::encode(sha2::Sha256::digest(&inner.conteudo));
+    let conteudo = inner.conteudo.clone();
+    let mapeamento = inner
+        .mapeamento
+        .as_ref()
+        .map(|m| domain_contatos::planilha::Mapeamento {
+            coluna_nome: m.coluna_nome,
+            coluna_sobrenome: m.coluna_sobrenome,
+            colunas_telefone: m.colunas_telefone.clone(),
+        });
+    let resultado = tokio::task::spawn_blocking(move || {
+        if formato == "vcf" {
+            domain_contatos::planilha::LeituraCsv::Lida(domain_contatos::vcard::ler_vcard(
+                &conteudo,
+            ))
+        } else {
+            domain_contatos::planilha::ler_csv(&conteudo, mapeamento.as_ref())
+        }
+    })
+    .await
+    .map_err(|_| Status::internal("falha ao ler o arquivo"))?;
+    Ok(ArquivoDeContatosLido {
+        formato,
+        sha256,
+        resultado,
+    })
+}
+
+/// D1/B2 — as contagens que o `data_postgres` devolve, no tipo do contrato.
+fn contagens_de_importacao_do_json(corpo: &serde_json::Value) -> q::ContagensDeImportacao {
+    let c = corpo.get("contagens");
+    let n = |chave: &str| {
+        c.and_then(|c| c.get(chave))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32
+    };
+    q::ContagensDeImportacao {
+        novos: n("novos"),
+        nomes_a_atualizar: n("nomes_a_atualizar"),
+        sem_alteracao: n("sem_alteracao"),
+        excluidos_antes: n("excluidos_antes"),
+        na_lista_branca: n("na_lista_branca"),
+        sem_telefone: n("sem_telefone"),
+        duplicados: n("duplicados"),
+        nomes_de_clientes_a_atualizar: n("nomes_de_clientes_a_atualizar"),
+        so_nome_de_perfil: n("so_nome_de_perfil"),
+        grupos_e_outros: n("grupos_e_outros"),
+        acima_do_teto: n("acima_do_teto"),
+        a_aplicar: corpo.get("a_aplicar").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+    }
+}
+
+/// D1 — um lote da lista de importações, no tipo do contrato.
+fn importacao_do_json(v: &serde_json::Value) -> q::ImportacaoDeContatos {
+    let n = |chave: &str| v.get(chave).and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+    let b = |chave: &str| v.get(chave).and_then(|x| x.as_bool()).unwrap_or(false);
+    let t = |chave: &str| {
+        v.get(chave)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    q::ImportacaoDeContatos {
+        id: n("id"),
+        criado_em: v
+            .get("criado_em")
+            .and_then(|x| x.as_str())
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.timestamp_millis())
+            .unwrap_or(0),
+        origem: t("origem"),
+        gatilho: t("gatilho"),
+        criados: n("criados"),
+        renomeados: n("renomeados"),
+        removiveis: n("removiveis"),
+        desfeita: b("desfeita"),
+        pode_desfazer: b("pode_desfazer"),
+    }
+}
+
 fn contato_do_json(v: &serde_json::Value) -> MyContato {
     let texto = |chave: &str| {
         v.get(chave)
@@ -11730,6 +12036,8 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         // A1 (plano 44) — ausente (resposta sem a coluna) fica ausente: o app
         // trata como fora da lista.
         na_lista_branca: v.get("na_lista_branca").and_then(|x| x.as_bool()),
+        // D1 (plano 44) — vazio = legado.
+        origem: texto("origem"),
     }
 }
 
@@ -13175,5 +13483,70 @@ mod tests {
             0,
             "o provedor não pode ser chamado no caminho da requisição"
         );
+    }
+}
+
+/// D1 (plano 44) — leitura do arquivo de contatos na borda.
+#[cfg(test)]
+mod tests_arquivo_de_contatos {
+    use super::*;
+
+    #[test]
+    fn formato_pela_extensao_ou_pelo_conteudo() {
+        assert_eq!(formato_do_arquivo("Contatos.VCF", b"x"), Some("vcf"));
+        assert_eq!(formato_do_arquivo("agenda.csv", b"x"), Some("csv"));
+        assert_eq!(
+            formato_do_arquivo("sem_extensao", b"\xEF\xBB\xBF  begin:vcard\n"),
+            Some("vcf")
+        );
+        assert_eq!(formato_do_arquivo("foto.jpg", b"\xFF\xD8\xFF"), None);
+    }
+
+    #[tokio::test]
+    async fn arquivo_vazio_grande_ou_de_outro_formato_e_recusado() {
+        let pedido = |nome: &str, conteudo: Vec<u8>| q::ImportarContatosDeArquivoRequest {
+            nome_arquivo: nome.into(),
+            conteudo,
+            ..Default::default()
+        };
+        assert!(ler_arquivo_de_contatos(&pedido("a.vcf", vec![]))
+            .await
+            .is_err());
+        assert!(ler_arquivo_de_contatos(&pedido(
+            "a.csv",
+            vec![b'a'; domain_contatos::TETO_BYTES + 1]
+        ))
+        .await
+        .is_err());
+        assert!(ler_arquivo_de_contatos(&pedido("a.pdf", b"%PDF".to_vec()))
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn le_o_vcard_e_calcula_o_hash() {
+        let vcf = b"BEGIN:VCARD\nFN:Ana\nTEL:11987650001\nEND:VCARD\n".to_vec();
+        let lido = ler_arquivo_de_contatos(&q::ImportarContatosDeArquivoRequest {
+            nome_arquivo: "a.vcf".into(),
+            conteudo: vcf,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        assert_eq!(lido.formato, "vcf");
+        assert_eq!(lido.sha256.len(), 64);
+        match lido.resultado {
+            domain_contatos::planilha::LeituraCsv::Lida(l) => assert_eq!(l.itens.len(), 1),
+            outro => panic!("esperava leitura, veio {outro:?}"),
+        }
+    }
+
+    #[test]
+    fn contagens_do_json_levam_o_a_aplicar() {
+        let c = contagens_de_importacao_do_json(&serde_json::json!({
+            "contagens": { "novos": 3, "nomes_a_atualizar": 2, "acima_do_teto": 1 },
+            "a_aplicar": 4,
+        }));
+        assert_eq!((c.novos, c.nomes_a_atualizar, c.a_aplicar), (3, 2, 4));
     }
 }

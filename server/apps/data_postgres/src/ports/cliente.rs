@@ -182,6 +182,30 @@ pub trait ClienteStore: Send + Sync {
         simulacao: bool,
     ) -> Result<Option<infrastructure_postgres::integracoes::whitelist::EstadoListaBranca>, DbError>;
 
+    /// D1 (plano 44) — simula ou aplica um lote de importação de contatos
+    /// (ver `importacao::aplicar_itens`). Itens owned pelo `automock`.
+    async fn importar_contatos(
+        &self,
+        ctx: &RequestContext,
+        fonte: infrastructure_postgres::clientes::importacao::FonteDoLote,
+        itens: Vec<domain_contatos::ItemDeAgenda>,
+        pedido: infrastructure_postgres::clientes::importacao::PedidoDeImportacao,
+    ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoImportacao, DbError>;
+
+    /// D1 — os lotes de importação do tenant.
+    async fn listar_importacoes_de_contatos(
+        &self,
+        ctx: &RequestContext,
+        limite: i64,
+    ) -> Result<Vec<infrastructure_postgres::clientes::importacao::ImportacaoResumo>, DbError>;
+
+    /// D1 — desfaz um lote (só os contatos criados e removíveis).
+    async fn desfazer_importacao_de_contatos(
+        &self,
+        ctx: &RequestContext,
+        importacao_id: i32,
+    ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoDesfazer, DbError>;
+
     /// F6 — liga ou desliga a IA de todos os contatos da busca, numa
     /// transação (ver `contatos::ia_em_lote`). `busca` owned pelo `automock`.
     async fn definir_ia_em_lote(

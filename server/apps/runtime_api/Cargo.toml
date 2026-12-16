@@ -31,6 +31,10 @@ tracing = { workspace = true }
 tokio-stream = "0.1"
 # Plano 43 (E1): coalescência das permissões de fluxo (flow_permissions.rs).
 moka = { workspace = true }
+# Plano 44 (D1): leitura de vCard/CSV (puro) e o hash do arquivo importado.
+domain_contatos = { path = "../../crates/domain_contatos" }
+sha2 = { workspace = true }
+hex = { workspace = true }
 
 # Fachada gRPC-Web da borda do browser (Frente A do login-module).
 tonic = { workspace = true }
