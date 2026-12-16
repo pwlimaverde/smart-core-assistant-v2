@@ -91,8 +91,17 @@ pub fn valor_para_o_tipo(valor_json: &str, tipo: &str, opcoes: &Value) -> Option
         // pelos dígitos, que vale para o CNPJ numérico.
         "cnpj" => match &v {
             Value::String(s) => {
-                let normalizado = domain_clientes::cnpj::normalizar(s)
-                    .filter(|c| crate::cnpj_valido(c))
+                let como_cnpj = |t: &str| {
+                    domain_clientes::cnpj::normalizar(t).filter(|c| crate::cnpj_valido(c))
+                };
+                // O valor inteiro, ou uma das palavras dele: "CNPJ:
+                // 00.000.000/E08G-12" traz o documento com letras no meio
+                // de texto, e a leitura só por dígitos o perderia.
+                let normalizado = como_cnpj(s)
+                    .or_else(|| {
+                        s.split(|c: char| c.is_whitespace() || matches!(c, ':' | ';' | ','))
+                            .find_map(como_cnpj)
+                    })
                     .map(Value::String);
                 normalizado.or_else(|| {
                     let digitos: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -873,6 +882,11 @@ mod tests {
         assert_eq!(
             valor_para_o_tipo("\"00000000E08G13\"", "cnpj", &json!([])),
             None
+        );
+        // Texto em volta do CNPJ alfanumérico: acha a palavra do documento.
+        assert_eq!(
+            valor_para_o_tipo("\"CNPJ: 00.000.000/E08G-12\"", "cnpj", &json!([])),
+            Some(json!("00000000E08G12"))
         );
         // Texto em volta do CNPJ numérico continua aceito (leitura antiga).
         assert_eq!(
