@@ -4,11 +4,11 @@ use crate::client::{
 };
 use async_trait::async_trait;
 use infrastructure_messaging::{
-    AdvancedSettings, AdvancedSettingsControl, Capacidade, ChannelDescriptor, ChannelKind,
-    ConnectionMode, ConnectionState, CreateInstanceResult, EnderecoNoProvedor, Estagio,
-    InstanceManager, MediaDownloadResult, MediaDownloader, MediaType, MessageSender,
-    MessagingProvider, MessagingProviderError, PresenceControl, PresenceState, ProfileQuery,
-    QrPairing, Reactions, ReadReceipts, SendMessageResult, WebhookConfig,
+    AdvancedSettings, AdvancedSettingsControl, AgendaDoAparelho, Capacidade, ChannelDescriptor,
+    ChannelKind, ConnectionMode, ConnectionState, CreateInstanceResult, EnderecoNoProvedor,
+    Estagio, InstanceManager, ItemBrutoDaAgenda, MediaDownloadResult, MediaDownloader, MediaType,
+    MessageSender, MessagingProvider, MessagingProviderError, PresenceControl, PresenceState,
+    ProfileQuery, QrPairing, Reactions, ReadReceipts, SendMessageResult, WebhookConfig,
 };
 use secrecy::{ExposeSecret, SecretString};
 use std::time::Duration;
@@ -826,6 +826,77 @@ impl ProfileQuery for EvolutionProvider {
     }
 }
 
+/// B1 (plano 44) — prazo da leitura da agenda: o store pode ter milhares de
+/// itens, mas é uma leitura local da evolution-go.
+const PRAZO_DA_AGENDA: Duration = Duration::from_secs(30);
+
+/// B1 — os itens de `GET /user/contacts`, já sem o envelope `{"data": …}`.
+/// Parse tolerante: campo ausente vira vazio; item sem `Jid`, descartado.
+pub(crate) fn itens_da_agenda(corpo: &serde_json::Value) -> Vec<ItemBrutoDaAgenda> {
+    let texto = |item: &serde_json::Value, chave: &str| {
+        item.get(chave)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    corpo
+        .as_array()
+        .map(|lista| {
+            lista
+                .iter()
+                .filter_map(|item| {
+                    let jid = texto(item, "Jid");
+                    (!jid.is_empty()).then(|| ItemBrutoDaAgenda {
+                        jid,
+                        nome_completo: texto(item, "FullName"),
+                        primeiro_nome: texto(item, "FirstName"),
+                        nome_de_perfil: texto(item, "PushName"),
+                        nome_comercial: texto(item, "BusinessName"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[async_trait]
+impl AgendaDoAparelho for EvolutionProvider {
+    // `skip_all`: o resultado tem nome e telefone de terceiros; o corpo de
+    // erro do provedor também não vai para o span nem para o erro.
+    #[tracing::instrument(
+        err,
+        skip_all,
+        name = "agenda.listar",
+        fields(provider = "evolution", instance_name = %instancia, itens = tracing::field::Empty)
+    )]
+    async fn listar_agenda(
+        &self,
+        instancia: &str,
+        token: &SecretString,
+    ) -> Result<Vec<ItemBrutoDaAgenda>, MessagingProviderError> {
+        let resp = self
+            .http
+            .get(format!("{}/user/contacts", self.base_url))
+            .header("apikey", token.expose_secret())
+            .timeout(PRAZO_DA_AGENDA)
+            .send()
+            .await
+            .map_err(|e| MessagingProviderError::Network(e.without_url().to_string()))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(MessagingProviderError::ProviderApi {
+                status: status.as_u16(),
+                body: "agenda indisponível no provedor".into(),
+            });
+        }
+        let corpo = Self::json_do_provedor(resp).await?;
+        let itens = itens_da_agenda(&corpo);
+        tracing::Span::current().record("itens", itens.len());
+        Ok(itens)
+    }
+}
+
 #[async_trait]
 impl AdvancedSettingsControl for EvolutionProvider {
     #[tracing::instrument(err, skip(self, token), fields(provider = "evolution", instance_id = %instance_id))]
@@ -963,6 +1034,9 @@ impl MessagingProvider for EvolutionProvider {
     fn advanced_settings(&self) -> Option<&dyn AdvancedSettingsControl> {
         Some(self)
     }
+    fn agenda(&self) -> Option<&dyn AgendaDoAparelho> {
+        Some(self)
+    }
 }
 
 /// Separa `data:<mime>;base64,<dados>` em mime e dados. Base64 puro passa
@@ -1039,6 +1113,7 @@ mod tests {
             Capacidade::Reacoes,
             Capacidade::DownloadMidia,
             Capacidade::FotoPerfil,
+            Capacidade::Agenda,
         ] {
             assert!(d.suporta(c), "{c:?}");
         }
@@ -1244,5 +1319,37 @@ mod tests {
         // `state`, é ele que manda.
         let corpo = serde_json::json!({ "state": "open", "Connected": false });
         assert_eq!(estado_do_corpo(&corpo), ConnectionState::Connected);
+    }
+}
+
+#[cfg(test)]
+mod tests_agenda {
+    use super::*;
+
+    #[test]
+    fn itens_da_agenda_parse_tolerante() {
+        // Fixture anonimizada no formato da evolution-go 0.7.3 (já sem
+        // `{"data": …}`): telefones fictícios 5500000000xxx.
+        let corpo = serde_json::json!([
+            { "Jid": "5500000000001@s.whatsapp.net", "Found": true, "FirstName": "Ana",
+              "FullName": "Ana Souza", "PushName": "Aninha", "BusinessName": "" },
+            { "Jid": "100000000000001@lid", "FullName": "" , "PushName": "Perfil" },
+            { "Jid": "", "FullName": "Sem jid" },
+            { "FullName": "Sem campo jid" }
+        ]);
+        let itens = itens_da_agenda(&corpo);
+        assert_eq!(itens.len(), 2);
+        assert_eq!(itens[0].nome_completo, "Ana Souza");
+        assert_eq!(itens[0].primeiro_nome, "Ana");
+        assert_eq!(itens[1].primeiro_nome, "");
+        assert_eq!(itens[1].nome_de_perfil, "Perfil");
+        assert!(itens_da_agenda(&serde_json::json!({ "erro": "x" })).is_empty());
+    }
+
+    #[test]
+    fn descritor_efetivo_declara_agenda() {
+        let p = EvolutionProvider::new("http://evolution", SecretString::from("k".to_string()));
+        let d = infrastructure_messaging::descritor_efetivo(&p);
+        assert!(d.suporta(Capacidade::Agenda));
     }
 }
