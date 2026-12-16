@@ -2189,6 +2189,83 @@ impl AdminFacade {
             .await
     }
 
+    /// B2 (plano 44) — os provedores com a capacidade `agenda`. Best-effort:
+    /// sem o catálogo, nenhum (e nenhuma pergunta é feita).
+    async fn provedores_com_agenda<T>(&self, req: &Request<T>) -> Vec<String> {
+        match self
+            .encaminhar_tenant(
+                req,
+                &self.whatsapp,
+                "ListChannelProviders",
+                serde_json::json!({}),
+            )
+            .await
+        {
+            Ok(corpo) => provedores_com_agenda_do_json(&corpo),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// B2 — preenche as flags da agenda nas conexões listadas.
+    async fn aplicar_estado_da_agenda<T>(
+        &self,
+        req: &Request<T>,
+        instancias: &mut [MyWhatsappInstance],
+    ) {
+        if instancias.is_empty() {
+            return;
+        }
+        let Ok(corpo) = self
+            .encaminhar_tenant(
+                req,
+                &self.deps.pg,
+                "EstadoDaAgendaDasConexoes",
+                serde_json::json!({}),
+            )
+            .await
+        else {
+            return;
+        };
+        let estados = estados_da_agenda_do_json(&corpo);
+        let com_agenda = self.provedores_com_agenda(req).await;
+        for i in instancias.iter_mut() {
+            let disponivel = com_agenda.iter().any(|p| *p == i.provider);
+            let (pergunta, sincronizacao) = flags_da_agenda(
+                disponivel,
+                i.connection_state == "connected",
+                estados.get(&i.id).copied(),
+            );
+            i.agenda_disponivel = disponivel;
+            i.agenda_pergunta_pendente = pergunta;
+            i.agenda_sincronizacao_pendente = sincronizacao;
+        }
+    }
+
+    /// B2 — a pergunta da agenda está pendente para a conexão `id`
+    /// (conectada)? Precisa do provedor: lê a conexão no `data_postgres`.
+    async fn pergunta_da_agenda_pendente<T>(&self, req: &Request<T>, id: i32) -> bool {
+        let Ok(corpo) = self
+            .encaminhar_tenant(
+                req,
+                &self.deps.pg,
+                "EstadoDaAgendaDasConexoes",
+                serde_json::json!({ "id": id }),
+            )
+            .await
+        else {
+            return false;
+        };
+        let Some(estado) = estados_da_agenda_do_json(&corpo).get(&id).copied() else {
+            return false;
+        };
+        if estado.resposta.is_some() {
+            return false;
+        }
+        let provider = provedor_da_conexao_do_json(&corpo, id);
+        let com_agenda = self.provedores_com_agenda(req).await;
+        flags_da_agenda(com_agenda.contains(&provider), true, Some(estado)).0
+    }
+
     async fn encaminhar_tenant_interno<T>(
         &self,
         req: &Request<T>,
@@ -4083,12 +4160,19 @@ impl AdminService for AdminFacade {
             )
             .await?;
 
+        let connection_state = corpo
+            .get("connection_state")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+        // B2 (plano 44) — logo após o pareamento, a pergunta da agenda.
+        // Só consulta quando conectada (o polling do QR não paga o custo).
+        let agenda_pergunta_pendente =
+            connection_state == "connected" && self.pergunta_da_agenda_pendente(&req, id).await;
+
         Ok(Response::new(GetMyWhatsappInstanceStatusResponse {
-            connection_state: corpo
-                .get("connection_state")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string(),
+            agenda_pergunta_pendente,
+            connection_state,
             // Ausente quando já conectou (ou quando o provedor ainda não gerou).
             qr_code: corpo
                 .get("qr_code")
@@ -6100,6 +6184,164 @@ impl AdminService for AdminFacade {
         }))
     }
 
+    /// B2 (plano 44) — sincroniza a agenda que o WhatsApp enviou à conexão.
+    ///
+    /// Orquestra: lê a agenda filtrada no `data_whatsapp` (que confere a
+    /// conexão como do tenant) e aplica pelo motor da importação no
+    /// `data_postgres`. Prévia e confirmação com `esperado`; acima de 5.000
+    /// alterações, aplica as primeiras e o clique seguinte traz o restante.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "SincronizarContatosDaAgenda",
+            traceparent,
+            instance_id = req.get_ref().instance_id,
+            simulacao = req.get_ref().simulacao,
+            aplicado = tracing::field::Empty,
+        )
+    )]
+    async fn sincronizar_contatos_da_agenda(
+        &self,
+        req: Request<q::SincronizarContatosDaAgendaRequest>,
+    ) -> Result<Response<q::SincronizarContatosDaAgendaResponse>, Status> {
+        let inner = req.get_ref().clone();
+        if inner.instance_id <= 0 {
+            return Err(Status::invalid_argument("conexão inválida"));
+        }
+        let gatilho = match inner.gatilho.as_str() {
+            "pareamento" => "pareamento",
+            _ => "botao",
+        };
+        // A permissão da sincronização é conferida antes de ler a agenda.
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo_de_rota(&claims, "SincronizarContatosDaAgenda")?;
+        let agenda = self
+            .encaminhar_tenant(
+                &req,
+                &self.whatsapp,
+                "ListarAgendaDaConexao",
+                serde_json::json!({ "id": inner.instance_id }),
+            )
+            .await?;
+        let itens = agenda
+            .get("itens")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([]));
+        let descartados = agenda.get("descartados");
+        let n = |chave: &str| {
+            descartados
+                .and_then(|d| d.get(chave))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+        };
+        let mut payload = serde_json::json!({
+            "fonte": { "tipo": "agenda", "instance_id": inner.instance_id, "gatilho": gatilho },
+            "itens": itens,
+            "simulacao": inner.simulacao,
+            "ia_ativa": inner.ia_ativa,
+            "nao_renomear_de_clientes": inner.nao_renomear_de_clientes,
+            "contagens_da_fonte": {
+                "sem_telefone": n("sem_telefone"),
+                "so_nome_de_perfil": n("so_nome_de_perfil"),
+                "grupos_e_outros": n("grupos_e_outros"),
+            },
+        });
+        if !inner.simulacao {
+            payload["esperado"] = inner.esperado.into();
+        }
+        let corpo = self
+            .encaminhar_tenant(&req, &self.deps.pg, "SincronizarContatosDaAgenda", payload)
+            .await?;
+        let aplicado = corpo
+            .get("aplicado")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        tracing::Span::current().record("aplicado", aplicado);
+        Ok(Response::new(q::SincronizarContatosDaAgendaResponse {
+            simulacao: inner.simulacao,
+            aplicado,
+            contagens: Some(contagens_de_importacao_do_json(&corpo)),
+            importacao_id: corpo
+                .get("importacao_id")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32,
+        }))
+    }
+
+    /// B2 (plano 44) — só a contagem da agenda da conexão (polling de 5 s
+    /// depois do pareamento, B-D12). Nenhum item sai daqui.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ContarAgendaDaConexao",
+            traceparent,
+            instance_id = req.get_ref().id
+        )
+    )]
+    async fn contar_agenda_da_conexao(
+        &self,
+        req: Request<MyWhatsappInstanceIdRequest>,
+    ) -> Result<Response<q::ContarAgendaDaConexaoResponse>, Status> {
+        let id = req.get_ref().id;
+        if id <= 0 {
+            return Err(Status::invalid_argument("conexão inválida"));
+        }
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.whatsapp,
+                "ContarAgendaDaConexao",
+                serde_json::json!({ "id": id }),
+            )
+            .await?;
+        let n = |chave: &str| corpo.get(chave).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        Ok(Response::new(q::ContarAgendaDaConexaoResponse {
+            com_nome_da_agenda: n("com_nome_da_agenda"),
+            total: n("total"),
+        }))
+    }
+
+    /// B2 (plano 44) — grava a resposta da pergunta do pareamento (a primeira
+    /// vale).
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ResponderPerguntaDaAgenda",
+            traceparent,
+            instance_id = req.get_ref().instance_id,
+            sincronizar = req.get_ref().sincronizar
+        )
+    )]
+    async fn responder_pergunta_da_agenda(
+        &self,
+        req: Request<q::ResponderPerguntaDaAgendaRequest>,
+    ) -> Result<Response<q::ResponderPerguntaDaAgendaResponse>, Status> {
+        let inner = *req.get_ref();
+        if inner.instance_id <= 0 {
+            return Err(Status::invalid_argument("conexão inválida"));
+        }
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "ResponderPerguntaDaAgenda",
+                serde_json::json!({
+                    "instance_id": inner.instance_id,
+                    "sincronizar": inner.sincronizar,
+                }),
+            )
+            .await?;
+        Ok(Response::new(q::ResponderPerguntaDaAgendaResponse {
+            alterado: corpo
+                .get("alterado")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        }))
+    }
+
     /// D1 (plano 44) — importar um arquivo `.vcf` ou `.csv`.
     ///
     /// A borda lê e normaliza o arquivo (puro, `domain_contatos`) e manda ao
@@ -6995,6 +7237,11 @@ impl AdminService for AdminFacade {
             }
         }
 
+        // B2 (plano 44) — a pergunta e a sincronização da agenda por conexão.
+        // Best-effort, como o departamento: sem o estado, as flags ficam
+        // desligadas e a tela segue como antes.
+        self.aplicar_estado_da_agenda(&req, &mut instancias).await;
+
         Ok(Response::new(ListMyWhatsappInstancesResponse {
             instancias,
         }))
@@ -7673,6 +7920,10 @@ impl AdminService for AdminFacade {
                 .unwrap_or(true),
             departamento_id: inteiro("departamento_id") as i32,
             departamento_nome: texto("departamento_nome"),
+            // B2 (plano 44) — o detalhe não calcula a agenda; a lista calcula.
+            agenda_pergunta_pendente: false,
+            agenda_sincronizacao_pendente: false,
+            agenda_disponivel: false,
         };
 
         Ok(Response::new(DetalheDaConexaoResponse {
@@ -12235,7 +12486,100 @@ fn instancia_do_json(v: &serde_json::Value) -> MyWhatsappInstance {
             .and_then(|x| x.as_str())
             .unwrap_or_default()
             .to_string(),
+        // B2 (plano 44) — preenchidos depois, por `aplicar_estado_da_agenda`.
+        agenda_pergunta_pendente: false,
+        agenda_sincronizacao_pendente: false,
+        agenda_disponivel: false,
     }
+}
+
+/// B2 (plano 44) — o estado da agenda de uma conexão, do `data_postgres`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EstadoDaAgendaDaConexao {
+    /// `None` = ainda não perguntado.
+    resposta: Option<bool>,
+    sincronizada: bool,
+}
+
+/// B2 — as flags da agenda de uma conexão, pela regra do plano:
+/// pergunta pendente = com agenda, conectada e sem resposta; sincronização
+/// pendente = com agenda, respondeu "Sim" e nenhum lote aplicado.
+fn flags_da_agenda(
+    agenda_disponivel: bool,
+    conectada: bool,
+    estado: Option<EstadoDaAgendaDaConexao>,
+) -> (bool, bool) {
+    let Some(e) = estado else {
+        return (false, false);
+    };
+    let pergunta = agenda_disponivel && conectada && e.resposta.is_none();
+    let sincronizacao = agenda_disponivel && e.resposta == Some(true) && !e.sincronizada;
+    (pergunta, sincronizacao)
+}
+
+/// B2 — os estados da agenda por id, do JSON do `data_postgres`.
+fn estados_da_agenda_do_json(
+    corpo: &serde_json::Value,
+) -> std::collections::HashMap<i32, EstadoDaAgendaDaConexao> {
+    corpo
+        .get("itens")
+        .and_then(|v| v.as_array())
+        .map(|lista| {
+            lista
+                .iter()
+                .filter_map(|item| {
+                    let id = i32::try_from(item.get("id")?.as_i64()?).ok()?;
+                    Some((
+                        id,
+                        EstadoDaAgendaDaConexao {
+                            resposta: item.get("resposta").and_then(|v| v.as_bool()),
+                            sincronizada: item
+                                .get("sincronizada")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// B2 — o provedor da conexão `id` no JSON do estado da agenda.
+fn provedor_da_conexao_do_json(corpo: &serde_json::Value, id: i32) -> String {
+    corpo
+        .get("itens")
+        .and_then(|v| v.as_array())
+        .and_then(|lista| {
+            lista
+                .iter()
+                .find(|item| item.get("id").and_then(|v| v.as_i64()) == Some(i64::from(id)))
+        })
+        .and_then(|item| item.get("provider"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("evolution")
+        .to_string()
+}
+
+/// B2 — os provedores com a capacidade `agenda`, do catálogo do
+/// `data_whatsapp`.
+fn provedores_com_agenda_do_json(corpo: &serde_json::Value) -> Vec<String> {
+    corpo
+        .get("provedores")
+        .and_then(|v| v.as_array())
+        .map(|lista| {
+            lista
+                .iter()
+                .filter(|p| {
+                    p.get("capacidades")
+                        .and_then(|c| c.as_array())
+                        .is_some_and(|c| c.iter().any(|x| x.as_str() == Some("agenda")))
+                })
+                .filter_map(|p| p.get("provider").and_then(|v| v.as_str()))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// P9 — a linha de dead-letter no tipo do contrato.
@@ -13548,5 +13892,78 @@ mod tests_arquivo_de_contatos {
             "a_aplicar": 4,
         }));
         assert_eq!((c.novos, c.nomes_a_atualizar, c.a_aplicar), (3, 2, 4));
+    }
+}
+
+/// B2 (plano 44) — as flags da agenda nas conexões.
+#[cfg(test)]
+mod tests_agenda_da_conexao {
+    use super::*;
+
+    fn estado(resposta: Option<bool>, sincronizada: bool) -> Option<EstadoDaAgendaDaConexao> {
+        Some(EstadoDaAgendaDaConexao {
+            resposta,
+            sincronizada,
+        })
+    }
+
+    #[test]
+    fn pergunta_so_para_conectada_com_agenda_e_sem_resposta() {
+        assert_eq!(
+            flags_da_agenda(true, true, estado(None, false)),
+            (true, false)
+        );
+        assert_eq!(
+            flags_da_agenda(true, false, estado(None, false)),
+            (false, false)
+        );
+        assert_eq!(
+            flags_da_agenda(false, true, estado(None, false)),
+            (false, false)
+        );
+        assert_eq!(
+            flags_da_agenda(true, true, estado(Some(false), false)),
+            (false, false)
+        );
+        assert_eq!(flags_da_agenda(true, true, None), (false, false));
+    }
+
+    #[test]
+    fn sincronizacao_pendente_ate_o_primeiro_lote() {
+        assert_eq!(
+            flags_da_agenda(true, true, estado(Some(true), false)),
+            (false, true)
+        );
+        assert_eq!(
+            flags_da_agenda(true, false, estado(Some(true), false)),
+            (false, true)
+        );
+        assert_eq!(
+            flags_da_agenda(true, true, estado(Some(true), true)),
+            (false, false)
+        );
+        assert_eq!(
+            flags_da_agenda(false, true, estado(Some(true), false)),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn json_do_estado_e_dos_provedores() {
+        let estados = estados_da_agenda_do_json(&serde_json::json!({
+            "itens": [
+                { "id": 7, "resposta": null, "sincronizada": false },
+                { "id": 8, "resposta": true, "sincronizada": true }
+            ]
+        }));
+        assert_eq!(estados[&7].resposta, None);
+        assert!(estados[&8].sincronizada);
+        let provedores = provedores_com_agenda_do_json(&serde_json::json!({
+            "provedores": [
+                { "provider": "evolution", "capacidades": ["qr_pairing", "agenda"] },
+                { "provider": "meta_cloud", "capacidades": ["templates"] }
+            ]
+        }));
+        assert_eq!(provedores, vec!["evolution".to_string()]);
     }
 }
