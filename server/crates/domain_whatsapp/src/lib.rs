@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod historico;
 pub mod miniatura;
 pub mod telefone;
 
@@ -198,9 +199,11 @@ impl NormalizedMessage {
             .unwrap_or("")
             .to_string();
 
+        // Segundos desde a época. Número na evolution-go; algumas versões da
+        // Evolution mandam como texto. Ausente = horário da ingestão.
         let ts_sec = data
             .get("messageTimestamp")
-            .and_then(|t| t.as_i64())
+            .and_then(|t| t.as_i64().or_else(|| t.as_str()?.trim().parse().ok()))
             .unwrap_or_else(|| Utc::now().timestamp());
 
         let timestamp = DateTime::<Utc>::from_timestamp(ts_sec, 0).unwrap_or_else(Utc::now);

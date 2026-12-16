@@ -901,13 +901,19 @@ impl QrPairing for EvolutionProvider {
 /// `PICTURE` avisa que a foto de perfil de alguém mudou: o worker pede a
 /// sincronização do avatar. `CONTACT` fica de fora de propósito: no pareamento
 /// a evolution-go manda um POST por item da agenda do aparelho.
-const EVENTOS_DO_WEBHOOK: [&str; 6] = [
+///
+/// `HISTORY_SYNC` traz as conversas que já existiam no aparelho (lotes de
+/// vários MB no pareamento). Sem ele na lista, a evolution-go descarta o
+/// evento em silêncio; o `webhook_ingress` o reduz ao texto das conversas
+/// individuais antes de publicar.
+const EVENTOS_DO_WEBHOOK: [&str; 7] = [
     "MESSAGE",
     "CONNECTION",
     "PRESENCE",
     "QRCODE",
     "READ_RECEIPT",
     "PICTURE",
+    "HISTORY_SYNC",
 ];
 
 impl MessagingProvider for EvolutionProvider {
@@ -993,8 +999,8 @@ mod tests {
     use super::*;
 
     /// Contrato do descritor da Evolution: QR é o modo de conexão, os eventos
-    /// do webhook são os de sempre (a mudança para o descritor não pode trocar
-    /// o que as instâncias existentes, como a 181 da dev, assinam), e as
+    /// do webhook são os de sempre mais o `HISTORY_SYNC` (histórico do
+    /// aparelho), e as
     /// capacidades opcionais batem com os traits implementados.
     #[test]
     fn descritor_da_evolution_preserva_o_comportamento_atual() {
@@ -1016,7 +1022,8 @@ mod tests {
                 "PRESENCE",
                 "QRCODE",
                 "READ_RECEIPT",
-                "PICTURE"
+                "PICTURE",
+                "HISTORY_SYNC"
             ]
         );
         for c in [

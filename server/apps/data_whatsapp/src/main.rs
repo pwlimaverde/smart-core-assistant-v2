@@ -3555,6 +3555,8 @@ mod tests {
         assert!(w.subscribe.iter().any(|e| e == "CONNECTION"));
         assert!(w.subscribe.iter().any(|e| e == "MESSAGE"));
         assert!(w.subscribe.iter().any(|e| e == "READ_RECEIPT"));
+        // Histórico do aparelho: sem a assinatura, a evolution-go o descarta.
+        assert!(w.subscribe.iter().any(|e| e == "HISTORY_SYNC"));
     }
 
     #[test]

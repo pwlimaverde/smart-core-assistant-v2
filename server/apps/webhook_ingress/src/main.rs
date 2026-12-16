@@ -952,6 +952,9 @@ fn canonical_event(raw: &str) -> Option<&'static str> {
         "QRCODE" | "qrcode.updated" | "QRCode" | "QRCODE_UPDATED" => Some("QRCODE"),
         // Recibo de entrega/leitura da evolution-go (o `events.Receipt` do whatsmeow).
         "Receipt" | "READ_RECEIPT" | "RECEIPT" => Some("RECEIPT"),
+        // evolution-go: histórico de conversas do aparelho (`events.HistorySync`),
+        // assinado como `HISTORY_SYNC`. Chega cru, do whatsmeow, em lotes de MB.
+        "HistorySync" | "HISTORY_SYNC" | "history.sync" | "HISTORYSYNC" => Some("HISTORY_SYNC"),
         _ => {
             let normalized = raw.to_uppercase().replace('.', "_");
             let normalized_singular = if normalized.ends_with('S') {
@@ -1117,6 +1120,34 @@ impl WebhookNormalizer for EvolutionNormalizer {
             ));
         }
 
+        // Histórico do aparelho: o lote cru (vários MB, com o token da
+        // instância no corpo) NÃO vai para o barramento. Sai daqui só o texto
+        // das conversas individuais, cortado por conversa e por lote; o resto
+        // é contado na métrica.
+        if canonical == "HISTORY_SYNC" {
+            let lote = domain_whatsapp::historico::extrair(
+                raw.get("data")?,
+                domain_whatsapp::historico::Limites::default(),
+            );
+            registrar_contagem_do_historico(&lote);
+            if lote.conversas.is_empty() {
+                return None;
+            }
+            let topic = "whatsapp.history.sync";
+            return Some((
+                topic,
+                contracts::TenantEnvelope::novo(
+                    tenant_id,
+                    topic.to_string(),
+                    serde_json::json!({
+                        "instance_id": instance_id,
+                        "provider": "evolution",
+                        "lote": lote,
+                    }),
+                ),
+            ));
+        }
+
         let translated = if raw.get("data").and_then(|d| d.get("Info")).is_some() {
             translate_go_payload(raw)
         } else {
@@ -1157,6 +1188,29 @@ impl WebhookNormalizer for EvolutionNormalizer {
             contracts::TenantEnvelope::novo(tenant_id, topic.to_string(), payload),
         ))
     }
+}
+
+/// Log e métrica do que o lote de histórico trouxe e do que ficou de fora.
+/// Só contagens: telefone e texto não saem daqui.
+fn registrar_contagem_do_historico(lote: &domain_whatsapp::historico::LoteDoHistorico) {
+    use observability::usage_metrics::registrar_historico_whatsapp as registrar;
+    let c = lote.contagem;
+    registrar("recebida", c.recebidas);
+    registrar("fora_de_conversa_individual", c.fora_de_conversa_individual);
+    registrar("sem_texto", c.sem_texto);
+    registrar("acima_do_limite", c.acima_do_limite);
+    registrar("repetida_no_lote", c.repetidas_no_lote);
+    tracing::info!(
+        tipo_de_sync = lote.tipo_de_sync,
+        conversas = lote.conversas.len(),
+        aproveitadas = lote.total_de_mensagens(),
+        recebidas = c.recebidas,
+        fora_de_conversa_individual = c.fora_de_conversa_individual,
+        sem_texto = c.sem_texto,
+        acima_do_limite = c.acima_do_limite,
+        repetidas_no_lote = c.repetidas_no_lote,
+        "histórico do WhatsApp recebido"
+    );
 }
 
 /// O recibo da evolution-go no formato de status que o worker aplica:
@@ -1246,6 +1300,56 @@ mod tests {
         assert_eq!(data["status"], "read");
         assert_eq!(data["key"]["id"], "3EB0A");
         assert_eq!(data["ids"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn historico_do_aparelho_vira_lote_compacto_sem_o_corpo_cru() {
+        for evento in ["HistorySync", "HISTORY_SYNC"] {
+            assert_eq!(canonical_event(evento), Some("HISTORY_SYNC"), "{evento}");
+        }
+        let raw = json!({
+            "event": "HistorySync",
+            "instanceToken": "nao-pode-ir-para-o-barramento",
+            "data": { "Data": { "syncType": 3, "conversations": [
+                { "ID": "5511900000001@s.whatsapp.net", "messages": [
+                    { "message": { "key": { "remoteJID": "5511900000001@s.whatsapp.net",
+                                            "fromMe": false, "ID": "H1" },
+                                   "message": { "conversation": "oi" },
+                                   "messageTimestamp": 1_700_000_000 } }
+                ]},
+                { "ID": "120363000000000000@g.us", "messages": [
+                    { "message": { "key": { "fromMe": false, "ID": "G1" },
+                                   "message": { "conversation": "grupo" },
+                                   "messageTimestamp": 1_700_000_000 } }
+                ]}
+            ]}}
+        });
+        let (topico, env) = EvolutionNormalizer
+            .normalize("HistorySync", &raw, uuid::Uuid::nil(), 181)
+            .expect("histórico com texto vira evento");
+        assert_eq!(topico, "whatsapp.history.sync");
+        assert_eq!(env.payload["instance_id"], 181);
+        let conversas = env.payload["lote"]["conversas"].as_array().unwrap();
+        assert_eq!(conversas.len(), 1, "o grupo fica de fora");
+        assert_eq!(conversas[0]["mensagens"][0]["message_id"], "H1");
+        assert_eq!(
+            env.payload["lote"]["contagem"]["fora_de_conversa_individual"],
+            1
+        );
+        assert!(
+            !env.payload
+                .to_string()
+                .contains("nao-pode-ir-para-o-barramento"),
+            "o token da instância não pode sair do ingress"
+        );
+
+        // Lote sem nada aproveitável não publica evento nenhum.
+        let so_grupo = json!({ "event": "HistorySync", "data": { "Data": { "conversations": [
+            { "ID": "120363000000000000@g.us", "messages": [] }
+        ]}}});
+        assert!(EvolutionNormalizer
+            .normalize("HistorySync", &so_grupo, uuid::Uuid::nil(), 181)
+            .is_none());
     }
 
     #[test]

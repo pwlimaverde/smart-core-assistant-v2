@@ -201,13 +201,16 @@ impl AvatarResp {
 /// silêncio — o pedido só termina no `info query timed out` dos 75 s. JID já
 /// completo passa intacto pelo `CreateJID`. Verificado na dev em 11/12/2026:
 /// só dígitos → 500 em 76 s; JID completo → 200 com a URL em 1 s.
+///
+/// O sufixo de aparelho (`5511…:66`, que vem do `participant` e foi gravado
+/// como telefone em contatos anteriores à F0) é cortado: com ele a
+/// evolution-go responde 500 e a foto nunca sincroniza. A foto é da conta, não
+/// do aparelho.
 pub(crate) fn jid_do_avatar(number: &str) -> String {
     let n = number.trim().trim_start_matches('+');
-    if n.contains('@') {
-        n.to_string()
-    } else {
-        format!("{n}@s.whatsapp.net")
-    }
+    let (usuario, dominio) = n.split_once('@').unwrap_or((n, "s.whatsapp.net"));
+    let usuario = usuario.split(':').next().unwrap_or(usuario);
+    format!("{usuario}@{dominio}")
 }
 
 /// O erro do `/user/avatar` (`500 {"error": "…"}`) diz que o contato não tem
@@ -229,6 +232,32 @@ pub(crate) fn erro_do_avatar_e_sem_foto(corpo: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jid_do_avatar_completa_o_jid_e_corta_o_sufixo_de_aparelho() {
+        assert_eq!(
+            jid_do_avatar("5511999998888"),
+            "5511999998888@s.whatsapp.net"
+        );
+        assert_eq!(
+            jid_do_avatar("+5511999998888"),
+            "5511999998888@s.whatsapp.net"
+        );
+        assert_eq!(
+            jid_do_avatar("5511999998888@s.whatsapp.net"),
+            "5511999998888@s.whatsapp.net"
+        );
+        // Telefone gravado com o aparelho: 500 na evolution-go se for assim.
+        assert_eq!(
+            jid_do_avatar("5511999998888:66"),
+            "5511999998888@s.whatsapp.net"
+        );
+        assert_eq!(
+            jid_do_avatar("5511999998888:12@s.whatsapp.net"),
+            "5511999998888@s.whatsapp.net"
+        );
+        assert_eq!(jid_do_avatar("82506422431828@lid"), "82506422431828@lid");
+    }
 
     #[tokio::test]
     async fn test_ok_or_api_success() {

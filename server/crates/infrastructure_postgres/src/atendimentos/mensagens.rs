@@ -11,6 +11,20 @@ use crate::{errors::DbError, security::RequestContext};
 /// do atendente (`processar_mensagem_persistida` só reage a `"atendente"`).
 pub const REMETENTE_BOT: &str = "bot";
 
+/// Valor de `oraculo_mensagem.remetente` para o que o atendente escreveu (pelo
+/// painel ou pelo próprio celular, `fromMe`).
+pub const REMETENTE_ATENDENTE: &str = "atendente";
+
+/// A mensagem SAIU do tenant (atendente ou bot)?
+///
+/// A do contato não tem um valor fixo: a ingestão grava o telefone de quem
+/// escreveu. Por isso toda regra que separa "o que entrou" de "o que saiu" —
+/// não lidas, primeira resposta, papel no histórico do bot — compara com os
+/// dois valores de saída, e não com uma palavra para o contato.
+pub fn remetente_e_de_saida(remetente: &str) -> bool {
+    remetente == REMETENTE_ATENDENTE || remetente == REMETENTE_BOT
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
 pub struct Mensagem {
     pub id: i32,
@@ -117,6 +131,15 @@ pub struct NovaMensagem<'a> {
     /// A coluna existe desde a 0006 e a ingestão nunca escreveu nela: enquete e
     /// lista chegavam ao chat só com o título, sem as alternativas.
     pub metadados: Option<serde_json::Value>,
+    /// Horário original da mensagem no WhatsApp (`messageTimestamp`). `None` =
+    /// horário da gravação (`now()`), que é o certo para o que nasce aqui
+    /// (resposta do bot, envio pelo painel). Com valor, uma reentrega tardia ou
+    /// o histórico do aparelho entram na conversa no lugar em que aconteceram,
+    /// e não no fim. Horário no futuro (relógio adiantado) é limitado a `now()`.
+    pub timestamp: Option<DateTime<Utc>>,
+    /// Nasce lida. Só o histórico importado do aparelho usa: mensagem antiga
+    /// que o dono já viu no celular não pode acender o contador de não lidas.
+    pub lido: bool,
 }
 
 impl<'a> NovaMensagem<'a> {
@@ -132,8 +155,105 @@ impl<'a> NovaMensagem<'a> {
             ja_entregue: false,
             confianca_resposta: None,
             metadados: None,
+            timestamp: None,
+            lido: false,
         }
     }
+}
+
+/// O que a importação do histórico do aparelho fez com as mensagens de uma
+/// conversa. Só contagens: telefone e texto não saem daqui.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResumoImportacaoHistorico {
+    /// Mensagens novas gravadas.
+    pub gravadas: u64,
+    /// Já estavam gravadas (mesmo stanzaId): reentrega do mesmo histórico.
+    pub duplicadas: u64,
+    /// O telefone não é de nenhum contato do tenant.
+    pub sem_contato: u64,
+    /// O contato existe, mas não tem atendimento (ou o horário é inválido).
+    pub sem_atendimento: u64,
+}
+
+/// Grava as mensagens de texto do histórico do aparelho (`HistorySync`) de UMA
+/// conversa individual, dentro da transação do chamador.
+///
+/// - Só para contato que JÁ existe (a busca aceita o número com e sem o nono
+///   dígito e ignora excluído): o histórico traz todas as conversas do
+///   celular, e abrir contato e atendimento para cada uma encheria o quadro
+///   de conversas que ninguém trouxe para a plataforma.
+/// - Cada mensagem vai para o atendimento do contato em curso no horário dela
+///   ([`atendimento_do_contato_no_instante`]), com o horário original.
+/// - Nasce lida e, se saiu do aparelho, já entregue: não acende contador nem é
+///   reenviada. Não toca o atendimento (última mensagem, SLA) nem o outbox.
+/// - Idempotente pelo stanzaId: reenviar o mesmo histórico não duplica.
+///
+/// [`atendimento_do_contato_no_instante`]: crate::atendimentos::atendimentos::atendimento_do_contato_no_instante
+#[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagens = mensagens.len()))]
+pub async fn importar_conversa_do_historico(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    telefone: &str,
+    mensagens: &[domain_whatsapp::historico::MensagemDoHistorico],
+) -> Result<ResumoImportacaoHistorico, DbError> {
+    use crate::clientes::contatos::{ContatoRepository, PostgresContatoRepository};
+
+    let repo = PostgresMensagemRepository;
+    let mut resumo = ResumoImportacaoHistorico::default();
+    let Some(contato) = PostgresContatoRepository
+        .buscar_por_telefone(tx, ctx, telefone)
+        .await?
+    else {
+        resumo.sem_contato = mensagens.len() as u64;
+        return Ok(resumo);
+    };
+
+    for m in mensagens {
+        // A mesma chave da ingestão ao vivo: a mensagem que já chegou pelo
+        // webhook (ou num histórico anterior) não entra de novo.
+        if repo
+            .buscar_por_whatsapp_id(tx, ctx, &m.message_id)
+            .await?
+            .is_some()
+        {
+            resumo.duplicadas += 1;
+            continue;
+        }
+        let Some(instante) = DateTime::<Utc>::from_timestamp_millis(m.timestamp_ms) else {
+            resumo.sem_atendimento += 1;
+            continue;
+        };
+        let Some(atendimento_id) =
+            crate::atendimentos::atendimentos::atendimento_do_contato_no_instante(
+                tx, ctx, contato.id, instante,
+            )
+            .await?
+        else {
+            resumo.sem_atendimento += 1;
+            continue;
+        };
+        // Mesmo vocabulário da ingestão ao vivo: o que saiu do aparelho é do
+        // atendente; o do contato leva o telefone dele.
+        let remetente = if m.de_mim {
+            REMETENTE_ATENDENTE
+        } else {
+            telefone
+        };
+        repo.criar(
+            tx,
+            ctx,
+            NovaMensagem {
+                message_id_whatsapp: Some(&m.message_id),
+                ja_entregue: m.de_mim,
+                timestamp: Some(instante),
+                lido: true,
+                ..NovaMensagem::nova(atendimento_id, "texto", &m.conteudo, remetente)
+            },
+        )
+        .await?;
+        resumo.gravadas += 1;
+    }
+    Ok(resumo)
 }
 
 /// Destino resolvido para o envio outbound de uma mensagem do atendente (N1.3):
@@ -312,9 +432,10 @@ impl MensagemRepository for PostgresMensagemRepository {
             r#"INSERT INTO oraculo_mensagem
                    (tenant_id, atendimento_id, tipo, conteudo, remetente,
                     message_id_whatsapp, mensagem_citada_id, gerado_por_ia, status_envio,
-                    confianca_resposta, metadados)
+                    confianca_resposta, metadados, timestamp, lido)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                       COALESCE($11, '{}'::jsonb))
+                       COALESCE($11, '{}'::jsonb),
+                       LEAST(COALESCE($12, now()), now()), $13)
                RETURNING id, tenant_id, atendimento_id, tipo, conteudo, remetente,
                          timestamp, message_id_whatsapp, metadados, respondida, lido,
                          resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
@@ -333,6 +454,8 @@ impl MensagemRepository for PostgresMensagemRepository {
         .bind(status_envio)
         .bind(nova.confianca_resposta)
         .bind(nova.metadados)
+        .bind(nova.timestamp)
+        .bind(nova.lido)
         .fetch_one(&mut **tx)
         .await
         .map_err(DbError::from_sqlx_unique)?;

@@ -423,6 +423,7 @@ async fn main() -> anyhow::Result<()> {
     let state_clone = state.clone();
     let state_for_get_thread = state_clone.clone();
     let state_for_persist = state_clone.clone();
+    let state_for_historico = state_clone.clone();
     let state_for_verify = state_clone.clone();
     let state_for_upsert = state_clone.clone();
     let state_for_list = state_clone.clone();
@@ -613,6 +614,12 @@ async fn main() -> anyhow::Result<()> {
         .route("PersistMessage", move |env| {
             let state = state_for_persist.clone();
             Box::pin(async move { handler_persist_message(state.atendimento.as_ref(), env).await })
+        })
+        .route("ImportarHistoricoWhatsapp", move |env| {
+            let state = state_for_historico.clone();
+            Box::pin(async move {
+                handler_importar_historico_whatsapp(state.atendimento.as_ref(), env).await
+            })
         })
         .route("IniciarAtendimentoManual", move |env| {
             let state = state_for_iniciar_manual.clone();
@@ -3601,6 +3608,12 @@ async fn handler_persist_message(store: &dyn ports::AtendimentoStore, env: Envel
             .get("metadados")
             .filter(|v| v.as_object().is_some_and(|o| !o.is_empty()))
             .cloned(),
+        // Horário original do WhatsApp, em milissegundos (o worker o tira do
+        // `messageTimestamp`). Ausente ou fora do intervalo = horário da gravação.
+        timestamp: payload_json
+            .get("timestamp_ms")
+            .and_then(|v| v.as_i64())
+            .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis),
     };
 
     // O traceparent é persistido no outbox para manter o trace distribuído vivo
@@ -3624,6 +3637,63 @@ async fn handler_persist_message(store: &dyn ports::AtendimentoStore, env: Envel
             &env,
             "PersistMessageReply",
             serde_json::json!({ "status": "success", "message_id": msg.id }),
+        ),
+        Err(err) => erro(error_core::AppError::Database(err.to_string()), &env),
+    }
+}
+
+/// Histórico do aparelho (`HistorySync`): grava as mensagens de texto de UMA
+/// conversa individual. Payload: `{"telefone", "mensagens": [MensagemDoHistorico]}`.
+///
+/// O worker chama uma vez por conversa do lote; o contrato (só contato que já
+/// existe, idempotência pelo stanzaId, sem disparar nada) está na porta.
+async fn handler_importar_historico_whatsapp(
+    store: &dyn ports::AtendimentoStore,
+    env: Envelope,
+) -> Envelope {
+    #[derive(serde::Deserialize)]
+    struct Pedido {
+        telefone: String,
+        #[serde(default)]
+        mensagens: Vec<domain_whatsapp::historico::MensagemDoHistorico>,
+    }
+    let pedido: Pedido = match serde_json::from_slice(&env.payload) {
+        Ok(p) => p,
+        Err(e) => return erro(error_core::AppError::Validation(e.to_string()), &env),
+    };
+    // Já vem canônico, do JID (`telefone::do_jid`), como na ingestão ao vivo.
+    // `normalizar` não serve aqui: ele prefixa `55` em número de 11 dígitos,
+    // que no JID é um número estrangeiro completo.
+    let telefone = pedido.telefone.trim().to_string();
+    if telefone.is_empty() || !telefone.chars().all(|c| c.is_ascii_digit()) {
+        return erro(
+            error_core::AppError::Validation("telefone inválido".into()),
+            &env,
+        );
+    }
+    // O mesmo teto da conversa no domínio: um payload maior que ele não veio
+    // do worker.
+    if pedido.mensagens.len() > domain_whatsapp::historico::LIMITE_MENSAGENS_POR_CONVERSA {
+        return erro(
+            error_core::AppError::Validation("mensagens acima do limite por conversa".into()),
+            &env,
+        );
+    }
+
+    let ctx = contexto_do_envelope(&env);
+    match store
+        .importar_historico_whatsapp(&ctx, &telefone, pedido.mensagens)
+        .await
+    {
+        Ok(r) => ok_reply(
+            &env,
+            "ImportarHistoricoWhatsappReply",
+            serde_json::json!({
+                "gravadas": r.gravadas,
+                "duplicadas": r.duplicadas,
+                "sem_contato": r.sem_contato,
+                "sem_atendimento": r.sem_atendimento,
+            }),
         ),
         Err(err) => erro(error_core::AppError::Database(err.to_string()), &env),
     }
@@ -13764,6 +13834,95 @@ mod tests_atendimento_cliente_unit {
         assert_eq!(resp.kind, MessageKind::Reply as i32);
         let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
         assert_eq!(body["mensagens"].as_array().unwrap().len(), 1);
+    }
+
+    /// O horário original do WhatsApp chega ao store; sem ele, fica nulo (o
+    /// banco usa o horário da gravação).
+    #[tokio::test]
+    async fn persist_message_repassa_o_horario_original_do_whatsapp() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_persistir_mensagem()
+            .times(1)
+            .withf(|_, _, _, _, _, _, _, origem| {
+                origem.timestamp.map(|t| t.timestamp_millis()) == Some(1_700_000_000_000)
+            })
+            .returning(|_, _, _, _, _, _, _, _| Ok(mensagem_fake(7)));
+        let env = envelope_com_payload(
+            "PersistMessage",
+            serde_json::json!({
+                "atendimento_id": 1, "content": "oi", "sender_id": "5511999998888",
+                "timestamp_ms": 1_700_000_000_000_i64
+            }),
+        );
+        assert_eq!(
+            handler_persist_message(&store, env).await.kind,
+            MessageKind::Reply as i32
+        );
+
+        let mut sem_horario = MockAtendimentoStore::new();
+        sem_horario
+            .expect_persistir_mensagem()
+            .times(1)
+            .withf(|_, _, _, _, _, _, _, origem| origem.timestamp.is_none())
+            .returning(|_, _, _, _, _, _, _, _| Ok(mensagem_fake(8)));
+        let env = envelope_com_payload(
+            "PersistMessage",
+            serde_json::json!({ "atendimento_id": 1, "content": "oi", "sender_id": "5511999998888" }),
+        );
+        assert_eq!(
+            handler_persist_message(&sem_horario, env).await.kind,
+            MessageKind::Reply as i32
+        );
+    }
+
+    /// O histórico de uma conversa chega ao store com o telefone como veio e
+    /// devolve só contagens.
+    #[tokio::test]
+    async fn importar_historico_repassa_a_conversa_e_devolve_contagens() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_importar_historico_whatsapp()
+            .times(1)
+            .withf(|_, telefone, mensagens| {
+                telefone == "15551234567" && mensagens.len() == 1 && mensagens[0].message_id == "H1"
+            })
+            .returning(|_, _, _| {
+                Ok(crate::ports::ResumoImportacaoHistorico {
+                    gravadas: 1,
+                    duplicadas: 0,
+                    sem_contato: 0,
+                    sem_atendimento: 0,
+                })
+            });
+        let env = envelope_com_payload(
+            "ImportarHistoricoWhatsapp",
+            serde_json::json!({ "telefone": "15551234567", "mensagens": [
+                { "message_id": "H1", "de_mim": false, "timestamp_ms": 1_700_000_000_000_i64,
+                  "conteudo": "oi" }
+            ]}),
+        );
+        let resp = handler_importar_historico_whatsapp(&store, env).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["gravadas"], 1);
+        assert!(
+            body.get("telefone").is_none(),
+            "o telefone não volta na resposta"
+        );
+    }
+
+    /// Telefone que não é só dígitos não chega ao banco.
+    #[tokio::test]
+    async fn importar_historico_recusa_telefone_invalido() {
+        let mut store = MockAtendimentoStore::new();
+        store.expect_importar_historico_whatsapp().never();
+        let env = envelope_com_payload(
+            "ImportarHistoricoWhatsapp",
+            serde_json::json!({ "telefone": "123@g.us", "mensagens": [] }),
+        );
+        let resp = handler_importar_historico_whatsapp(&store, env).await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
     }
 
     /// HAPPY PATH: persist_message confirma persistência e devolve o id da mensagem.
