@@ -2182,7 +2182,7 @@ async fn test_pergunta_da_agenda_e_sincronizacao_pendente() {
     let ctx = criar_contexto_teste(tenant.id);
     let conexao: i32 = sqlx::query_scalar(
         "INSERT INTO whatsapp_instance (tenant_id, name, api_key, provider, connection_state)
-         VALUES ($1, 'conexao-b2', 'x', 'evolution', 'connected') RETURNING id",
+         VALUES ($1, 'conexao-b2', '{}'::jsonb, 'evolution', 'connected') RETURNING id",
     )
     .bind(tenant.id)
     .fetch_one(&mut *tx)
