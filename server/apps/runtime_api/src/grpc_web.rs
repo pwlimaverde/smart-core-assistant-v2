@@ -2229,7 +2229,7 @@ impl AdminFacade {
         let estados = estados_da_agenda_do_json(&corpo);
         let com_agenda = self.provedores_com_agenda(req).await;
         for i in instancias.iter_mut() {
-            let disponivel = com_agenda.iter().any(|p| *p == i.provider);
+            let disponivel = com_agenda.contains(&i.provider);
             let (pergunta, sincronizacao) = flags_da_agenda(
                 disponivel,
                 i.connection_state == "connected",
