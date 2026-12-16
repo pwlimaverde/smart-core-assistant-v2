@@ -43,3 +43,13 @@ A migration `0018` configurou `ALTER DEFAULT PRIVILEGES IN SCHEMA public` para a
 nasce com DML concedido. Verificado contra o banco de dev: `tenants_voucher`
 (criada na `0027`, também sem `GRANT`) tem SELECT/INSERT/UPDATE/DELETE para a
 role de runtime.
+
+### `0063_origem_lote_e_historico_do_contato.sql` — histórico de nome e LGPD
+
+`contato_nome_historico` guarda o nome anterior de cada troca (importação de
+arquivo, sincronização da agenda e edição manual) e segue o contato por
+`ON DELETE CASCADE`. Se um dia houver anonimização por pedido do titular sem
+apagar a linha do contato, ela precisa limpar também
+`contato_nome_historico` daquele contato — senão o nome antigo continua lá.
+O arquivo importado nunca é gravado: `contato_importacao` guarda só formato,
+contagens e o SHA-256 do conteúdo.

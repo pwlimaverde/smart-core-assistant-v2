@@ -205,9 +205,48 @@ pub fn registrar_transferencia_ia(resultado: &'static str, motor: &'static str) 
     );
 }
 
+/// D1/B2 (plano 44) — contatos criados ou renomeados por importação (arquivo
+/// ou agenda do WhatsApp). Sem tenant nem PII: só origem e resultado.
+fn contador_contatos_importados() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_contatos_importados_total")
+            .with_description(
+                "Contatos criados ou renomeados por importação, por origem e resultado",
+            )
+            .init()
+    })
+}
+
+/// `origem` = `arquivo` | `agenda_whatsapp`; `resultado` = `criado` |
+/// `renomeado`. Quantidade zero não registra nada.
+pub fn registrar_contatos_importados(
+    origem: &'static str,
+    resultado: &'static str,
+    quantidade: u64,
+) {
+    if quantidade == 0 {
+        return;
+    }
+    contador_contatos_importados().add(
+        quantidade,
+        &[
+            KeyValue::new("origem", origem),
+            KeyValue::new("resultado", resultado),
+        ],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registrar_contatos_importados_nao_entra_em_panico() {
+        registrar_contatos_importados("arquivo", "criado", 3);
+        registrar_contatos_importados("agenda_whatsapp", "renomeado", 0);
+    }
 
     #[test]
     fn direcao_mensagem_as_str_cobre_ambas_variantes() {

@@ -383,6 +383,60 @@ impl ClienteStore for PgClienteStore {
         .await
     }
 
+    async fn importar_contatos(
+        &self,
+        ctx: &RequestContext,
+        fonte: infrastructure_postgres::clientes::importacao::FonteDoLote,
+        itens: Vec<domain_contatos::ItemDeAgenda>,
+        pedido: infrastructure_postgres::clientes::importacao::PedidoDeImportacao,
+    ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoImportacao, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let desfecho = infrastructure_postgres::clientes::importacao::aplicar_itens(
+                &mut tx, &ctx, &fonte, &itens, pedido,
+            )
+            .await?;
+            Ok((desfecho, tx))
+        })
+        .await
+    }
+
+    async fn listar_importacoes_de_contatos(
+        &self,
+        ctx: &RequestContext,
+        limite: i64,
+    ) -> Result<Vec<infrastructure_postgres::clientes::importacao::ImportacaoResumo>, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let itens =
+                infrastructure_postgres::clientes::importacao::listar(&mut tx, &ctx, limite)
+                    .await?;
+            Ok((itens, tx))
+        })
+        .await
+    }
+
+    async fn desfazer_importacao_de_contatos(
+        &self,
+        ctx: &RequestContext,
+        importacao_id: i32,
+    ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoDesfazer, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let desfecho = infrastructure_postgres::clientes::importacao::desfazer(
+                &mut tx,
+                &ctx,
+                importacao_id,
+            )
+            .await?;
+            Ok((desfecho, tx))
+        })
+        .await
+    }
+
     #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn definir_ia_em_lote(
         &self,

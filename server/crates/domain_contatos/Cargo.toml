@@ -1,0 +1,11 @@
+[package]
+name = "domain_contatos"
+version = "0.1.0"
+edition = "2021"
+
+# Regras puras da importação de contatos (plano 44, D1): leitura de vCard e
+# CSV, telefone brasileiro e a classificação da tabela B-D3. Sem I/O.
+[dependencies]
+domain_whatsapp = { path = "../domain_whatsapp" }
+encoding_rs = "0.8"
+serde = { workspace = true }
