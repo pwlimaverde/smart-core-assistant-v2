@@ -165,6 +165,30 @@ pub fn registrar_contato_foto(resultado: &'static str) {
     contador_contato_foto().add(1, &[KeyValue::new("resultado", resultado)]);
 }
 
+/// Mensagens do histórico do aparelho (`HistorySync`), por desfecho.
+fn contador_historico_whatsapp() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_historico_whatsapp_mensagens_total")
+            .with_description("Mensagens do histórico do WhatsApp, por desfecho")
+            .init()
+    })
+}
+
+/// Soma `quantidade` mensagens do histórico do WhatsApp num desfecho.
+///
+/// `desfecho` é literal de baixa cardinalidade: `"recebida"`,
+/// `"fora_de_conversa_individual"`, `"sem_texto"`, `"acima_do_limite"`,
+/// `"repetida_no_lote"` (ingestão) e `"gravada"`, `"duplicada"`,
+/// `"sem_contato"`, `"sem_atendimento"`, `"ignorada"`, `"erro"` (worker).
+/// Quantidade zero não é registrada.
+pub fn registrar_historico_whatsapp(desfecho: &'static str, quantidade: u64) {
+    if quantidade > 0 {
+        contador_historico_whatsapp().add(quantidade, &[KeyValue::new("desfecho", desfecho)]);
+    }
+}
+
 /// Incrementa o contador de transferências decididas pela IA.
 ///
 /// `resultado` e `motor` precisam ser literais de baixa cardinalidade
@@ -226,6 +250,12 @@ mod tests {
     fn registrar_transferencia_ia_nao_entra_em_panico() {
         registrar_transferencia_ia("aplicada", "jev");
         registrar_transferencia_ia("fluxo_desconhecido", "llm");
+    }
+
+    #[test]
+    fn registrar_historico_whatsapp_nao_entra_em_panico() {
+        registrar_historico_whatsapp("recebida", 10);
+        registrar_historico_whatsapp("gravada", 0);
     }
 
     #[test]

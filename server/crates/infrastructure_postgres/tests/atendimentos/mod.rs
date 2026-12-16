@@ -1096,3 +1096,321 @@ async fn test_primeira_carga_traz_as_mais_recentes_e_before_id_continua_para_tra
 
     tx.rollback().await.unwrap();
 }
+
+/// Horário truncado em segundos: é a resolução do `messageTimestamp`, e evita
+/// comparar nanossegundos do chrono com microssegundos do Postgres.
+fn horas_atras(horas: i64) -> chrono::DateTime<chrono::Utc> {
+    let t = chrono::Utc::now() - chrono::Duration::hours(horas);
+    chrono::DateTime::from_timestamp(t.timestamp(), 0).unwrap()
+}
+
+/// A mensagem guarda o horário em que aconteceu no WhatsApp, e não o da
+/// gravação. A reentrega tardia (mesmo stanzaId) devolve a linha gravada, com
+/// o horário original — não ganha o horário de chegada.
+#[tokio::test]
+async fn test_mensagem_grava_o_horario_original_e_a_reentrega_nao_o_muda() {
+    use infrastructure_postgres::atendimentos::mensagens::importar_conversa_do_historico;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Horario Original").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000101", Some("Horario"))
+        .await
+        .unwrap();
+    let conversa = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    let repo = PostgresMensagemRepository;
+
+    let antigo = horas_atras(72);
+    let gravada = repo
+        .criar(
+            &mut tx,
+            &ctx,
+            NovaMensagem {
+                message_id_whatsapp: Some("ts-original-1"),
+                timestamp: Some(antigo),
+                ..NovaMensagem::nova(conversa.id, "texto", "oi", "5511950000101")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        gravada.timestamp, antigo,
+        "o horário do WhatsApp foi descartado"
+    );
+
+    // Reentrega: o caminho de ingestão acha a linha pelo stanzaId e a devolve.
+    let reentregue = repo
+        .buscar_por_whatsapp_id(&mut tx, &ctx, "ts-original-1")
+        .await
+        .unwrap()
+        .expect("a mensagem gravada");
+    assert_eq!(reentregue.id, gravada.id);
+    assert_eq!(reentregue.timestamp, antigo);
+
+    // O mesmo stanzaId vindo pelo histórico do aparelho também não duplica
+    // nem mexe no horário.
+    let resumo = importar_conversa_do_historico(
+        &mut tx,
+        &ctx,
+        "5511950000101",
+        &[domain_whatsapp::historico::MensagemDoHistorico {
+            message_id: "ts-original-1".into(),
+            de_mim: false,
+            timestamp_ms: chrono::Utc::now().timestamp_millis(),
+            conteudo: "oi".into(),
+        }],
+    )
+    .await
+    .unwrap();
+    assert_eq!((resumo.gravadas, resumo.duplicadas), (0, 1));
+    let (linhas, horario): (i64, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
+        "SELECT COUNT(*), MAX(timestamp) FROM oraculo_mensagem \
+         WHERE tenant_id = $1 AND message_id_whatsapp = 'ts-original-1'",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(linhas, 1);
+    assert_eq!(horario, antigo);
+
+    // Sem horário: vale o da gravação. Horário no futuro (relógio adiantado)
+    // é limitado ao da gravação.
+    let (agora,): (chrono::DateTime<chrono::Utc>,) = sqlx::query_as("SELECT now()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let sem_horario = repo
+        .criar(
+            &mut tx,
+            &ctx,
+            NovaMensagem::nova(conversa.id, "texto", "sem", "atendente"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sem_horario.timestamp, agora);
+    let futura = repo
+        .criar(
+            &mut tx,
+            &ctx,
+            NovaMensagem {
+                timestamp: Some(chrono::Utc::now() + chrono::Duration::days(1)),
+                ..NovaMensagem::nova(conversa.id, "texto", "futuro", "5511950000101")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(futura.timestamp, agora);
+
+    tx.rollback().await.unwrap();
+}
+
+/// A mensagem do contato grava o TELEFONE em `remetente`. O contador de não
+/// lidas e o filtro "só não lidos" do quadro precisam contá-la; antes
+/// comparavam com a palavra `contato` e ficavam sempre em zero.
+#[tokio::test]
+async fn test_nao_lidas_contam_a_mensagem_do_contato() {
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        exportar_quadro, listar_ativos_do_tenant, FiltroDoQuadro,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Nao Lidas").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000102", Some("Nao lidas"))
+        .await
+        .unwrap();
+    let conversa = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    let sem_pendencia_contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000103", Some("Respondido"))
+        .await
+        .unwrap();
+    let respondida = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, sem_pendencia_contato.id, None, None, None)
+        .await
+        .unwrap();
+    let repo = PostgresMensagemRepository;
+    for (atendimento, texto, remetente) in [
+        (conversa.id, "pergunta", "5511950000102"),
+        (conversa.id, "resposta", "atendente"),
+        (conversa.id, "da IA", "bot"),
+        (respondida.id, "so saida", "atendente"),
+    ] {
+        repo.criar(
+            &mut tx,
+            &ctx,
+            NovaMensagem::nova(atendimento, "texto", texto, remetente),
+        )
+        .await
+        .unwrap();
+    }
+
+    let quadro = exportar_quadro(&mut tx, &ctx, None, &FiltroDoQuadro::default(), 100)
+        .await
+        .unwrap();
+    let nao_lidas = |id: i32| quadro.iter().find(|l| l.id == id).map(|l| l.nao_lidas);
+    assert_eq!(
+        nao_lidas(conversa.id),
+        Some(1),
+        "só a mensagem do contato conta"
+    );
+    assert_eq!(nao_lidas(respondida.id), Some(0));
+
+    let filtro = FiltroDoQuadro {
+        somente_nao_lidos: true,
+        ..Default::default()
+    };
+    let so_nao_lidos: Vec<i32> = listar_ativos_do_tenant(&mut tx, &ctx, None, &filtro, 100)
+        .await
+        .unwrap()
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    assert!(so_nao_lidos.contains(&conversa.id));
+    assert!(!so_nao_lidos.contains(&respondida.id));
+
+    tx.rollback().await.unwrap();
+}
+
+/// Histórico do aparelho: cada mensagem vai para o atendimento do contato em
+/// curso no horário dela, nasce lida (e entregue, se saiu do aparelho), e o
+/// reenvio do mesmo histórico não duplica nada.
+#[tokio::test]
+async fn test_historico_entra_no_atendimento_da_epoca_e_nao_duplica() {
+    use domain_whatsapp::historico::MensagemDoHistorico;
+    use infrastructure_postgres::atendimentos::mensagens::importar_conversa_do_historico;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Historico").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let contato = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000104", Some("Historico"))
+        .await
+        .unwrap();
+    let antigo = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    let atual = PostgresAtendimentoRepository
+        .criar(&mut tx, &ctx, contato.id, None, None, None)
+        .await
+        .unwrap();
+    for (id, horas) in [(antigo.id, 240), (atual.id, 48)] {
+        sqlx::query(
+            "UPDATE oraculo_atendimento SET data_inicio = $1 WHERE tenant_id = $2 AND id = $3",
+        )
+        .bind(horas_atras(horas))
+        .bind(tenant.id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+
+    let mensagem = |id: &str, de_mim: bool, horas: i64| MensagemDoHistorico {
+        message_id: id.into(),
+        de_mim,
+        timestamp_ms: horas_atras(horas).timestamp_millis(),
+        conteudo: format!("texto {id}"),
+    };
+    let lote = vec![
+        mensagem("H-ANTES-DE-TUDO", false, 480),
+        mensagem("H-DO-ANTIGO", false, 120),
+        mensagem("H-DO-ATUAL", true, 24),
+    ];
+
+    let primeiro = importar_conversa_do_historico(&mut tx, &ctx, "5511950000104", &lote)
+        .await
+        .unwrap();
+    assert_eq!(primeiro.gravadas, 3);
+    assert_eq!(primeiro.duplicadas, 0);
+
+    let repo = PostgresMensagemRepository;
+    let mut linhas = Vec::new();
+    for id in ["H-ANTES-DE-TUDO", "H-DO-ANTIGO", "H-DO-ATUAL"] {
+        linhas.push(
+            repo.buscar_por_whatsapp_id(&mut tx, &ctx, id)
+                .await
+                .unwrap()
+                .expect("mensagem do histórico gravada"),
+        );
+    }
+    assert_eq!(
+        linhas[0].atendimento_id, antigo.id,
+        "anterior a todos: o primeiro"
+    );
+    assert_eq!(linhas[1].atendimento_id, antigo.id);
+    assert_eq!(linhas[2].atendimento_id, atual.id);
+    assert_eq!(linhas[0].remetente, "5511950000104");
+    assert_eq!(
+        linhas[0].timestamp.timestamp_millis(),
+        lote[0].timestamp_ms,
+        "o horário original do histórico"
+    );
+    assert!(linhas.iter().all(|m| m.lido), "histórico nasce lido");
+    assert_eq!(linhas[2].remetente, "atendente");
+    assert_eq!(
+        linhas[2].status_envio, "sent",
+        "saiu do aparelho: nunca reenviar"
+    );
+
+    // O mesmo histórico de novo (o WhatsApp reenvia lotes): nada duplica.
+    let segundo = importar_conversa_do_historico(&mut tx, &ctx, "5511950000104", &lote)
+        .await
+        .unwrap();
+    assert_eq!((segundo.gravadas, segundo.duplicadas), (0, 3));
+    let (total,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM oraculo_mensagem WHERE tenant_id = $1 AND message_id_whatsapp LIKE 'H-%'",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(total, 3);
+
+    // Telefone de ninguém: nada é criado.
+    let estranho = importar_conversa_do_historico(
+        &mut tx,
+        &ctx,
+        "5511950000199",
+        &[mensagem("H-ESTRANHO", false, 1)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(estranho.sem_contato, 1);
+    assert_eq!(estranho.gravadas, 0);
+
+    // Contato sem atendimento: também não cria conversa.
+    PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511950000105", Some("Sem conversa"))
+        .await
+        .unwrap();
+    let sem_conversa = importar_conversa_do_historico(
+        &mut tx,
+        &ctx,
+        "5511950000105",
+        &[mensagem("H-SEM-CONVERSA", false, 1)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(sem_conversa.sem_atendimento, 1);
+
+    tx.rollback().await.unwrap();
+}

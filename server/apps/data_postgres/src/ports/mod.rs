@@ -16,7 +16,8 @@ pub mod whatsapp;
 
 pub use atendimento::{
     AtendimentoStore, CampoColetadoDto, CampoExtraidoDto, CampoPendenteDto, CamposAtendimentoDto,
-    OrigemMensagem, ResumoCamposExtraidos, TicketKanbanOutcome, TransferenciaFluxoOutcome,
+    OrigemMensagem, ResumoCamposExtraidos, ResumoImportacaoHistorico, TicketKanbanOutcome,
+    TransferenciaFluxoOutcome,
 };
 pub use audit::AuditPort;
 pub use auth::AuthStore;

@@ -22,3 +22,6 @@ MCP_OAUTH_RESOURCE
 MCP_OAUTH_PRIVATE_KEY_PEM
 MCP_OAUTH_PUBLIC_KEY_PEM
 MCP_SERVICE_SECRET
+# Kill-switch global da transcrição de áudio no ia_engine: sem ela o padrão é
+# False e nenhum áudio é transcrito, mesmo com a flag do tenant ligada.
+TRANSCRIPTION_ENABLED

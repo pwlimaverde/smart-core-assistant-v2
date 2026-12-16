@@ -995,7 +995,43 @@ pub async fn definir_assunto_se_vazio(
     Ok(res.rows_affected() > 0)
 }
 
+/// O atendimento do contato em curso num instante: o mais recente aberto até
+/// ele ou, se o instante for anterior a todos, o primeiro. Excluído não conta.
+///
+/// É o "atendimento correto" de uma mensagem antiga (histórico do aparelho):
+/// ela entra na conversa da época, e não na de hoje.
+#[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+pub async fn atendimento_do_contato_no_instante(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    instante: chrono::DateTime<chrono::Utc>,
+) -> Result<Option<i32>, DbError> {
+    let row = sqlx::query_as::<_, (i32,)>(
+        r#"SELECT id FROM oraculo_atendimento
+           WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL
+           ORDER BY (data_inicio <= $3) DESC,
+                    CASE WHEN data_inicio <= $3 THEN data_inicio END DESC,
+                    data_inicio ASC,
+                    id ASC
+           LIMIT 1"#,
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(instante)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|(id,)| id))
+}
+
 /// P1 — o recorte da lista do quadro, igual ao da v1 (`list_conversations`).
+///
+/// "Não lida" é a mensagem do CONTATO com `lido = false`. A ingestão grava em
+/// `remetente` o telefone de quem escreveu (não a palavra `contato`), então o
+/// critério é o mesmo da leitura da thread e da marcação de lidas
+/// (`mensagens.rs`): tudo que não é `atendente` nem `bot`. Antes o filtro era
+/// `remetente = 'contato'`, que nenhuma linha real satisfazia — o contador
+/// ficava sempre em zero e o filtro "só não lidos" esvaziava o quadro.
 ///
 /// Campo vazio/zero = sem filtro. `atendente_id = Some(-1)` é "sem dono": a
 /// fila que ninguém assumiu, que na v1 era o filtro mais usado do supervisor.
@@ -1060,7 +1096,7 @@ pub async fn listar_ativos_do_tenant(
              AND (NOT $7 OR EXISTS (
                    SELECT 1 FROM oraculo_mensagem m
                     WHERE m.tenant_id = a.tenant_id AND m.atendimento_id = a.id
-                      AND m.lido = false AND m.remetente = 'contato'))
+                      AND m.lido = false AND m.remetente NOT IN ('atendente', 'bot')))
            ORDER BY COALESCE(a.data_ultima_mensagem, a.data_inicio) DESC
            LIMIT $8"#,
     )
@@ -1335,7 +1371,7 @@ pub async fn exportar_quadro(
                   a.data_ultima_mensagem,
                   (SELECT COUNT(*) FROM oraculo_mensagem m
                     WHERE m.tenant_id = a.tenant_id AND m.atendimento_id = a.id
-                      AND m.lido = false AND m.remetente = 'contato') AS nao_lidas
+                      AND m.lido = false AND m.remetente NOT IN ('atendente', 'bot')) AS nao_lidas
            FROM oraculo_atendimento a
            LEFT JOIN oraculo_contato c
              ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1357,7 +1393,7 @@ pub async fn exportar_quadro(
              AND (NOT $6 OR EXISTS (
                    SELECT 1 FROM oraculo_mensagem m
                     WHERE m.tenant_id = a.tenant_id AND m.atendimento_id = a.id
-                      AND m.lido = false AND m.remetente = 'contato'))
+                      AND m.lido = false AND m.remetente NOT IN ('atendente', 'bot')))
            ORDER BY COALESCE(a.data_ultima_mensagem, a.data_inicio) DESC
            LIMIT $7"#,
     )

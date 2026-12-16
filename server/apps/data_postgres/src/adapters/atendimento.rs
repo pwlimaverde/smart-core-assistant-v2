@@ -36,7 +36,8 @@ use uuid::Uuid;
 use crate::ports::atendimento::MidiaEnviada;
 use crate::ports::{
     AtendimentoStore, CampoColetadoDto, CampoExtraidoDto, CampoPendenteDto, CamposAtendimentoDto,
-    OrigemMensagem, ResumoCamposExtraidos, TicketKanbanOutcome, TransferenciaFluxoOutcome,
+    OrigemMensagem, ResumoCamposExtraidos, ResumoImportacaoHistorico, TicketKanbanOutcome,
+    TransferenciaFluxoOutcome,
 };
 
 /// A saudação que o contato recebe quando alguém assume a conversa.
@@ -236,6 +237,8 @@ async fn solicitar_pesquisa_satisfacao(
                 ja_entregue: false,
                 confianca_resposta: None,
                 metadados: None,
+                timestamp: None,
+                lido: false,
             },
         )
         .await?;
@@ -678,6 +681,9 @@ impl AtendimentoStore for PgAtendimentoStore {
                         // P8 — opções da enquete, itens da lista, rótulos dos
                         // botões, vCard do contato.
                         metadados: origem.metadados.clone(),
+                        // Horário original do WhatsApp; ausente = horário da gravação.
+                        timestamp: origem.timestamp,
+                        lido: false,
                     },
                 )
                 .await?;
@@ -698,8 +704,11 @@ impl AtendimentoStore for PgAtendimentoStore {
                 .await?;
             }
             // P6 — só o que SAI conta como resposta; mensagem do contato é o
-            // relógio começando, não parando.
-            if remetente != "contato" {
+            // relógio começando, não parando. O que sai é do atendente ou do
+            // bot: a mensagem do contato chega com o TELEFONE em `remetente`,
+            // nunca com a palavra `contato` — comparar com ela carimbava a
+            // primeira resposta já na primeira mensagem do cliente.
+            if infrastructure_postgres::atendimentos::mensagens::remetente_e_de_saida(&remetente) {
                 infrastructure_postgres::atendimentos::atendimentos::marcar_primeira_resposta(
                     &mut tx,
                     &ctx,
@@ -933,6 +942,8 @@ impl AtendimentoStore for PgAtendimentoStore {
                         message_id_whatsapp: None,
                         mensagem_citada_id: None,
                         metadados: None,
+                        timestamp: None,
+                        lido: false,
                         // Ainda não passou pelo WhatsApp: é o worker que envia.
                         ja_entregue: false,
                         confianca_resposta: None,
@@ -1183,6 +1194,30 @@ impl AtendimentoStore for PgAtendimentoStore {
             .unwrap_or(true);
 
             Ok(((contato.id, atendimento, is_new, ia_ativa), tx))
+        })
+        .await
+    }
+
+    // `skip_all`: telefone e texto das mensagens são PII.
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagens = mensagens.len()))]
+    async fn importar_historico_whatsapp(
+        &self,
+        ctx: &RequestContext,
+        telefone: &str,
+        mensagens: Vec<domain_whatsapp::historico::MensagemDoHistorico>,
+    ) -> Result<ResumoImportacaoHistorico, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        let telefone = telefone.to_string();
+        // Uma conversa = uma transação: ou o lote dela entra inteiro, ou a
+        // reentrega refaz (sem duplicar, pelo stanzaId).
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let resumo =
+                infrastructure_postgres::atendimentos::mensagens::importar_conversa_do_historico(
+                    &mut tx, &ctx, &telefone, &mensagens,
+                )
+                .await?;
+            Ok((resumo, tx))
         })
         .await
     }
@@ -1496,6 +1531,8 @@ impl AtendimentoStore for PgAtendimentoStore {
                                         ja_entregue: false,
                         confianca_resposta: None,
                                         metadados: None,
+                                        timestamp: None,
+                                        lido: false,
                                     },
                                 )
                                 .await?;

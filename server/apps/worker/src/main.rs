@@ -1805,6 +1805,8 @@ async fn despachar_evento(
         "whatsapp.contact.updated" => processar_contato_atualizado(state, evt).await,
         // A foto de perfil de alguém mudou: pede a sincronização do avatar.
         "whatsapp.contact.picture" => processar_foto_alterada(state, evt).await,
+        // Histórico do aparelho (`HistorySync`), já reduzido pelo ingress.
+        "whatsapp.history.sync" => processar_historico_whatsapp(state, evt).await,
         // P6 — foto do contato baixada do CDN do WhatsApp e guardada no R2. Roda
         // FORA do laço do consumidor (que é sequencial): um provedor lento no
         // avatar não pode segurar as mensagens que vêm atrás.
@@ -1817,6 +1819,121 @@ async fn despachar_evento(
         // Consumer evita que fiquem pendurados na PEL deste grupo.
         _ => Ok(()),
     }
+}
+
+/// Histórico do aparelho: grava o texto das conversas individuais nos
+/// atendimentos dos contatos que já existem.
+///
+/// Não passa pelo caminho da mensagem ao vivo de propósito: mensagem antiga
+/// não abre conversa, não acorda o bot, não entra na janela de agregação, não
+/// baixa mídia e não conta para o SLA. O `data_postgres` grava cada conversa
+/// numa transação, com idempotência pelo stanzaId — a reentrega do evento (ou
+/// o mesmo histórico mandado de novo pelo WhatsApp) não duplica nada.
+///
+/// Os números da lista de ignorados ficam de fora, como no ao vivo. Log e
+/// métrica só com contagens: telefone e texto não saem daqui.
+#[tracing::instrument(skip_all, name = "whatsapp.historico", fields(tenant_id = tracing::field::Empty))]
+async fn processar_historico_whatsapp(
+    state: &AppState,
+    evt: transport::bus::EventoBruto,
+) -> anyhow::Result<()> {
+    use observability::usage_metrics::registrar_historico_whatsapp as registrar;
+
+    let envelope = evt.desserializar::<serde_json::Value>()?;
+    tracing::Span::current().record("tenant_id", tracing::field::display(envelope.tenant_id));
+    let lote: domain_whatsapp::historico::LoteDoHistorico = match envelope
+        .payload
+        .get("lote")
+        .cloned()
+        .map(serde_json::from_value)
+    {
+        Some(Ok(l)) => l,
+        // Reentregar não conserta um payload ilegível: registra e segue.
+        _ => {
+            tracing::warn!("evento de histórico sem lote legível; descartado");
+            return Ok(());
+        }
+    };
+
+    let tenant = envelope.tenant_id.to_string();
+    let causation = envelope.event_id.to_string();
+    let (mut gravadas, mut duplicadas, mut sem_contato, mut sem_atendimento) =
+        (0u64, 0u64, 0u64, 0u64);
+    let (mut ignoradas, mut com_erro) = (0u64, 0u64);
+
+    for conversa in lote.conversas {
+        let quantidade = conversa.mensagens.len() as u64;
+        let ignorar = chamar_rpc(
+            &state.pg_client,
+            &tenant,
+            "IsPhoneWhitelisted",
+            serde_json::json!({ "phone": conversa.telefone }),
+            &causation,
+            &envelope.traceparent,
+        )
+        .await
+        .map(|r| {
+            r.get("whitelisted")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        })
+        // Na dúvida, grava: é o mesmo fail-open da ingestão ao vivo.
+        .unwrap_or(false);
+        if ignorar {
+            ignoradas += quantidade;
+            continue;
+        }
+
+        match chamar_rpc(
+            &state.pg_client,
+            &tenant,
+            "ImportarHistoricoWhatsapp",
+            serde_json::json!({
+                "telefone": conversa.telefone,
+                "mensagens": conversa.mensagens,
+            }),
+            &causation,
+            &envelope.traceparent,
+        )
+        .await
+        {
+            Ok(r) => {
+                let n = |k: &str| r.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+                gravadas += n("gravadas");
+                duplicadas += n("duplicadas");
+                sem_contato += n("sem_contato");
+                sem_atendimento += n("sem_atendimento");
+            }
+            Err(e) => {
+                com_erro += quantidade;
+                tracing::warn!(erro = %e, "falha ao importar uma conversa do histórico");
+            }
+        }
+    }
+
+    registrar("gravada", gravadas);
+    registrar("duplicada", duplicadas);
+    registrar("sem_contato", sem_contato);
+    registrar("sem_atendimento", sem_atendimento);
+    registrar("ignorada", ignoradas);
+    registrar("erro", com_erro);
+    tracing::info!(
+        tipo_de_sync = lote.tipo_de_sync,
+        gravadas,
+        duplicadas,
+        sem_contato,
+        sem_atendimento,
+        ignoradas,
+        com_erro,
+        "histórico do WhatsApp importado"
+    );
+
+    // Falha em alguma conversa: a reentrega refaz o lote inteiro sem duplicar
+    // (as gravadas viram `duplicadas`), e a DLQ segura o caso persistente.
+    if com_erro > 0 {
+        anyhow::bail!("{com_erro} mensagens do histórico não foram importadas");
+    }
+    Ok(())
 }
 
 /// P8 — nome de perfil e foto do contato, comunicados pelo provedor.
@@ -2890,6 +3007,10 @@ async fn processar_mensagem_recebida(
         // Mensagem `fromMe` já trafegou pelo WhatsApp; nasce `status_envio='sent'`
         // para o elo outbox->outbound NÃO reenviá-la ao contato.
         "ja_entregue": de_mim,
+        // Horário original do WhatsApp (`messageTimestamp`). Sem ele a linha
+        // ganhava o horário da gravação: uma reentrega tardia ia para o fim da
+        // conversa, fora de ordem.
+        "timestamp_ms": msg_normalized.timestamp.timestamp_millis(),
     });
 
     let persist_envelope = Envelope {

@@ -178,7 +178,14 @@ pub struct OrigemMensagem {
     /// rótulos dos botões, vCard do contato. A coluna `metadados` existe desde a
     /// 0006 e a ingestão nunca escreveu nela.
     pub metadados: Option<serde_json::Value>,
+    /// Horário original da mensagem no WhatsApp (`messageTimestamp`). Ausente =
+    /// horário da gravação. Sem ele, a reentrega tardia de uma mensagem antiga
+    /// entrava na conversa com o horário de chegada, fora de ordem.
+    pub timestamp: Option<chrono::DateTime<chrono::Utc>>,
 }
+
+/// O que a importação do histórico fez com uma conversa (só contagens).
+pub use infrastructure_postgres::atendimentos::mensagens::ResumoImportacaoHistorico;
 
 /// N9/E1 — dados de uma mídia que o atendente enviou pelo painel.
 ///
@@ -537,6 +544,23 @@ pub trait AtendimentoStore: Send + Sync {
         telefone: &str,
         push_name: Option<String>,
     ) -> Result<(i32, Atendimento, bool, bool), DbError>;
+
+    /// Grava as mensagens de texto do histórico do aparelho (`HistorySync`) de
+    /// uma conversa individual.
+    ///
+    /// Só para contato que JÁ existe no tenant: o histórico traz a agenda de
+    /// conversas inteira do celular, e criar contato e atendimento para cada
+    /// uma encheria o quadro de conversas que ninguém abriu na plataforma. Cada
+    /// mensagem vai para o atendimento do contato em curso no horário dela
+    /// (ou o primeiro, se for anterior a todos), nasce lida e com o horário
+    /// original, e não dispara nada (sem outbox, sem bot, sem SLA). O stanzaId
+    /// é a chave de idempotência: reenviar o mesmo histórico não duplica.
+    async fn importar_historico_whatsapp(
+        &self,
+        ctx: &RequestContext,
+        telefone: &str,
+        mensagens: Vec<domain_whatsapp::historico::MensagemDoHistorico>,
+    ) -> Result<ResumoImportacaoHistorico, DbError>;
 
     /// Atualiza o status de leitura/entrega de uma mensagem pelo ID do WhatsApp.
     /// Devolve `(mensagem_id, atendimento_id)` da linha atualizada (P1.1-B).
