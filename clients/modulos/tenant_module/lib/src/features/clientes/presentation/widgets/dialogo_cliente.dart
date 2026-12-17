@@ -196,6 +196,10 @@ class _FormularioDeClienteState extends State<FormularioDeCliente> {
   }
 
   Future<void> _aplicar(ConsultaCnpj consulta, String cnpj) async {
+    // A consulta já respondeu: o indicador de progresso para aqui. Mantê-lo
+    // até o fim deixaria o botão girando atrás da pergunta das divergências
+    // (que é modal e pode ficar aberta o tempo que o operador quiser).
+    setState(() => _buscando = false);
     final c = consulta.cartao!;
     final campos = <(String, String, TextEditingController, String)>[
       ('razao_social', 'Razão social', _razaoSocial, c.razaoSocial),
@@ -237,7 +241,6 @@ class _FormularioDeClienteState extends State<FormularioDeCliente> {
       }
     }
     setState(() {
-      _buscando = false;
       _consulta = consulta;
       _cnpjConsultado = cnpj;
       _incluirBloco = true;
