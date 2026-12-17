@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../errors/clientes_errors.dart';
+import '../model/cartao_cnpj.dart';
 import '../model/cliente.dart';
 import '../parameters/clientes_parameters.dart';
 
@@ -118,4 +119,30 @@ final class VincularContatoUsecase
   @override
   ClientesError onUnexpected(Object e, StackTrace s) =>
       _inesperado('vincular contato', e, s);
+}
+
+/// C3 (plano 44) — "Buscar" o CNPJ nas fontes públicas.
+final class ConsultarCnpjUsecase
+    extends
+        UsecaseBaseCallData<
+          ConsultaCnpj,
+          ConsultaCnpj,
+          ConsultarCnpjParameters,
+          ClientesError
+        > {
+  const ConsultarCnpjUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ConsultaCnpj,
+    ConsultaCnpj,
+    ConsultarCnpjParameters,
+    ClientesError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ClientesError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('consultar CNPJ', e, s);
 }

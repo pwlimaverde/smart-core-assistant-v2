@@ -183,9 +183,8 @@ class _LinhaCliente extends StatelessWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Text(
                         'Inativo',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.labelSmall?.copyWith(color: muted),
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: muted),
                       ),
                     ],
                   ],
@@ -198,9 +197,8 @@ class _LinhaCliente extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   detalhes,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: muted),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: muted),
                 ),
               ],
             ),

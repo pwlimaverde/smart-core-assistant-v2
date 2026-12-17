@@ -20649,6 +20649,10 @@ class DadosMyCliente extends $pb.GeneratedMessage {
     $core.String? uf,
     $core.String? cargoResponsavel,
     $core.Iterable<$core.String>? camposPelaIa,
+    $core.String? email,
+    CartaoCnpj? cartao,
+    $fixnum.Int64? cartaoConsultadoEm,
+    $core.String? cartaoFonte,
   }) {
     final result = create();
     if (nomeFantasia != null) result.nomeFantasia = nomeFantasia;
@@ -20669,6 +20673,11 @@ class DadosMyCliente extends $pb.GeneratedMessage {
     if (uf != null) result.uf = uf;
     if (cargoResponsavel != null) result.cargoResponsavel = cargoResponsavel;
     if (camposPelaIa != null) result.camposPelaIa.addAll(camposPelaIa);
+    if (email != null) result.email = email;
+    if (cartao != null) result.cartao = cartao;
+    if (cartaoConsultadoEm != null)
+      result.cartaoConsultadoEm = cartaoConsultadoEm;
+    if (cartaoFonte != null) result.cartaoFonte = cartaoFonte;
     return result;
   }
 
@@ -20704,6 +20713,11 @@ class DadosMyCliente extends $pb.GeneratedMessage {
     ..aOS(16, _omitFieldNames ? '' : 'uf')
     ..aOS(17, _omitFieldNames ? '' : 'cargoResponsavel')
     ..pPS(18, _omitFieldNames ? '' : 'camposPelaIa')
+    ..aOS(19, _omitFieldNames ? '' : 'email')
+    ..aOM<CartaoCnpj>(20, _omitFieldNames ? '' : 'cartao',
+        subBuilder: CartaoCnpj.create)
+    ..aInt64(21, _omitFieldNames ? '' : 'cartaoConsultadoEm')
+    ..aOS(22, _omitFieldNames ? '' : 'cartaoFonte')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20880,6 +20894,48 @@ class DadosMyCliente extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(18)
   $pb.PbList<$core.String> get camposPelaIa => $_getList(17);
+
+  /// C2 (plano 44) — e-mail da empresa (editável).
+  @$pb.TagNumber(19)
+  $core.String get email => $_getSZ(18);
+  @$pb.TagNumber(19)
+  set email($core.String value) => $_setString(18, value);
+  @$pb.TagNumber(19)
+  $core.bool hasEmail() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearEmail() => $_clearField(19);
+
+  /// C2 — o retrato do cartão CNPJ, SOMENTE LEITURA: gravado pelo servidor a
+  /// partir do cache da consulta (ConsultarCnpj), nunca do que o app envia.
+  /// Ausente quando o cliente nunca anexou o cartão.
+  @$pb.TagNumber(20)
+  CartaoCnpj get cartao => $_getN(19);
+  @$pb.TagNumber(20)
+  set cartao(CartaoCnpj value) => $_setField(20, value);
+  @$pb.TagNumber(20)
+  $core.bool hasCartao() => $_has(19);
+  @$pb.TagNumber(20)
+  void clearCartao() => $_clearField(20);
+  @$pb.TagNumber(20)
+  CartaoCnpj ensureCartao() => $_ensure(19);
+
+  @$pb.TagNumber(21)
+  $fixnum.Int64 get cartaoConsultadoEm => $_getI64(20);
+  @$pb.TagNumber(21)
+  set cartaoConsultadoEm($fixnum.Int64 value) => $_setInt64(20, value);
+  @$pb.TagNumber(21)
+  $core.bool hasCartaoConsultadoEm() => $_has(20);
+  @$pb.TagNumber(21)
+  void clearCartaoConsultadoEm() => $_clearField(21);
+
+  @$pb.TagNumber(22)
+  $core.String get cartaoFonte => $_getSZ(21);
+  @$pb.TagNumber(22)
+  set cartaoFonte($core.String value) => $_setString(21, value);
+  @$pb.TagNumber(22)
+  $core.bool hasCartaoFonte() => $_has(21);
+  @$pb.TagNumber(22)
+  void clearCartaoFonte() => $_clearField(22);
 }
 
 class MyCliente extends $pb.GeneratedMessage {
@@ -21109,9 +21165,11 @@ class ListMyClientesResponse extends $pb.GeneratedMessage {
 class CreateMyClienteRequest extends $pb.GeneratedMessage {
   factory CreateMyClienteRequest({
     DadosMyCliente? dados,
+    $core.bool? anexarCartaoCnpj,
   }) {
     final result = create();
     if (dados != null) result.dados = dados;
+    if (anexarCartaoCnpj != null) result.anexarCartaoCnpj = anexarCartaoCnpj;
     return result;
   }
 
@@ -21131,6 +21189,7 @@ class CreateMyClienteRequest extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOM<DadosMyCliente>(1, _omitFieldNames ? '' : 'dados',
         subBuilder: DadosMyCliente.create)
+    ..aOB(2, _omitFieldNames ? '' : 'anexarCartaoCnpj')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -21163,6 +21222,17 @@ class CreateMyClienteRequest extends $pb.GeneratedMessage {
   void clearDados() => $_clearField(1);
   @$pb.TagNumber(1)
   DadosMyCliente ensureDados() => $_ensure(0);
+
+  /// C2 — grava o retrato do cartão CNPJ (do cache do servidor). Falhar em
+  /// obter o cartão nunca impede o cadastro.
+  @$pb.TagNumber(2)
+  $core.bool get anexarCartaoCnpj => $_getBF(1);
+  @$pb.TagNumber(2)
+  set anexarCartaoCnpj($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAnexarCartaoCnpj() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAnexarCartaoCnpj() => $_clearField(2);
 }
 
 class MyClienteResponse extends $pb.GeneratedMessage {
@@ -21227,10 +21297,12 @@ class UpdateMyClienteRequest extends $pb.GeneratedMessage {
   factory UpdateMyClienteRequest({
     $core.int? id,
     DadosMyCliente? dados,
+    $core.bool? anexarCartaoCnpj,
   }) {
     final result = create();
     if (id != null) result.id = id;
     if (dados != null) result.dados = dados;
+    if (anexarCartaoCnpj != null) result.anexarCartaoCnpj = anexarCartaoCnpj;
     return result;
   }
 
@@ -21251,6 +21323,7 @@ class UpdateMyClienteRequest extends $pb.GeneratedMessage {
     ..aI(1, _omitFieldNames ? '' : 'id')
     ..aOM<DadosMyCliente>(2, _omitFieldNames ? '' : 'dados',
         subBuilder: DadosMyCliente.create)
+    ..aOB(3, _omitFieldNames ? '' : 'anexarCartaoCnpj')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -21292,6 +21365,16 @@ class UpdateMyClienteRequest extends $pb.GeneratedMessage {
   void clearDados() => $_clearField(2);
   @$pb.TagNumber(2)
   DadosMyCliente ensureDados() => $_ensure(1);
+
+  /// C2 — como no create. Sem ele, o retrato gravado antes fica como está.
+  @$pb.TagNumber(3)
+  $core.bool get anexarCartaoCnpj => $_getBF(2);
+  @$pb.TagNumber(3)
+  set anexarCartaoCnpj($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasAnexarCartaoCnpj() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAnexarCartaoCnpj() => $_clearField(3);
 }
 
 class DefinirMyClienteAtivoRequest extends $pb.GeneratedMessage {
@@ -21417,6 +21500,499 @@ class MyClienteIdRequest extends $pb.GeneratedMessage {
   $core.bool hasId() => $_has(0);
   @$pb.TagNumber(1)
   void clearId() => $_clearField(1);
+}
+
+/// --- C1 (plano 44): consulta de CNPJ em fonte pública ---
+/// O CNPJ de MEI identifica a pessoa: nunca em log nem na auditoria.
+class ConsultarCnpjRequest extends $pb.GeneratedMessage {
+  factory ConsultarCnpjRequest({
+    $core.String? cnpj,
+    $core.bool? atualizar,
+  }) {
+    final result = create();
+    if (cnpj != null) result.cnpj = cnpj;
+    if (atualizar != null) result.atualizar = atualizar;
+    return result;
+  }
+
+  ConsultarCnpjRequest._();
+
+  factory ConsultarCnpjRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ConsultarCnpjRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ConsultarCnpjRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'cnpj')
+    ..aOB(2, _omitFieldNames ? '' : 'atualizar')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConsultarCnpjRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConsultarCnpjRequest copyWith(void Function(ConsultarCnpjRequest) updates) =>
+      super.copyWith((message) => updates(message as ConsultarCnpjRequest))
+          as ConsultarCnpjRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ConsultarCnpjRequest create() => ConsultarCnpjRequest._();
+  @$core.override
+  ConsultarCnpjRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ConsultarCnpjRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ConsultarCnpjRequest>(create);
+  static ConsultarCnpjRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get cnpj => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set cnpj($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCnpj() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCnpj() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get atualizar => $_getBF(1);
+  @$pb.TagNumber(2)
+  set atualizar($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAtualizar() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAtualizar() => $_clearField(2);
+}
+
+/// Os dados públicos da empresa, somente leitura. Sem QSA (sócios): nome de
+/// sócio é dado pessoal e a finalidade cadastral não precisa dele.
+class CartaoCnpj extends $pb.GeneratedMessage {
+  factory CartaoCnpj({
+    $core.String? razaoSocial,
+    $core.String? nomeFantasia,
+    $core.String? situacaoCadastral,
+    $core.String? dataSituacao,
+    $core.String? cnaePrincipal,
+    $core.String? cnaePrincipalDescricao,
+    $core.Iterable<$core.String>? cnaesSecundarios,
+    $core.String? porte,
+    $core.String? naturezaJuridica,
+    $core.String? dataAbertura,
+    $core.String? capitalSocial,
+    $core.String? cep,
+    $core.String? logradouro,
+    $core.String? numero,
+    $core.String? complemento,
+    $core.String? bairro,
+    $core.String? cidade,
+    $core.String? uf,
+    $core.String? telefone,
+    $core.String? email,
+  }) {
+    final result = create();
+    if (razaoSocial != null) result.razaoSocial = razaoSocial;
+    if (nomeFantasia != null) result.nomeFantasia = nomeFantasia;
+    if (situacaoCadastral != null) result.situacaoCadastral = situacaoCadastral;
+    if (dataSituacao != null) result.dataSituacao = dataSituacao;
+    if (cnaePrincipal != null) result.cnaePrincipal = cnaePrincipal;
+    if (cnaePrincipalDescricao != null)
+      result.cnaePrincipalDescricao = cnaePrincipalDescricao;
+    if (cnaesSecundarios != null)
+      result.cnaesSecundarios.addAll(cnaesSecundarios);
+    if (porte != null) result.porte = porte;
+    if (naturezaJuridica != null) result.naturezaJuridica = naturezaJuridica;
+    if (dataAbertura != null) result.dataAbertura = dataAbertura;
+    if (capitalSocial != null) result.capitalSocial = capitalSocial;
+    if (cep != null) result.cep = cep;
+    if (logradouro != null) result.logradouro = logradouro;
+    if (numero != null) result.numero = numero;
+    if (complemento != null) result.complemento = complemento;
+    if (bairro != null) result.bairro = bairro;
+    if (cidade != null) result.cidade = cidade;
+    if (uf != null) result.uf = uf;
+    if (telefone != null) result.telefone = telefone;
+    if (email != null) result.email = email;
+    return result;
+  }
+
+  CartaoCnpj._();
+
+  factory CartaoCnpj.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory CartaoCnpj.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CartaoCnpj',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'razaoSocial')
+    ..aOS(2, _omitFieldNames ? '' : 'nomeFantasia')
+    ..aOS(3, _omitFieldNames ? '' : 'situacaoCadastral')
+    ..aOS(4, _omitFieldNames ? '' : 'dataSituacao')
+    ..aOS(5, _omitFieldNames ? '' : 'cnaePrincipal')
+    ..aOS(6, _omitFieldNames ? '' : 'cnaePrincipalDescricao')
+    ..pPS(7, _omitFieldNames ? '' : 'cnaesSecundarios')
+    ..aOS(8, _omitFieldNames ? '' : 'porte')
+    ..aOS(9, _omitFieldNames ? '' : 'naturezaJuridica')
+    ..aOS(10, _omitFieldNames ? '' : 'dataAbertura')
+    ..aOS(11, _omitFieldNames ? '' : 'capitalSocial')
+    ..aOS(12, _omitFieldNames ? '' : 'cep')
+    ..aOS(13, _omitFieldNames ? '' : 'logradouro')
+    ..aOS(14, _omitFieldNames ? '' : 'numero')
+    ..aOS(15, _omitFieldNames ? '' : 'complemento')
+    ..aOS(16, _omitFieldNames ? '' : 'bairro')
+    ..aOS(17, _omitFieldNames ? '' : 'cidade')
+    ..aOS(18, _omitFieldNames ? '' : 'uf')
+    ..aOS(19, _omitFieldNames ? '' : 'telefone')
+    ..aOS(20, _omitFieldNames ? '' : 'email')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CartaoCnpj clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CartaoCnpj copyWith(void Function(CartaoCnpj) updates) =>
+      super.copyWith((message) => updates(message as CartaoCnpj)) as CartaoCnpj;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static CartaoCnpj create() => CartaoCnpj._();
+  @$core.override
+  CartaoCnpj createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static CartaoCnpj getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CartaoCnpj>(create);
+  static CartaoCnpj? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get razaoSocial => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set razaoSocial($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasRazaoSocial() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRazaoSocial() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get nomeFantasia => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set nomeFantasia($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasNomeFantasia() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearNomeFantasia() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get situacaoCadastral => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set situacaoCadastral($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSituacaoCadastral() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSituacaoCadastral() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get dataSituacao => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set dataSituacao($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasDataSituacao() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearDataSituacao() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get cnaePrincipal => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set cnaePrincipal($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCnaePrincipal() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCnaePrincipal() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get cnaePrincipalDescricao => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set cnaePrincipalDescricao($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasCnaePrincipalDescricao() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearCnaePrincipalDescricao() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $pb.PbList<$core.String> get cnaesSecundarios => $_getList(6);
+
+  @$pb.TagNumber(8)
+  $core.String get porte => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set porte($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasPorte() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearPorte() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get naturezaJuridica => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set naturezaJuridica($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasNaturezaJuridica() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearNaturezaJuridica() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.String get dataAbertura => $_getSZ(9);
+  @$pb.TagNumber(10)
+  set dataAbertura($core.String value) => $_setString(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasDataAbertura() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearDataAbertura() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $core.String get capitalSocial => $_getSZ(10);
+  @$pb.TagNumber(11)
+  set capitalSocial($core.String value) => $_setString(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasCapitalSocial() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearCapitalSocial() => $_clearField(11);
+
+  @$pb.TagNumber(12)
+  $core.String get cep => $_getSZ(11);
+  @$pb.TagNumber(12)
+  set cep($core.String value) => $_setString(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasCep() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearCep() => $_clearField(12);
+
+  @$pb.TagNumber(13)
+  $core.String get logradouro => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set logradouro($core.String value) => $_setString(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasLogradouro() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearLogradouro() => $_clearField(13);
+
+  @$pb.TagNumber(14)
+  $core.String get numero => $_getSZ(13);
+  @$pb.TagNumber(14)
+  set numero($core.String value) => $_setString(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasNumero() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearNumero() => $_clearField(14);
+
+  @$pb.TagNumber(15)
+  $core.String get complemento => $_getSZ(14);
+  @$pb.TagNumber(15)
+  set complemento($core.String value) => $_setString(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasComplemento() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearComplemento() => $_clearField(15);
+
+  @$pb.TagNumber(16)
+  $core.String get bairro => $_getSZ(15);
+  @$pb.TagNumber(16)
+  set bairro($core.String value) => $_setString(15, value);
+  @$pb.TagNumber(16)
+  $core.bool hasBairro() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearBairro() => $_clearField(16);
+
+  @$pb.TagNumber(17)
+  $core.String get cidade => $_getSZ(16);
+  @$pb.TagNumber(17)
+  set cidade($core.String value) => $_setString(16, value);
+  @$pb.TagNumber(17)
+  $core.bool hasCidade() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearCidade() => $_clearField(17);
+
+  @$pb.TagNumber(18)
+  $core.String get uf => $_getSZ(17);
+  @$pb.TagNumber(18)
+  set uf($core.String value) => $_setString(17, value);
+  @$pb.TagNumber(18)
+  $core.bool hasUf() => $_has(17);
+  @$pb.TagNumber(18)
+  void clearUf() => $_clearField(18);
+
+  @$pb.TagNumber(19)
+  $core.String get telefone => $_getSZ(18);
+  @$pb.TagNumber(19)
+  set telefone($core.String value) => $_setString(18, value);
+  @$pb.TagNumber(19)
+  $core.bool hasTelefone() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearTelefone() => $_clearField(19);
+
+  @$pb.TagNumber(20)
+  $core.String get email => $_getSZ(19);
+  @$pb.TagNumber(20)
+  set email($core.String value) => $_setString(19, value);
+  @$pb.TagNumber(20)
+  $core.bool hasEmail() => $_has(19);
+  @$pb.TagNumber(20)
+  void clearEmail() => $_clearField(20);
+}
+
+class ConsultarCnpjResponse extends $pb.GeneratedMessage {
+  factory ConsultarCnpjResponse({
+    $core.bool? encontrado,
+    CartaoCnpj? cartao,
+    $core.String? fonte,
+    $fixnum.Int64? consultadoEm,
+    $core.bool? doCache,
+    $core.String? observacoesSugeridas,
+    $core.String? aviso,
+    $core.String? ramoSugerido,
+  }) {
+    final result = create();
+    if (encontrado != null) result.encontrado = encontrado;
+    if (cartao != null) result.cartao = cartao;
+    if (fonte != null) result.fonte = fonte;
+    if (consultadoEm != null) result.consultadoEm = consultadoEm;
+    if (doCache != null) result.doCache = doCache;
+    if (observacoesSugeridas != null)
+      result.observacoesSugeridas = observacoesSugeridas;
+    if (aviso != null) result.aviso = aviso;
+    if (ramoSugerido != null) result.ramoSugerido = ramoSugerido;
+    return result;
+  }
+
+  ConsultarCnpjResponse._();
+
+  factory ConsultarCnpjResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ConsultarCnpjResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ConsultarCnpjResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'encontrado')
+    ..aOM<CartaoCnpj>(2, _omitFieldNames ? '' : 'cartao',
+        subBuilder: CartaoCnpj.create)
+    ..aOS(3, _omitFieldNames ? '' : 'fonte')
+    ..aInt64(4, _omitFieldNames ? '' : 'consultadoEm')
+    ..aOB(5, _omitFieldNames ? '' : 'doCache')
+    ..aOS(6, _omitFieldNames ? '' : 'observacoesSugeridas')
+    ..aOS(7, _omitFieldNames ? '' : 'aviso')
+    ..aOS(8, _omitFieldNames ? '' : 'ramoSugerido')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConsultarCnpjResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConsultarCnpjResponse copyWith(
+          void Function(ConsultarCnpjResponse) updates) =>
+      super.copyWith((message) => updates(message as ConsultarCnpjResponse))
+          as ConsultarCnpjResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ConsultarCnpjResponse create() => ConsultarCnpjResponse._();
+  @$core.override
+  ConsultarCnpjResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ConsultarCnpjResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ConsultarCnpjResponse>(create);
+  static ConsultarCnpjResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get encontrado => $_getBF(0);
+  @$pb.TagNumber(1)
+  set encontrado($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasEncontrado() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearEncontrado() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  CartaoCnpj get cartao => $_getN(1);
+  @$pb.TagNumber(2)
+  set cartao(CartaoCnpj value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCartao() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCartao() => $_clearField(2);
+  @$pb.TagNumber(2)
+  CartaoCnpj ensureCartao() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  $core.String get fonte => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set fonte($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFonte() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFonte() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get consultadoEm => $_getI64(3);
+  @$pb.TagNumber(4)
+  set consultadoEm($fixnum.Int64 value) => $_setInt64(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasConsultadoEm() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearConsultadoEm() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get doCache => $_getBF(4);
+  @$pb.TagNumber(5)
+  set doCache($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDoCache() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDoCache() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get observacoesSugeridas => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set observacoesSugeridas($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasObservacoesSugeridas() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearObservacoesSugeridas() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get aviso => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set aviso($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasAviso() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearAviso() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get ramoSugerido => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set ramoSugerido($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasRamoSugerido() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearRamoSugerido() => $_clearField(8);
 }
 
 class ContatoDoCliente extends $pb.GeneratedMessage {
