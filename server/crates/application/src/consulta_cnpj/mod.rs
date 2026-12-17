@@ -106,7 +106,8 @@ pub struct RespostaConsulta {
 /// O desfecho de uma consulta.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DesfechoConsulta {
-    Respondida(RespostaConsulta),
+    /// Em caixa: o cartão é grande perto das outras variantes.
+    Respondida(Box<RespostaConsulta>),
     /// O tenant passou do limite por minuto ou por dia.
     LimiteExcedido,
     /// Nenhuma fonte respondeu e não há cache: a tela pede o preenchimento
@@ -165,10 +166,10 @@ impl ConsultaCnpj {
                 );
             if !pode_atualizar {
                 return (
-                    DesfechoConsulta::Respondida(RespostaConsulta {
+                    DesfechoConsulta::Respondida(Box::new(RespostaConsulta {
                         resultado: r.clone(),
                         do_cache: true,
-                    }),
+                    })),
                     Vec::new(),
                 );
             }
@@ -186,10 +187,10 @@ impl ConsultaCnpj {
             return match em_cache {
                 // Atualizar com o limite estourado: fica com o que já se tinha.
                 Some(r) => (
-                    DesfechoConsulta::Respondida(RespostaConsulta {
+                    DesfechoConsulta::Respondida(Box::new(RespostaConsulta {
                         resultado: r,
                         do_cache: true,
-                    }),
+                    })),
                     Vec::new(),
                 ),
                 None => (DesfechoConsulta::LimiteExcedido, Vec::new()),
@@ -200,7 +201,7 @@ impl ConsultaCnpj {
         let resultado = match achado {
             Achado::Cartao(cartao, fonte) => ResultadoConsulta {
                 encontrado: true,
-                cartao: Some(cartao),
+                cartao: Some(*cartao),
                 fonte: fonte.nome().to_string(),
                 fonte_rotulo: fonte.rotulo().to_string(),
                 consultado_em: agora_ms,
@@ -218,10 +219,10 @@ impl ConsultaCnpj {
                 // gravada no cache (não envenena).
                 return match em_cache {
                     Some(r) => (
-                        DesfechoConsulta::Respondida(RespostaConsulta {
+                        DesfechoConsulta::Respondida(Box::new(RespostaConsulta {
                             resultado: r,
                             do_cache: true,
-                        }),
+                        })),
                         tentativas,
                     ),
                     None => (DesfechoConsulta::FontesIndisponiveis, tentativas),
@@ -235,10 +236,10 @@ impl ConsultaCnpj {
         };
         cache.gravar(cnpj, &resultado, ttl).await;
         (
-            DesfechoConsulta::Respondida(RespostaConsulta {
+            DesfechoConsulta::Respondida(Box::new(RespostaConsulta {
                 resultado,
                 do_cache: false,
-            }),
+            })),
             tentativas,
         )
     }
@@ -258,7 +259,7 @@ impl ConsultaCnpj {
                         fonte: fonte.nome(),
                         resultado: "encontrado",
                     });
-                    return (Achado::Cartao(cartao, fonte.clone()), tentativas);
+                    return (Achado::Cartao(Box::new(cartao), fonte.clone()), tentativas);
                 }
                 Ok(None) => {
                     tentativas.push(TentativaFonte {
@@ -288,7 +289,7 @@ impl ConsultaCnpj {
 }
 
 enum Achado {
-    Cartao(CartaoCnpj, Arc<dyn FonteCnpj>),
+    Cartao(Box<CartaoCnpj>, Arc<dyn FonteCnpj>),
     NaoEncontrado(Arc<dyn FonteCnpj>),
     Nenhum,
 }
@@ -404,7 +405,7 @@ mod tests {
 
     fn respondida(d: DesfechoConsulta) -> RespostaConsulta {
         match d {
-            DesfechoConsulta::Respondida(r) => r,
+            DesfechoConsulta::Respondida(r) => *r,
             outro => panic!("esperava resposta, veio {outro:?}"),
         }
     }
