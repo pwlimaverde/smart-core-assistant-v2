@@ -3953,7 +3953,7 @@ async fn handler_resolve_atendimento_para_contato(
             // perder a mensagem recebida: só registra e segue.
             if let Some(instancia) = instance_id.filter(|id| *id > 0) {
                 if let Err(err) = whatsapp
-                    .vincular_contato(&ctx, instancia, phone, contato_id)
+                    .vincular_contato(&ctx, instancia, &phone, contato_id)
                     .await
                 {
                     tracing::warn!(
