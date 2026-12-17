@@ -1845,6 +1845,10 @@ pub struct AdminFacade {
     /// ambiente, o enviador entra no modo desligado e registra em log em vez
     /// de falhar — ver a nota do crate.
     email: infrastructure_email::Enviador,
+    /// C1 (plano 44) — consulta de CNPJ em fontes públicas. Sem fontes (o
+    /// padrão do `new`, usado nos testes), a busca responde "indisponível";
+    /// o boot registra as fontes reais com [`AdminFacade::com_consulta_cnpj`].
+    consulta_cnpj: Arc<application::consulta_cnpj::ConsultaCnpj>,
 }
 
 impl AdminFacade {
@@ -1903,7 +1907,17 @@ impl AdminFacade {
             ia_jev: None,
             provedores,
             email: infrastructure_email::Enviador::do_ambiente(),
+            consulta_cnpj: Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(Vec::new())),
         }
+    }
+
+    /// C1 (plano 44) — liga as fontes públicas de CNPJ (registradas no boot).
+    pub fn com_consulta_cnpj(
+        mut self,
+        consulta: Arc<application::consulta_cnpj::ConsultaCnpj>,
+    ) -> Self {
+        self.consulta_cnpj = consulta;
+        self
     }
 
     /// Liga o motor Jev ao facade (opcional, lido do ambiente no boot).
@@ -5727,6 +5741,143 @@ impl AdminService for AdminFacade {
         )
         .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// C1 (plano 44) — dados públicos da empresa pelo CNPJ, para o "Buscar" do
+    /// cadastro de cliente.
+    ///
+    /// Valida os dígitos (numérico ou alfanumérico) antes de tudo; a regra de
+    /// cache, limite e cascata é do `application::consulta_cnpj`. O CNPJ não vai
+    /// para span, log nem auditoria (o de MEI identifica a pessoa).
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ConsultarCnpj",
+            traceparent,
+            tenant_id = tracing::field::Empty,
+            do_cache = tracing::field::Empty,
+            fonte = tracing::field::Empty,
+            encontrado = tracing::field::Empty,
+            duracao_ms = tracing::field::Empty
+        )
+    )]
+    async fn consultar_cnpj(
+        &self,
+        req: Request<q::ConsultarCnpjRequest>,
+    ) -> Result<Response<q::ConsultarCnpjResponse>, Status> {
+        use application::consulta_cnpj::DesfechoConsulta;
+
+        let inicio = std::time::Instant::now();
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo_de_rota(&claims, "ConsultarCnpj")?;
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(tenant_uuid));
+
+        let inner = req.get_ref();
+        let Some(cnpj) = domain_clientes::cnpj::normalizar(&inner.cnpj)
+            .filter(|c| domain_clientes::cnpj::valido(c))
+        else {
+            return Err(Status::invalid_argument(
+                "CNPJ inválido: confira os dígitos verificadores",
+            ));
+        };
+        let traceparent = traceparent_do_metadata(&req);
+        let cache = crate::consulta_cnpj::CacheCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let limite = crate::consulta_cnpj::LimiteCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let (desfecho, tentativas) = self
+            .consulta_cnpj
+            .consultar(
+                &cache,
+                &limite,
+                tenant_uuid,
+                &cnpj,
+                inner.atualizar,
+                chrono::Utc::now().timestamp_millis(),
+            )
+            .await;
+        for t in &tentativas {
+            observability::usage_metrics::registrar_consulta_cnpj(t.fonte, t.resultado);
+        }
+        span.record("duracao_ms", inicio.elapsed().as_millis() as u64);
+
+        let (resultado, encontrado, do_cache, fonte) = match &desfecho {
+            DesfechoConsulta::Respondida(r) => {
+                if r.do_cache {
+                    observability::usage_metrics::registrar_consulta_cnpj(
+                        "cache",
+                        if r.resultado.encontrado {
+                            "encontrado"
+                        } else {
+                            "nao_encontrado"
+                        },
+                    );
+                }
+                (
+                    "respondida",
+                    r.resultado.encontrado,
+                    r.do_cache,
+                    r.resultado.fonte.clone(),
+                )
+            }
+            DesfechoConsulta::LimiteExcedido => {
+                observability::usage_metrics::registrar_consulta_cnpj("todas", "limite");
+                ("limite", false, false, String::new())
+            }
+            DesfechoConsulta::FontesIndisponiveis => {
+                observability::usage_metrics::registrar_consulta_cnpj("todas", "indisponivel");
+                tracing::warn!(
+                    error_code = "CNPJ_FONTES_INDISPONIVEIS",
+                    tentativas = tentativas.len(),
+                    "nenhuma fonte de CNPJ respondeu"
+                );
+                ("indisponivel", false, false, String::new())
+            }
+        };
+        span.record("do_cache", do_cache);
+        span.record("fonte", fonte.as_str());
+        span.record("encontrado", encontrado);
+
+        // Auditoria da consulta, sem o CNPJ (C1, item b).
+        let mut bus = self.bus.clone();
+        publicar_auditoria_borda(
+            &mut bus,
+            Some(tenant_uuid),
+            "INFO",
+            "cliente.cnpj_consultado",
+            "Consulta de CNPJ em fonte pública para cadastro de cliente.".to_string(),
+            serde_json::json!({
+                "resultado": resultado,
+                "fonte": fonte,
+                "do_cache": do_cache,
+                "encontrado": encontrado,
+            }),
+            claims.sub.parse::<i32>().ok(),
+            &traceparent,
+            ip_do_metadata(&req),
+            Some(user_agent_do_metadata(&req)),
+        )
+        .await;
+
+        match desfecho {
+            DesfechoConsulta::Respondida(r) => Ok(Response::new(
+                crate::consulta_cnpj::resposta_do_resultado(&r.resultado, r.do_cache),
+            )),
+            DesfechoConsulta::LimiteExcedido => Err(Status::resource_exhausted(
+                "limite de consultas de CNPJ; tente em instantes",
+            )),
+            DesfechoConsulta::FontesIndisponiveis => Err(Status::unavailable(
+                "não foi possível consultar agora; preencha manualmente",
+            )),
+        }
     }
 
     // --- Curadoria de intenções ---
@@ -12871,7 +13022,11 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
             ia,
             provedores.clone(),
         )
-        .com_ia_jev(ia_jev),
+        .com_ia_jev(ia_jev)
+        // C1 (plano 44): BrasilAPI → Minha Receita → CNPJá, gratuitas (C-D1).
+        .com_consulta_cnpj(Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(
+            infrastructure_cnpj::fontes_padrao(),
+        ))),
     );
 
     // CORS restritivo (defesa em profundidade mesmo servindo na mesma origem que o WASM).
@@ -13633,6 +13788,7 @@ mod tests {
             "CreateMyTreinamentoComArquivo" => facade.create_my_treinamento_com_arquivo(Request::new(CreateMyTreinamentoComArquivoRequest::default())).await,
             "ListMyClientes" => facade.list_my_clientes(Request::new(ListMyClientesRequest::default())).await,
             "CreateMyCliente" => facade.create_my_cliente(Request::new(CreateMyClienteRequest::default())).await,
+            "ConsultarCnpj" => facade.consultar_cnpj(Request::new(q::ConsultarCnpjRequest::default())).await,
             "UpdateMyCliente" => facade.update_my_cliente(Request::new(UpdateMyClienteRequest::default())).await,
             "DefinirMyClienteAtivo" => facade.definir_my_cliente_ativo(Request::new(DefinirMyClienteAtivoRequest::default())).await,
             "ListMyContatosDoCliente" => facade.list_my_contatos_do_cliente(Request::new(MyClienteIdRequest::default())).await,
@@ -13757,6 +13913,244 @@ mod tests {
     /// 3600 s e, com a verificação vencida, só agenda a sincronização: o
     /// `data_whatsapp` (provedor) não recebe NENHUMA chamada no caminho da
     /// requisição.
+    /// C1 (plano 44) — `ConsultarCnpj` com dublês: o `data_redis` sem cache,
+    /// uma fonte falsa que acha o CNPJ, e a resposta com cartão, observações e
+    /// ramo; o cache é gravado. CNPJ com DV errado é recusado antes de tudo, e
+    /// quem não escreve cliente não consulta. Nenhuma chamada à internet.
+    #[tokio::test]
+    async fn consultar_cnpj_valida_consulta_a_fonte_e_grava_o_cache() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use transport::runtime::{Endpoint, Server};
+
+        struct FonteFalsa(Arc<AtomicUsize>);
+        #[async_trait::async_trait]
+        impl application::consulta_cnpj::FonteCnpj for FonteFalsa {
+            fn nome(&self) -> &'static str {
+                "falsa"
+            }
+            fn rotulo(&self) -> &'static str {
+                "Fonte Falsa"
+            }
+            async fn consultar(
+                &self,
+                _cnpj: &str,
+            ) -> Result<
+                Option<application::consulta_cnpj::CartaoCnpj>,
+                application::consulta_cnpj::ErroFonte,
+            > {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(Some(application::consulta_cnpj::CartaoCnpj {
+                    razao_social: "EMPRESA PUBLICA SA".into(),
+                    situacao_cadastral: "ATIVA".into(),
+                    cnae_principal: "6422100".into(),
+                    cnae_principal_descricao: "Bancos múltiplos".into(),
+                    ..Default::default()
+                }))
+            }
+        }
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29540 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let gravados = Arc::new(AtomicUsize::new(0));
+        let g = gravados.clone();
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": null })) })
+            })
+            .route("RegisterRateLimitAttempt", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "attempts": 1 })) })
+            })
+            .route("GravarCartaoCnpj", move |env| {
+                let g = g.clone();
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    // Cache por CNPJ normalizado, 30 dias, sem a máscara.
+                    if p["cnpj"] == "00000000000191" && p["ttl_s"] == 2_592_000 {
+                        g.fetch_add(1, Ordering::SeqCst);
+                    }
+                    resposta(env, serde_json::json!({ "status": "success" }))
+                })
+            });
+        tokio::spawn(async move {
+            let _ = rd.run().await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let deps = Arc::new(AuthDeps {
+            pg: stub_rpc(&addr(0)).await,
+            redis: transport::MuxClient::conectar(
+                Endpoint::parse(&addr(1)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let chamadas = Arc::new(AtomicUsize::new(0));
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        )
+        .com_consulta_cnpj(Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(
+            vec![Arc::new(FonteFalsa(chamadas.clone()))
+                as Arc<dyn application::consulta_cnpj::FonteCnpj>],
+        )));
+
+        let agora = chrono::Utc::now().timestamp();
+        let token_com = |escopos: &[&str], jti: &str| {
+            application::jwt::gerar_access_token(&application::jwt::Claims {
+                sub: "1".to_string(),
+                tenant_id: Uuid::new_v4().to_string(),
+                scopes: escopos.iter().map(|e| e.to_string()).collect(),
+                is_superuser: false,
+                jti: jti.to_string(),
+                iat: agora as usize,
+                exp: (agora + 300) as usize,
+            })
+            .unwrap()
+        };
+        let pedido = |cnpj: &str, token: &str| {
+            let mut req = Request::new(q::ConsultarCnpjRequest {
+                cnpj: cnpj.to_string(),
+                atualizar: false,
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let escritor = token_com(&["clientes:write"], "jti-cnpj-1");
+
+        // Com máscara: normalizado e consultado.
+        let r = facade
+            .consultar_cnpj(pedido("00.000.000/0001-91", &escritor))
+            .await
+            .expect("consulta")
+            .into_inner();
+        assert!(r.encontrado);
+        assert!(!r.do_cache);
+        assert_eq!(r.fonte, "Fonte Falsa");
+        assert_eq!(r.cartao.unwrap().razao_social, "EMPRESA PUBLICA SA");
+        assert_eq!(r.ramo_sugerido, "6422-1/00 — Bancos múltiplos");
+        assert!(r.observacoes_sugeridas.contains("via Fonte Falsa"));
+        assert_eq!(chamadas.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            gravados.load(Ordering::SeqCst),
+            1,
+            "grava o cache de 30 dias"
+        );
+
+        // DV errado: recusado sem ir à fonte.
+        let erro = facade
+            .consultar_cnpj(pedido("00.000.000/0001-92", &escritor))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::InvalidArgument);
+        assert_eq!(chamadas.load(Ordering::SeqCst), 1);
+
+        // Quem só lê cliente não consulta.
+        let leitor = token_com(&["clientes:read"], "jti-cnpj-2");
+        let erro = facade
+            .consultar_cnpj(pedido("00000000000191", &leitor))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// C1 — sem fonte registrada (ou com todas fora), a busca responde
+    /// "indisponível" e a tela pede o preenchimento manual.
+    #[tokio::test]
+    async fn consultar_cnpj_sem_fonte_e_indisponivel() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29550 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": null })) })
+            })
+            .route("RegisterRateLimitAttempt", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "attempts": 1 })) })
+            });
+        tokio::spawn(async move {
+            let _ = rd.run().await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let deps = Arc::new(AuthDeps {
+            pg: stub_rpc(&addr(0)).await,
+            redis: transport::MuxClient::conectar(
+                Endpoint::parse(&addr(1)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["clientes:write".to_string()],
+            is_superuser: false,
+            jti: "jti-cnpj-3".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        // CNPJ alfanumérico oficial (DV 12): aceito na validação.
+        let mut req = Request::new(q::ConsultarCnpjRequest {
+            cnpj: "00.000.000/E08G-12".to_string(),
+            atualizar: false,
+        });
+        req.metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+
+        let erro = facade.consultar_cnpj(req).await.unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::Unavailable);
+        assert!(erro.message().contains("preencha manualmente"));
+    }
+
     /// Foto na tela "Não atender": a entrada com contato e foto recebe a URL
     /// assinada (a mesma da lista de contatos) e o id do contato; a entrada
     /// sem contato fica sem foto. Tudo com dublês — sem storage nem banco reais.

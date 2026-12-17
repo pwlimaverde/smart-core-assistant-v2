@@ -78,3 +78,45 @@ impl CachePermissoes {
         Ok(())
     }
 }
+
+/// Maior valor aceito no cache do cartão CNPJ: um cartão tem poucos KB; o teto
+/// impede que um chamador grave lixo grande no Redis.
+pub const TAMANHO_MAXIMO_CARTAO_CNPJ: usize = 64 * 1024;
+
+/// C1 (plano 44) — cache do resultado da consulta de CNPJ (JSON opaco para
+/// este crate: quem monta e lê é o `runtime_api`).
+pub struct CacheCartaoCnpj {
+    con: ConnectionManager,
+}
+
+impl CacheCartaoCnpj {
+    pub fn new(con: ConnectionManager) -> Self {
+        Self { con }
+    }
+
+    /// O JSON gravado para o CNPJ, ou `None` em cache miss. O CNPJ não vai
+    /// para o span (o de MEI identifica a pessoa).
+    #[tracing::instrument(level = "debug", skip_all, err)]
+    pub async fn obter(&mut self, cnpj: &str) -> Result<Option<String>, RedisError> {
+        let valor: Option<String> = self.con.get(keys::chave_cartao_cnpj(cnpj)).await?;
+        Ok(valor)
+    }
+
+    /// Grava o JSON com TTL (segundos).
+    #[tracing::instrument(skip_all, fields(ttl_segundos), err)]
+    pub async fn gravar(
+        &mut self,
+        cnpj: &str,
+        valor: &str,
+        ttl_segundos: u64,
+    ) -> Result<(), RedisError> {
+        let _: () = redis::cmd("SET")
+            .arg(keys::chave_cartao_cnpj(cnpj))
+            .arg(valor)
+            .arg("EX")
+            .arg(ttl_segundos)
+            .query_async(&mut self.con)
+            .await?;
+        Ok(())
+    }
+}
