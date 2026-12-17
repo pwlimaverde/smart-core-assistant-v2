@@ -103,7 +103,12 @@ class InstrucaoDaRetomada(unittest.TestCase):
     def test_fork_manda_relatorio_para_a_sessao_original(self):
         texto = c.instrucao(self.s, self.cfg, origem="df41a785-85bc", nome="Smart vps")
         self.assertTrue(texto.startswith(c.MARCA))
-        self.assertIn('SendMessage (to: "df41a785-85bc")', texto)
+        # A sessão par é alcançada pelo nome (ListAgents), não pelo ID (caso de 16/12).
+        self.assertIn('SendMessage (to: "Smart vps")', texto)
+        self.assertNotIn('to: "df41a785-85bc"', texto)
+        self.assertIn("(df41a785-85bc)", texto)
+        self.assertIn("ListAgents", texto)
+        self.assertIn("não os subagentes", texto)
         self.assertIn('(nome "Smart vps")', texto)
         self.assertIn("não são retomáveis daqui", texto)
         self.assertIn(str(Path("/tmp/proj/df41a785") / "subagents"), texto)
@@ -153,6 +158,91 @@ class TratarPassaForkENome(_ComEstadoTemporario):
         self.assertEqual(args[0], "df41")
         self.assertTrue(args[3])  # fork
         self.assertEqual(args[4], "Smart vps")
+
+
+class RelatorioChegaASessaoOriginal(_ComEstadoTemporario):
+    """Caso de 16/12: o fork d198e0fe mandou o relatório com `to: "<id>"` e o
+    SendMessage recusou três vezes ("No agent named ... is reachable"); a sessão
+    df41a785 só era alcançável pelo nome `smart-agent-config-ae`."""
+
+    RELOGIO = datetime(2026, 12, 16, 21, 55, tzinfo=timezone.utc)
+
+    def preparar(self, transcript: str | None) -> None:
+        estado = {
+            "versao": 1,
+            "avisos": [],
+            "sessoes": {
+                "df41": {
+                    "sid": "df41",
+                    "situacao": "limite",
+                    "tentativas": 0,
+                    "historico": [],
+                    "cwd": CWD,
+                    "cwd_projeto": CWD,
+                    "transcript": transcript,
+                    "pedido": "implemente os contatos e clientes de ponta a ponta",
+                    "limite": {"erro": "rate_limit", "detectado_em": "2026-12-16T18:44:06+00:00"},
+                    "proxima_verificacao": "2026-12-16T21:53:00+00:00",
+                }
+            },
+        }
+        c.ARQ_ESTADO.write_text(json.dumps(estado), encoding="utf-8")
+
+    def tratar(self, transcript: str | None = None) -> dict:
+        self.preparar(transcript)
+        viva = {"sessionId": "df41", "entrypoint": "sdk-cli", "name": "smart-agent-config-ae"}
+        retorno = {"ok": True, "codigo": 0, "subtype": "success", "sessao": None, "texto": "feito"}
+        with mock.patch.object(c, "sessao_viva", return_value=viva), mock.patch.object(
+            c, "executar_retomada", return_value=retorno
+        ), mock.patch.object(c, "escrever"), mock.patch.object(c, "notificar"), mock.patch.object(
+            c, "agora", return_value=self.RELOGIO
+        ), mock.patch.object(c, "transcript_avancou", wraps=c.transcript_avancou) as avancou:
+            # A primeira consulta (retomada_por_outro) vê o transcript parado no limite.
+            avancou.side_effect = [False, *(self._chegou,)]
+            c._tratar("df41", c.carregar_config(), seco=False)
+        return json.loads(c.ARQ_ESTADO.read_text(encoding="utf-8"))
+
+    def test_grava_o_nome_da_sessao_viva(self):
+        self._chegou = True
+        estado = self.tratar("/tmp/inexistente.jsonl")
+        self.assertEqual(estado["sessoes"]["df41"]["nome"], "smart-agent-config-ae")
+
+    def test_aviso_diz_que_o_relatorio_nao_chegou(self):
+        self._chegou = False
+        estado = self.tratar("/tmp/inexistente.jsonl")
+        texto = estado["avisos"][-1]["texto"]
+        self.assertIn("NÃO chegou à sessão original", texto)
+        log = c.ARQ_LOG.read_text(encoding="utf-8")
+        self.assertIn("relatorio_nao_entregue", log)
+
+    def test_relatorio_entregue_nao_gera_alerta(self):
+        self._chegou = True
+        estado = self.tratar("/tmp/inexistente.jsonl")
+        self.assertNotIn("NÃO chegou", estado["avisos"][-1]["texto"])
+
+    def test_transcript_real_com_mensagem_da_retomada_conta_como_entrega(self):
+        caminho = Path(self._dir.name) / "df41.jsonl"
+        linhas = [
+            {"type": "assistant", "timestamp": "2026-12-16T18:44:08Z", "isApiErrorMessage": True},
+            {"type": "user", "timestamp": "2026-12-16T22:44:30Z", "message": {"content": "resultado"}},
+        ]
+        caminho.write_text("\n".join(json.dumps(x) for x in linhas), encoding="utf-8")
+        self.assertTrue(c.transcript_avancou(str(caminho), self.RELOGIO))
+        caminho.write_text(json.dumps(linhas[0]), encoding="utf-8")
+        self.assertFalse(c.transcript_avancou(str(caminho), self.RELOGIO))
+
+    def test_fork_herda_o_nome_e_a_nova_tentativa_usa(self):
+        self.preparar(None)
+        estado = json.loads(c.ARQ_ESTADO.read_text(encoding="utf-8"))
+        estado["sessoes"]["df41"]["nome"] = "smart-agent-config-ae"
+        c.ARQ_ESTADO.write_text(json.dumps(estado), encoding="utf-8")
+        with mock.patch.dict("os.environ", {c.ENV_ORIGEM: "df41"}):
+            c.ao_evento({"hook_event_name": "SessionStart", "session_id": "d198", "cwd": CWD, "source": "resume"})
+        filha = json.loads(c.ARQ_ESTADO.read_text(encoding="utf-8"))["sessoes"]["d198"]
+        self.assertEqual(filha["origem_nome"], "smart-agent-config-ae")
+        texto = c.instrucao(dict(filha, limite={"erro": "rate_limit"}), dict(c.PADRAO))
+        self.assertIn('SendMessage (to: "smart-agent-config-ae")', texto)
+        self.assertIn("(df41)", texto)
 
 
 if __name__ == "__main__":
