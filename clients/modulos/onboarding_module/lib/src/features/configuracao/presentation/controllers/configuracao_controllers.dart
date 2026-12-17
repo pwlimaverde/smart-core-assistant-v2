@@ -20,11 +20,36 @@ final class ConexaoController extends BaseController<EstadoConexao> {
   final EstadoConexaoUsecase _estado;
   final ProgressoUsecase _progresso;
 
+  /// B3 (plano 44) — opcional: sem ele, a pergunta da agenda não aparece.
+  final ResponderPerguntaAgendaUsecase? _responderAgenda;
+
   ConexaoController({
     required CriarConexaoUsecase criar,
     required this._estado,
     required this._progresso,
-  }) : _criarUsecase = criar;
+    ResponderPerguntaAgendaUsecase? responderAgenda,
+  }) : _criarUsecase = criar,
+       _responderAgenda = responderAgenda;
+
+  /// B3 — conectada e com a pergunta da agenda ainda sem resposta.
+  bool get perguntaDaAgendaPendente {
+    final s = state;
+    return _responderAgenda != null &&
+        s is SuccessState<EstadoConexao> &&
+        s.data.conectado &&
+        s.data.agendaPerguntaPendente;
+  }
+
+  /// B3 — grava a resposta. Falha não prende o roteiro: a pergunta segue
+  /// pendente e aparece como faixa na tela de contatos.
+  Future<void> responderAgenda(bool sincronizar) async {
+    final id = _instanciaId;
+    final usecase = _responderAgenda;
+    if (id == null || usecase == null) return;
+    await usecase(
+      ResponderPerguntaAgendaParameters(id: id, sincronizar: sincronizar),
+    );
+  }
 
   int? _instanciaId;
 

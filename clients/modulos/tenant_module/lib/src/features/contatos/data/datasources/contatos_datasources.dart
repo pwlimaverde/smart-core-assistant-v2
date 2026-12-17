@@ -3,6 +3,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
@@ -327,5 +328,115 @@ final class DesfazerImportacaoDatasource
       removidos: resp.removidos,
       mantidos: resp.mantidos,
     );
+  }
+}
+
+/// B3 (plano 44) — as conexões do tenant com o estado da agenda.
+final class ListarConexoesComAgendaDatasource
+    implements
+        Datasource<List<ConexaoComAgenda>, ListarConexoesComAgendaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ListarConexoesComAgendaDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<List<ConexaoComAgenda>> call(
+    ListarConexoesComAgendaParameters parameters,
+  ) async {
+    final resp = await _client.listMyWhatsappInstances(
+      proto.ListMyWhatsappInstancesRequest(),
+    );
+    return [
+      for (final c in resp.instancias)
+        ConexaoComAgenda(
+          id: c.id,
+          nome: c.name,
+          conectada: c.connectionState == 'connected',
+          disponivel: c.agendaDisponivel,
+          perguntaPendente: c.agendaPerguntaPendente,
+          sincronizacaoPendente: c.agendaSincronizacaoPendente,
+        ),
+    ];
+  }
+}
+
+/// B3 — prévia ou confirmação da sincronização da agenda.
+final class SincronizarAgendaDatasource
+    implements
+        Datasource<ResultadoSincronizacaoAgenda, SincronizarAgendaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const SincronizarAgendaDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ResultadoSincronizacaoAgenda> call(
+    SincronizarAgendaParameters parameters,
+  ) async {
+    final resp = await _client.sincronizarContatosDaAgenda(
+      proto.SincronizarContatosDaAgendaRequest(
+        instanceId: parameters.instanceId,
+        simulacao: parameters.simulacao,
+        esperado: parameters.esperado,
+        iaAtiva: parameters.iaAtiva,
+        naoRenomearDeClientes: parameters.naoRenomearDeClientes,
+        gatilho: parameters.gatilho,
+      ),
+    );
+    return ResultadoSincronizacaoAgenda(
+      simulacao: resp.simulacao,
+      aplicado: resp.aplicado,
+      contagens: contagensDoProto(resp.contagens),
+      importacaoId: resp.importacaoId,
+    );
+  }
+}
+
+/// B3 — só a contagem da agenda (polling depois do pareamento).
+final class ContarAgendaDatasource
+    implements Datasource<ContagemAgenda, ConexaoAgendaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ContarAgendaDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<ContagemAgenda> call(ConexaoAgendaParameters parameters) async {
+    final resp = await _client.contarAgendaDaConexao(
+      proto.MyWhatsappInstanceIdRequest(id: parameters.instanceId),
+    );
+    return ContagemAgenda(
+      comNomeDaAgenda: resp.comNomeDaAgenda,
+      total: resp.total,
+    );
+  }
+}
+
+/// B3 — grava a resposta da pergunta do pareamento.
+final class ResponderPerguntaAgendaDatasource
+    implements Datasource<bool, ResponderPerguntaAgendaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ResponderPerguntaAgendaDatasource({
+    required proto.AdminServiceClient client,
+    // ignore: prefer_initializing_formals
+  }) : _client = client;
+
+  @override
+  Future<bool> call(ResponderPerguntaAgendaParameters parameters) async {
+    final resp = await _client.responderPerguntaDaAgenda(
+      proto.ResponderPerguntaDaAgendaRequest(
+        instanceId: parameters.instanceId,
+        sincronizar: parameters.sincronizar,
+      ),
+    );
+    return resp.alterado;
   }
 }

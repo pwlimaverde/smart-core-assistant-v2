@@ -4,6 +4,10 @@ import 'dart:typed_data';
 
 import 'package:dependencies_module/dependencies_module.dart';
 
+import '../../../../shared/permissoes.dart';
+import '../../../contatos/domain/model/agenda.dart';
+import '../../../contatos/domain/services/agenda_do_celular.dart';
+import '../../../contatos/presentation/widgets/dialogo_sincronizar_agenda.dart';
 import '../controllers/conexoes_controllers.dart';
 
 /// Diálogo de pareamento: mostra o QR e espera o celular lê-lo.
@@ -58,6 +62,19 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
   bool _conectado = false;
   String? _erro;
 
+  /// B3 (plano 44) — a pergunta da agenda, logo depois do `connected`. Só
+  /// para quem administra (`operacional:admin`) e com a agenda registrada;
+  /// para os demais a pergunta fica pendente e aparece como faixa na tela de
+  /// contatos para um administrador.
+  bool _perguntaDaAgenda = false;
+  bool _respondendo = false;
+
+  AgendaDoCelular? get _agenda =>
+      GetIt.instance.isRegistered<AgendaDoCelular>() &&
+          sessaoPodeAlterar('/tenant/contatos/importar')
+      ? inject<AgendaDoCelular>()
+      : null;
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +99,8 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
         setState(() {
           _qr = value.qrCode;
           _conectado = value.conectado;
+          _perguntaDaAgenda =
+              value.conectado && value.agendaPerguntaPendente && _agenda != null;
           _erro = null;
         });
         if (value.conectado) {
@@ -97,10 +116,76 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
     }
   }
 
+  /// B3 — grava a resposta. Com "Sim", fecha o pareamento e abre a
+  /// sincronização, esperando a agenda chegar (B-D12).
+  Future<void> _responderAgenda(bool sincronizar) async {
+    final agenda = _agenda;
+    if (agenda == null) return;
+    setState(() => _respondendo = true);
+    await agenda.responderPergunta(
+      instanceId: widget.id,
+      sincronizar: sincronizar,
+    );
+    if (!mounted) return;
+    if (!sincronizar) {
+      setState(() {
+        _respondendo = false;
+        _perguntaDaAgenda = false;
+      });
+      return;
+    }
+    final navigator = Navigator.of(context);
+    final contextoDeFora = navigator.context;
+    navigator.pop();
+    if (!contextoDeFora.mounted) return;
+    await abrirSincronizacaoDaAgenda(
+      contextoDeFora,
+      agenda: agenda,
+      conexoes: [
+        ConexaoComAgenda(
+          id: widget.id,
+          nome: widget.nome,
+          conectada: true,
+          disponivel: true,
+        ),
+      ],
+      gatilho: 'pareamento',
+      aguardarAgenda: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final textTheme = Theme.of(context).textTheme;
+
+    if (_conectado && _perguntaDaAgenda) {
+      return AlertDialog(
+        key: const ValueKey('pergunta-agenda-pareamento'),
+        title: const Text('Deseja sincronizar os contatos do celular?'),
+        content: const SizedBox(
+          width: 320,
+          child: Text(
+            'WhatsApp conectado. O sistema pode trazer os contatos da agenda '
+            'que o WhatsApp sincronizou com esta conexão (só nome e número). '
+            'Antes de gravar, você revisa uma prévia; nada é apagado e a IA '
+            'dos contatos novos começa desligada.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('pareamento-agenda-agora-nao'),
+            onPressed: _respondendo ? null : () => _responderAgenda(false),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            key: const ValueKey('pareamento-agenda-sim'),
+            onPressed: _respondendo ? null : () => _responderAgenda(true),
+            child: const Text('Sim, sincronizar'),
+          ),
+        ],
+      );
+    }
 
     return AlertDialog(
       title: Text('Conectar "${widget.nome}"'),

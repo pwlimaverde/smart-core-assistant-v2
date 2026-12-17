@@ -3507,6 +3507,13 @@ const GetMyWhatsappInstanceStatusResponse$json = {
   '2': [
     {'1': 'connection_state', '3': 1, '4': 1, '5': 9, '10': 'connectionState'},
     {'1': 'qr_code', '3': 2, '4': 1, '5': 9, '10': 'qrCode'},
+    {
+      '1': 'agenda_pergunta_pendente',
+      '3': 3,
+      '4': 1,
+      '5': 8,
+      '10': 'agendaPerguntaPendente'
+    },
   ],
 };
 
@@ -3514,7 +3521,8 @@ const GetMyWhatsappInstanceStatusResponse$json = {
 final $typed_data.Uint8List getMyWhatsappInstanceStatusResponseDescriptor =
     $convert.base64Decode(
         'CiNHZXRNeVdoYXRzYXBwSW5zdGFuY2VTdGF0dXNSZXNwb25zZRIpChBjb25uZWN0aW9uX3N0YX'
-        'RlGAEgASgJUg9jb25uZWN0aW9uU3RhdGUSFwoHcXJfY29kZRgCIAEoCVIGcXJDb2Rl');
+        'RlGAEgASgJUg9jb25uZWN0aW9uU3RhdGUSFwoHcXJfY29kZRgCIAEoCVIGcXJDb2RlEjgKGGFn'
+        'ZW5kYV9wZXJndW50YV9wZW5kZW50ZRgDIAEoCFIWYWdlbmRhUGVyZ3VudGFQZW5kZW50ZQ==');
 
 @$core.Deprecated('Use campoConfiguracaoCanalDescriptor instead')
 const CampoConfiguracaoCanal$json = {
@@ -4459,6 +4467,110 @@ final $typed_data.Uint8List importarContatosDeArquivoResponseDescriptor = $conve
     'FydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuTGluaGFEZUFtb3N0cmFSB2Ftb3N0cmESMAoUcmVn'
     'aXN0cm9zX25vX2FycXVpdm8YDyABKAVSEnJlZ2lzdHJvc05vQXJxdWl2bxInCg9udW1lcm9zX2'
     'dlcmFkb3MYECABKAVSDm51bWVyb3NHZXJhZG9z');
+
+@$core.Deprecated('Use sincronizarContatosDaAgendaRequestDescriptor instead')
+const SincronizarContatosDaAgendaRequest$json = {
+  '1': 'SincronizarContatosDaAgendaRequest',
+  '2': [
+    {'1': 'instance_id', '3': 1, '4': 1, '5': 5, '10': 'instanceId'},
+    {'1': 'simulacao', '3': 2, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'esperado', '3': 3, '4': 1, '5': 5, '10': 'esperado'},
+    {'1': 'ia_ativa', '3': 4, '4': 1, '5': 8, '10': 'iaAtiva'},
+    {
+      '1': 'nao_renomear_de_clientes',
+      '3': 5,
+      '4': 1,
+      '5': 8,
+      '10': 'naoRenomearDeClientes'
+    },
+    {'1': 'gatilho', '3': 6, '4': 1, '5': 9, '10': 'gatilho'},
+  ],
+};
+
+/// Descriptor for `SincronizarContatosDaAgendaRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sincronizarContatosDaAgendaRequestDescriptor =
+    $convert.base64Decode(
+        'CiJTaW5jcm9uaXphckNvbnRhdG9zRGFBZ2VuZGFSZXF1ZXN0Eh8KC2luc3RhbmNlX2lkGAEgAS'
+        'gFUgppbnN0YW5jZUlkEhwKCXNpbXVsYWNhbxgCIAEoCFIJc2ltdWxhY2FvEhoKCGVzcGVyYWRv'
+        'GAMgASgFUghlc3BlcmFkbxIZCghpYV9hdGl2YRgEIAEoCFIHaWFBdGl2YRI3ChhuYW9fcmVub2'
+        '1lYXJfZGVfY2xpZW50ZXMYBSABKAhSFW5hb1Jlbm9tZWFyRGVDbGllbnRlcxIYCgdnYXRpbGhv'
+        'GAYgASgJUgdnYXRpbGhv');
+
+@$core.Deprecated('Use sincronizarContatosDaAgendaResponseDescriptor instead')
+const SincronizarContatosDaAgendaResponse$json = {
+  '1': 'SincronizarContatosDaAgendaResponse',
+  '2': [
+    {'1': 'simulacao', '3': 1, '4': 1, '5': 8, '10': 'simulacao'},
+    {'1': 'aplicado', '3': 2, '4': 1, '5': 8, '10': 'aplicado'},
+    {
+      '1': 'contagens',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContagensDeImportacao',
+      '10': 'contagens'
+    },
+    {'1': 'importacao_id', '3': 4, '4': 1, '5': 5, '10': 'importacaoId'},
+  ],
+};
+
+/// Descriptor for `SincronizarContatosDaAgendaResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sincronizarContatosDaAgendaResponseDescriptor =
+    $convert.base64Decode(
+        'CiNTaW5jcm9uaXphckNvbnRhdG9zRGFBZ2VuZGFSZXNwb25zZRIcCglzaW11bGFjYW8YASABKA'
+        'hSCXNpbXVsYWNhbxIaCghhcGxpY2FkbxgCIAEoCFIIYXBsaWNhZG8SUAoJY29udGFnZW5zGAMg'
+        'ASgLMjIuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVzLkNvbnRhZ2Vuc0RlSW1wb3J0YWNhb1'
+        'IJY29udGFnZW5zEiMKDWltcG9ydGFjYW9faWQYBCABKAVSDGltcG9ydGFjYW9JZA==');
+
+@$core.Deprecated('Use contarAgendaDaConexaoResponseDescriptor instead')
+const ContarAgendaDaConexaoResponse$json = {
+  '1': 'ContarAgendaDaConexaoResponse',
+  '2': [
+    {
+      '1': 'com_nome_da_agenda',
+      '3': 1,
+      '4': 1,
+      '5': 5,
+      '10': 'comNomeDaAgenda'
+    },
+    {'1': 'total', '3': 2, '4': 1, '5': 5, '10': 'total'},
+  ],
+};
+
+/// Descriptor for `ContarAgendaDaConexaoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List contarAgendaDaConexaoResponseDescriptor =
+    $convert.base64Decode(
+        'Ch1Db250YXJBZ2VuZGFEYUNvbmV4YW9SZXNwb25zZRIrChJjb21fbm9tZV9kYV9hZ2VuZGEYAS'
+        'ABKAVSD2NvbU5vbWVEYUFnZW5kYRIUCgV0b3RhbBgCIAEoBVIFdG90YWw=');
+
+@$core.Deprecated('Use responderPerguntaDaAgendaRequestDescriptor instead')
+const ResponderPerguntaDaAgendaRequest$json = {
+  '1': 'ResponderPerguntaDaAgendaRequest',
+  '2': [
+    {'1': 'instance_id', '3': 1, '4': 1, '5': 5, '10': 'instanceId'},
+    {'1': 'sincronizar', '3': 2, '4': 1, '5': 8, '10': 'sincronizar'},
+  ],
+};
+
+/// Descriptor for `ResponderPerguntaDaAgendaRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List responderPerguntaDaAgendaRequestDescriptor =
+    $convert.base64Decode(
+        'CiBSZXNwb25kZXJQZXJndW50YURhQWdlbmRhUmVxdWVzdBIfCgtpbnN0YW5jZV9pZBgBIAEoBV'
+        'IKaW5zdGFuY2VJZBIgCgtzaW5jcm9uaXphchgCIAEoCFILc2luY3Jvbml6YXI=');
+
+@$core.Deprecated('Use responderPerguntaDaAgendaResponseDescriptor instead')
+const ResponderPerguntaDaAgendaResponse$json = {
+  '1': 'ResponderPerguntaDaAgendaResponse',
+  '2': [
+    {'1': 'alterado', '3': 1, '4': 1, '5': 8, '10': 'alterado'},
+  ],
+};
+
+/// Descriptor for `ResponderPerguntaDaAgendaResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List responderPerguntaDaAgendaResponseDescriptor =
+    $convert.base64Decode(
+        'CiFSZXNwb25kZXJQZXJndW50YURhQWdlbmRhUmVzcG9uc2USGgoIYWx0ZXJhZG8YASABKAhSCG'
+        'FsdGVyYWRv');
 
 @$core.Deprecated('Use listarImportacoesDeContatosRequestDescriptor instead')
 const ListarImportacoesDeContatosRequest$json = {
@@ -5653,6 +5765,27 @@ const MyWhatsappInstance$json = {
       '5': 9,
       '10': 'departamentoNome'
     },
+    {
+      '1': 'agenda_pergunta_pendente',
+      '3': 11,
+      '4': 1,
+      '5': 8,
+      '10': 'agendaPerguntaPendente'
+    },
+    {
+      '1': 'agenda_sincronizacao_pendente',
+      '3': 12,
+      '4': 1,
+      '5': 8,
+      '10': 'agendaSincronizacaoPendente'
+    },
+    {
+      '1': 'agenda_disponivel',
+      '3': 13,
+      '4': 1,
+      '5': 8,
+      '10': 'agendaDisponivel'
+    },
   ],
 };
 
@@ -5664,7 +5797,10 @@ final $typed_data.Uint8List myWhatsappInstanceDescriptor = $convert.base64Decode
     'lkZXIYBiABKAlSCHByb3ZpZGVyEh0KCmNyZWF0ZWRfYXQYByABKANSCWNyZWF0ZWRBdBIhCgxy'
     'ZXNwb3N0YV9ib3QYCCABKAhSC3Jlc3Bvc3RhQm90EicKD2RlcGFydGFtZW50b19pZBgJIAEoBV'
     'IOZGVwYXJ0YW1lbnRvSWQSKwoRZGVwYXJ0YW1lbnRvX25vbWUYCiABKAlSEGRlcGFydGFtZW50'
-    'b05vbWU=');
+    'b05vbWUSOAoYYWdlbmRhX3Blcmd1bnRhX3BlbmRlbnRlGAsgASgIUhZhZ2VuZGFQZXJndW50YV'
+    'BlbmRlbnRlEkIKHWFnZW5kYV9zaW5jcm9uaXphY2FvX3BlbmRlbnRlGAwgASgIUhthZ2VuZGFT'
+    'aW5jcm9uaXphY2FvUGVuZGVudGUSKwoRYWdlbmRhX2Rpc3Bvbml2ZWwYDSABKAhSEGFnZW5kYU'
+    'Rpc3Bvbml2ZWw=');
 
 @$core.Deprecated('Use definirRespostaBotInstanciaRequestDescriptor instead')
 const DefinirRespostaBotInstanciaRequest$json = {

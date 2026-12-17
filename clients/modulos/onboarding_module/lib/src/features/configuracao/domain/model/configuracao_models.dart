@@ -28,7 +28,15 @@ final class EstadoConexao {
   /// gerou, que nos primeiros segundos é o normal.
   final String qrCode;
 
-  const EstadoConexao({required this.estado, required this.qrCode});
+  /// B3 (plano 44) — conectada, com agenda e sem resposta à pergunta
+  /// "Deseja sincronizar os contatos do celular?".
+  final bool agendaPerguntaPendente;
+
+  const EstadoConexao({
+    required this.estado,
+    required this.qrCode,
+    this.agendaPerguntaPendente = false,
+  });
 
   bool get conectado => estado == 'connected';
 

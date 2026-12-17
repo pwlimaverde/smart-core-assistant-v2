@@ -139,3 +139,47 @@ final class DesfazerImportacaoParameters extends Parameters {
 
   const DesfazerImportacaoParameters({required this.importacaoId});
 }
+
+/// B3 (plano 44) — as conexões com o estado da agenda.
+final class ListarConexoesComAgendaParameters extends Parameters {
+  const ListarConexoesComAgendaParameters();
+}
+
+/// B3 — prévia ou confirmação da sincronização da agenda de uma conexão.
+final class SincronizarAgendaParameters extends Parameters {
+  final int instanceId;
+  final bool simulacao;
+  final int esperado;
+  final bool iaAtiva;
+  final bool naoRenomearDeClientes;
+
+  /// `pareamento` | `botao`.
+  final String gatilho;
+
+  const SincronizarAgendaParameters({
+    required this.instanceId,
+    required this.simulacao,
+    required this.gatilho,
+    this.esperado = 0,
+    this.iaAtiva = false,
+    this.naoRenomearDeClientes = false,
+  });
+}
+
+/// B3 — uma conexão (contagem da agenda).
+final class ConexaoAgendaParameters extends Parameters {
+  final int instanceId;
+
+  const ConexaoAgendaParameters({required this.instanceId});
+}
+
+/// B3 — a resposta da pergunta do pareamento.
+final class ResponderPerguntaAgendaParameters extends Parameters {
+  final int instanceId;
+  final bool sincronizar;
+
+  const ResponderPerguntaAgendaParameters({
+    required this.instanceId,
+    required this.sincronizar,
+  });
+}

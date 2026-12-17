@@ -44,3 +44,14 @@ final class PersonaParameters extends Parameters {
     required this.nomeDoAgente,
   });
 }
+
+/// B3 (plano 44) — a resposta da pergunta da agenda no pareamento.
+final class ResponderPerguntaAgendaParameters extends Parameters {
+  final int id;
+  final bool sincronizar;
+
+  const ResponderPerguntaAgendaParameters({
+    required this.id,
+    required this.sincronizar,
+  });
+}
