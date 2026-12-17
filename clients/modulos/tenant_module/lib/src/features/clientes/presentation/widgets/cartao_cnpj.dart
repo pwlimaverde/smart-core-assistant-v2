@@ -1,4 +1,6 @@
-import 'package:dependencies_module/dependencies_module.dart';
+// `hide`: o pacote reexporta o `CartaoCnpj` do contrato gRPC; aqui vale o
+// do domínio.
+import 'package:dependencies_module/dependencies_module.dart' hide CartaoCnpj;
 
 import '../../domain/model/cartao_cnpj.dart';
 
