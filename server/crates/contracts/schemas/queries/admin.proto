@@ -2261,6 +2261,14 @@ message DadosMyCliente {
   string uf = 16;
   string cargo_responsavel = 17;
   repeated string campos_pela_ia = 18; // campos que a IA preencheu a partir da conversa
+  // C2 (plano 44) — e-mail da empresa (editável).
+  string email = 19;
+  // C2 — o retrato do cartão CNPJ, SOMENTE LEITURA: gravado pelo servidor a
+  // partir do cache da consulta (ConsultarCnpj), nunca do que o app envia.
+  // Ausente quando o cliente nunca anexou o cartão.
+  CartaoCnpj cartao = 20;
+  int64 cartao_consultado_em = 21;   // ms; a data da consulta à fonte
+  string cartao_fonte = 22;          // rótulo da fonte (BrasilAPI…)
 }
 
 message MyCliente {
@@ -2282,6 +2290,9 @@ message ListMyClientesResponse {
 
 message CreateMyClienteRequest {
   DadosMyCliente dados = 1;
+  // C2 — grava o retrato do cartão CNPJ (do cache do servidor). Falhar em
+  // obter o cartão nunca impede o cadastro.
+  bool anexar_cartao_cnpj = 2;
 }
 
 message MyClienteResponse {
@@ -2291,6 +2302,8 @@ message MyClienteResponse {
 message UpdateMyClienteRequest {
   int32 id = 1;
   DadosMyCliente dados = 2;
+  // C2 — como no create. Sem ele, o retrato gravado antes fica como está.
+  bool anexar_cartao_cnpj = 3;
 }
 
 message DefinirMyClienteAtivoRequest {

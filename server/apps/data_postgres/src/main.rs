@@ -7406,7 +7406,54 @@ fn dados_do_cliente(
         bairro: opcional("bairro", 100, "bairro")?,
         cidade: opcional("cidade", 100, "cidade")?,
         uf,
+        email: email_do_cliente(&texto("email"))?,
+        cartao: retrato_do_cartao(payload)?,
     })
+}
+
+/// C2 (plano 44) — e-mail da empresa: vazio = não informado; o resto passa
+/// pela mesma conferência do e-mail do contato e pelo tamanho da coluna.
+fn email_do_cliente(bruto: &str) -> Result<Option<String>, String> {
+    let email = conferir_email(bruto)?;
+    if email.as_deref().is_some_and(|e| e.chars().count() > 254) {
+        return Err("e-mail: no máximo 254 caracteres".into());
+    }
+    Ok(email.map(|e| e.to_lowercase()))
+}
+
+/// C2 (plano 44) — o retrato do cartão CNPJ que o `runtime_api` anexou a
+/// partir do cache da consulta (`cartao_cnpj`, `cartao_cnpj_em` em ms e
+/// `cartao_cnpj_fonte`). A borda nunca repassa o que veio do app; aqui só se
+/// confere a forma, para não gravar lixo.
+fn retrato_do_cartao(
+    payload: &serde_json::Value,
+) -> Result<Option<infrastructure_postgres::clientes::clientes::RetratoCnpj>, String> {
+    const TAMANHO_MAXIMO: usize = 64 * 1024;
+    let Some(cartao) = payload.get("cartao_cnpj").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if !cartao.is_object() || cartao.to_string().len() > TAMANHO_MAXIMO {
+        return Err("cartão CNPJ em formato inválido".into());
+    }
+    let consultado_em = payload
+        .get("cartao_cnpj_em")
+        .and_then(|v| v.as_i64())
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .ok_or_else(|| "cartão CNPJ sem a data da consulta".to_string())?;
+    let fonte: String = payload
+        .get("cartao_cnpj_fonte")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .chars()
+        .take(30)
+        .collect();
+    Ok(Some(
+        infrastructure_postgres::clientes::clientes::RetratoCnpj {
+            cartao: cartao.clone(),
+            consultado_em,
+            fonte,
+        },
+    ))
 }
 
 #[tracing::instrument(skip_all, fields(rpc = "ListClientes", tenant_id = %env.tenant_id))]
@@ -7478,6 +7525,7 @@ async fn handler_create_cliente(
         return erro(error_core::AppError::Validation(msg), &env);
     }
     let ctx = contexto_do_envelope(&env);
+    let com_cartao_cnpj = dados.cartao.is_some();
     match store.criar_cliente(&ctx, dados).await {
         Ok(cliente) => {
             audit
@@ -7485,7 +7533,11 @@ async fn handler_create_cliente(
                     &env,
                     "cliente.criado",
                     "Cliente cadastrado".to_string(),
-                    serde_json::json!({ "id": cliente.id, "tipo": cliente.tipo }),
+                    serde_json::json!({
+                        "id": cliente.id,
+                        "tipo": cliente.tipo,
+                        "com_cartao_cnpj": com_cartao_cnpj,
+                    }),
                 )
                 .await;
             ok_reply(&env, "CreateClienteReply", serde_json::json!(cliente))
@@ -7603,6 +7655,7 @@ async fn handler_update_cliente(
     if let Err(msg) = validar_minimo_do_cliente(&dados, atual.as_ref()) {
         return erro(error_core::AppError::Validation(msg), &env);
     }
+    let com_cartao_cnpj = dados.cartao.is_some();
     match store.atualizar_cliente(&ctx, id, dados).await {
         Ok(Some(campos)) => {
             if !campos.is_empty() {
@@ -7611,7 +7664,11 @@ async fn handler_update_cliente(
                         &env,
                         "cliente.alterado",
                         format!("Cliente {id} alterado"),
-                        serde_json::json!({ "id": id, "campos": campos }),
+                        serde_json::json!({
+                            "id": id,
+                            "campos": campos,
+                            "com_cartao_cnpj": com_cartao_cnpj,
+                        }),
                     )
                     .await;
             }
@@ -15653,6 +15710,45 @@ mod tests_atendimento_cliente_unit {
         );
         assert!(
             dados_do_cliente(&serde_json::json!({ "nome_fantasia": "x", "tipo": "ong" })).is_err()
+        );
+    }
+
+    /// C2 (plano 44) — e-mail da empresa e o retrato do cartão que a borda
+    /// anexou: a forma é conferida; sem retrato, nada muda.
+    #[test]
+    fn dados_do_cliente_le_email_e_retrato_do_cartao() {
+        let d = dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "Empresa",
+            "email": " Contato@Empresa.com.br ",
+            "cartao_cnpj": { "razao_social": "EMPRESA SA" },
+            "cartao_cnpj_em": 1_797_471_000_000i64,
+            "cartao_cnpj_fonte": "BrasilAPI",
+        }))
+        .expect("cliente válido");
+        assert_eq!(d.email.as_deref(), Some("contato@empresa.com.br"));
+        let r = d.cartao.expect("retrato");
+        assert_eq!(r.cartao["razao_social"], "EMPRESA SA");
+        assert_eq!(r.consultado_em.timestamp_millis(), 1_797_471_000_000);
+        assert_eq!(r.fonte, "BrasilAPI");
+
+        let sem = dados_do_cliente(&serde_json::json!({ "nome_fantasia": "Empresa" })).unwrap();
+        assert_eq!(sem.email, None);
+        assert!(sem.cartao.is_none(), "sem retrato, o gravado fica");
+
+        assert!(dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x", "email": "sem-arroba"
+        }))
+        .is_err());
+        assert!(dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x", "cartao_cnpj": "texto", "cartao_cnpj_em": 1
+        }))
+        .is_err());
+        assert!(
+            dados_do_cliente(&serde_json::json!({
+                "nome_fantasia": "x", "cartao_cnpj": {}
+            }))
+            .is_err(),
+            "retrato sem data é recusado"
         );
     }
 

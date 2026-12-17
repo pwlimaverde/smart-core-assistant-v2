@@ -1911,6 +1911,72 @@ impl AdminFacade {
         }
     }
 
+    /// C2 (plano 44) — põe no payload do create/update o retrato do cartão
+    /// CNPJ, lido do cache da consulta (C-D10: nunca do que o app envia).
+    ///
+    /// Quem não pode gravar cliente nem chega a consultar (o erro é o mesmo
+    /// do encaminhamento). Cache vencido = nova consulta, que conta no limite.
+    /// Qualquer falha (CNPJ inválido, fonte fora, não encontrado, limite)
+    /// só deixa de anexar: o cadastro nunca falha por causa do cartão.
+    async fn anexar_cartao_cnpj<T>(
+        &self,
+        req: &Request<T>,
+        payload: &mut serde_json::Value,
+        cnpj_bruto: &str,
+    ) -> Result<(), Status> {
+        use application::consulta_cnpj::DesfechoConsulta;
+
+        let claims = exigir_autenticado_do_metadata(&self.deps, req).await?;
+        exigir_escopo_de_rota(&claims, "ConsultarCnpj")?;
+        let Ok(tenant_uuid) = Uuid::parse_str(&claims.tenant_id) else {
+            return Ok(());
+        };
+        let Some(cnpj) = domain_clientes::cnpj::normalizar(cnpj_bruto)
+            .filter(|c| domain_clientes::cnpj::valido(c))
+        else {
+            return Ok(());
+        };
+        let traceparent = traceparent_do_metadata(req);
+        let cache = crate::consulta_cnpj::CacheCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let limite = crate::consulta_cnpj::LimiteCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let (desfecho, tentativas) = self
+            .consulta_cnpj
+            .consultar(
+                &cache,
+                &limite,
+                tenant_uuid,
+                &cnpj,
+                false,
+                chrono::Utc::now().timestamp_millis(),
+            )
+            .await;
+        for t in &tentativas {
+            observability::usage_metrics::registrar_consulta_cnpj(t.fonte, t.resultado);
+        }
+        match desfecho {
+            DesfechoConsulta::Respondida(r) => {
+                match (r.resultado.encontrado, &r.resultado.cartao) {
+                    (true, Some(cartao)) => {
+                        payload["cartao_cnpj"] = serde_json::json!(cartao);
+                        payload["cartao_cnpj_em"] = serde_json::json!(r.resultado.consultado_em);
+                        payload["cartao_cnpj_fonte"] = serde_json::json!(r.resultado.fonte_rotulo);
+                    }
+                    _ => tracing::info!("cartão CNPJ não anexado: CNPJ não encontrado na fonte"),
+                }
+            }
+            DesfechoConsulta::LimiteExcedido | DesfechoConsulta::FontesIndisponiveis => {
+                tracing::warn!("cartão CNPJ não anexado: consulta indisponível agora");
+            }
+        }
+        Ok(())
+    }
+
     /// C1 (plano 44) — liga as fontes públicas de CNPJ (registradas no boot).
     pub fn com_consulta_cnpj(
         mut self,
@@ -5609,13 +5675,13 @@ impl AdminService for AdminFacade {
         req: Request<CreateMyClienteRequest>,
     ) -> Result<Response<MyClienteResponse>, Status> {
         let dados = req.get_ref().dados.clone().unwrap_or_default();
+        let mut payload = dados_cliente_para_json(&dados);
+        if req.get_ref().anexar_cartao_cnpj {
+            self.anexar_cartao_cnpj(&req, &mut payload, &dados.cnpj)
+                .await?;
+        }
         let corpo = self
-            .encaminhar_tenant(
-                &req,
-                &self.deps.pg,
-                "CreateCliente",
-                dados_cliente_para_json(&dados),
-            )
+            .encaminhar_tenant(&req, &self.deps.pg, "CreateCliente", payload)
             .await?;
         Ok(Response::new(MyClienteResponse {
             cliente: Some(cliente_do_json(&corpo)),
@@ -5653,8 +5719,13 @@ impl AdminService for AdminFacade {
         req: Request<UpdateMyClienteRequest>,
     ) -> Result<Response<SimpleOkResponse>, Status> {
         let inner = req.get_ref().clone();
-        let mut payload = dados_cliente_para_json(&inner.dados.unwrap_or_default());
+        let dados = inner.dados.unwrap_or_default();
+        let mut payload = dados_cliente_para_json(&dados);
         payload["id"] = serde_json::json!(inner.id);
+        if inner.anexar_cartao_cnpj {
+            self.anexar_cartao_cnpj(&req, &mut payload, &dados.cnpj)
+                .await?;
+        }
         self.encaminhar_tenant(&req, &self.deps.pg, "UpdateCliente", payload)
             .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
@@ -12305,6 +12376,9 @@ fn dados_cliente_para_json(d: &DadosMyCliente) -> serde_json::Value {
         "cidade": d.cidade,
         "uf": d.uf,
         "cargo_responsavel": d.cargo_responsavel,
+        "email": d.email,
+        // C2 (plano 44): o retrato do cartão (`d.cartao`) NÃO vai daqui — só
+        // o servidor o grava, a partir do cache da consulta.
     })
 }
 
@@ -12336,6 +12410,22 @@ fn cliente_do_json(v: &serde_json::Value) -> MyCliente {
             uf: texto("uf"),
             cargo_responsavel: texto("cargo_responsavel"),
             campos_pela_ia: lista_do(v, "campos_pela_ia"),
+            email: texto("email"),
+            // C2 — o retrato gravado (somente leitura na tela).
+            cartao: v
+                .get("cartao_cnpj")
+                .filter(|c| c.is_object())
+                .and_then(|c| {
+                    serde_json::from_value::<application::consulta_cnpj::CartaoCnpj>(c.clone()).ok()
+                })
+                .map(|c| crate::consulta_cnpj::cartao_para_proto(&c)),
+            cartao_consultado_em: v
+                .get("cartao_cnpj_em")
+                .and_then(|x| x.as_str())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|d| d.timestamp_millis())
+                .unwrap_or(0),
+            cartao_fonte: texto("cartao_cnpj_fonte"),
         }),
         ativo: v.get("ativo").and_then(|x| x.as_bool()).unwrap_or(false),
         contatos: v.get("contatos").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
@@ -14073,6 +14163,156 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// C2 (plano 44) — "anexar o cartão" no cadastro: o retrato vem do cache
+    /// do servidor (aqui, o dublê do `data_redis`), nunca do corpo do app, e
+    /// vai ao `data_postgres` com a data da consulta e a fonte. A resposta
+    /// devolve o retrato gravado. Sem `anexar`, nada de cartão no payload.
+    #[tokio::test]
+    async fn criar_cliente_anexa_o_cartao_do_cache_do_servidor() {
+        use std::sync::{Arc as A, Mutex};
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29560 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let recebidos: A<Mutex<Vec<serde_json::Value>>> = A::new(Mutex::new(Vec::new()));
+        let r2 = recebidos.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "CreateCliente",
+            move |env| {
+                let r2 = r2.clone();
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    r2.lock().unwrap().push(p.clone());
+                    resposta(
+                        env,
+                        serde_json::json!({
+                            "id": 9, "nome_fantasia": "Empresa", "ativo": true,
+                            "email": "contato@empresa.com.br",
+                            "cartao_cnpj": p.get("cartao_cnpj").cloned(),
+                            "cartao_cnpj_em": "2026-12-17T01:30:00Z",
+                            "cartao_cnpj_fonte": p.get("cartao_cnpj_fonte").cloned(),
+                        }),
+                    )
+                })
+            },
+        );
+        // O cache já tem o cartão (consultado antes pelo "Buscar").
+        let em_cache = serde_json::json!({
+            "encontrado": true,
+            "cartao": { "razao_social": "EMPRESA PUBLICA SA", "situacao_cadastral": "ATIVA" },
+            "fonte": "brasilapi",
+            "fonte_rotulo": "BrasilAPI",
+            "consultado_em": 1_797_471_000_000i64,
+        })
+        .to_string();
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                let valor = em_cache.clone();
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": valor })) })
+            });
+        for servidor in [pg, rd] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["clientes:write".to_string()],
+            is_superuser: false,
+            jti: "jti-c2".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let pedido = |anexar: bool| {
+            let mut req = Request::new(CreateMyClienteRequest {
+                dados: Some(DadosMyCliente {
+                    nome_fantasia: "Empresa".into(),
+                    cnpj: "00.000.000/0001-91".into(),
+                    email: "contato@empresa.com.br".into(),
+                    // O app não consegue injetar o retrato: este é ignorado.
+                    cartao: Some(q::CartaoCnpj {
+                        razao_social: "FORJADO".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                anexar_cartao_cnpj: anexar,
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+
+        let r = facade
+            .create_my_cliente(pedido(true))
+            .await
+            .expect("cria")
+            .into_inner();
+        let dados = r.cliente.unwrap().dados.unwrap();
+        assert_eq!(dados.email, "contato@empresa.com.br");
+        assert_eq!(dados.cartao.unwrap().razao_social, "EMPRESA PUBLICA SA");
+        assert_eq!(dados.cartao_fonte, "BrasilAPI");
+        assert_eq!(dados.cartao_consultado_em, 1_797_471_000_000);
+
+        facade.create_my_cliente(pedido(false)).await.expect("cria");
+
+        let enviados = recebidos.lock().unwrap().clone();
+        assert_eq!(enviados.len(), 2);
+        assert_eq!(
+            enviados[0]["cartao_cnpj"]["razao_social"],
+            "EMPRESA PUBLICA SA"
+        );
+        assert_eq!(enviados[0]["cartao_cnpj_em"], 1_797_471_000_000i64);
+        assert_eq!(enviados[0]["cartao_cnpj_fonte"], "BrasilAPI");
+        assert!(!enviados[0].to_string().contains("FORJADO"));
+        assert!(
+            enviados[1].get("cartao_cnpj").is_none(),
+            "sem anexar, sem cartão"
+        );
+        assert!(!enviados[1].to_string().contains("FORJADO"));
     }
 
     /// C1 — sem fonte registrada (ou com todas fora), a busca responde

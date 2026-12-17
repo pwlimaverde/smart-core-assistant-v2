@@ -236,6 +236,23 @@ pub struct DadosCliente {
     pub bairro: Option<String>,
     pub cidade: Option<String>,
     pub uf: Option<String>,
+    /// C2 (plano 44) — e-mail da empresa.
+    pub email: Option<String>,
+    /// C2 — o retrato do cartão CNPJ a gravar. `None` = não mexe no que já
+    /// está gravado (o update sem "anexar" não apaga o retrato). Só o
+    /// `runtime_api` preenche, a partir do cache da consulta.
+    pub cartao: Option<RetratoCnpj>,
+}
+
+/// C2 (plano 44) — o retrato somente leitura do cartão CNPJ.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct RetratoCnpj {
+    /// O cartão (JSON do `CartaoCnpj`, sem QSA).
+    pub cartao: serde_json::Value,
+    /// Quando a fonte foi consultada.
+    pub consultado_em: chrono::DateTime<chrono::Utc>,
+    /// Rótulo da fonte (`BrasilAPI`…).
+    pub fonte: String,
 }
 
 /// Um cliente como a tela o mostra: textos vazios em vez de nulos, e quantos
@@ -264,6 +281,12 @@ pub struct ClienteResumo {
     pub uf: String,
     pub ativo: bool,
     pub contatos: i64,
+    /// C2 — e-mail da empresa.
+    pub email: String,
+    /// C2 — o retrato do cartão CNPJ, quando anexado.
+    pub cartao_cnpj: Option<serde_json::Value>,
+    pub cartao_cnpj_em: Option<chrono::DateTime<chrono::Utc>>,
+    pub cartao_cnpj_fonte: String,
 }
 
 /// Texto que o `Debug` escreve como está, sem as aspas que `&str` ganharia.
@@ -366,6 +389,8 @@ const SQL_LISTAR_CLIENTES: &str = r#"SELECT c.id, c.nome_fantasia,
     COALESCE(c.complemento, '') AS complemento, COALESCE(c.bairro, '') AS bairro,
     COALESCE(c.cidade, '') AS cidade, COALESCE(c.uf, '') AS uf, c.ativo,
     COALESCE(c.campos_pela_ia, '{}') AS campos_pela_ia,
+    COALESCE(c.email, '') AS email, c.cartao_cnpj, c.cartao_cnpj_em,
+    COALESCE(c.cartao_cnpj_fonte, '') AS cartao_cnpj_fonte,
     (SELECT COUNT(*) FROM oraculo_cliente_contatos cc
        JOIN oraculo_contato o ON o.id = cc.contato_id AND o.tenant_id = cc.tenant_id
       WHERE cc.tenant_id = c.tenant_id AND cc.cliente_id = c.id
@@ -403,6 +428,8 @@ const SQL_BUSCAR_CLIENTE: &str = r#"SELECT c.id, c.nome_fantasia,
     COALESCE(c.complemento, '') AS complemento, COALESCE(c.bairro, '') AS bairro,
     COALESCE(c.cidade, '') AS cidade, COALESCE(c.uf, '') AS uf, c.ativo,
     COALESCE(c.campos_pela_ia, '{}') AS campos_pela_ia,
+    COALESCE(c.email, '') AS email, c.cartao_cnpj, c.cartao_cnpj_em,
+    COALESCE(c.cartao_cnpj_fonte, '') AS cartao_cnpj_fonte,
     (SELECT COUNT(*) FROM oraculo_cliente_contatos cc
        JOIN oraculo_contato o ON o.id = cc.contato_id AND o.tenant_id = cc.tenant_id
       WHERE cc.tenant_id = c.tenant_id AND cc.cliente_id = c.id
@@ -434,6 +461,10 @@ fn cliente_da_linha(row: &sqlx::postgres::PgRow) -> Result<ClienteResumo, DbErro
         uf: row.try_get("uf")?,
         ativo: row.try_get("ativo")?,
         contatos: row.try_get("contatos")?,
+        email: row.try_get("email")?,
+        cartao_cnpj: row.try_get("cartao_cnpj")?,
+        cartao_cnpj_em: row.try_get("cartao_cnpj_em")?,
+        cartao_cnpj_fonte: row.try_get("cartao_cnpj_fonte")?,
     })
 }
 
@@ -481,9 +512,10 @@ pub async fn criar_cliente(
         r#"INSERT INTO oraculo_cliente
              (tenant_id, nome_fantasia, razao_social, tipo, cnpj, cpf, telefone,
               site, ramo_atividade, observacoes, cep, logradouro, numero,
-              complemento, bairro, cidade, uf, cargo_responsavel)
+              complemento, bairro, cidade, uf, cargo_responsavel, email,
+              cartao_cnpj, cartao_cnpj_em, cartao_cnpj_fonte)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                   $15, $16, $17, $18)
+                   $15, $16, $17, $18, $19, $20, $21, $22)
            RETURNING id"#,
     )
     .bind(ctx.tenant_id)
@@ -504,6 +536,10 @@ pub async fn criar_cliente(
     .bind(&d.cidade)
     .bind(&d.uf)
     .bind(&d.cargo_responsavel)
+    .bind(&d.email)
+    .bind(d.cartao.as_ref().map(|r| &r.cartao))
+    .bind(d.cartao.as_ref().map(|r| r.consultado_em))
+    .bind(d.cartao.as_ref().map(|r| &r.fonte))
     .fetch_one(&mut **tx)
     .await
     // CPF/CNPJ é único por tenant: o chamador distingue a repetição das
@@ -515,7 +551,7 @@ pub async fn criar_cliente(
 /// Quais campos a edição muda — é o que vai para a auditoria, nunca o valor.
 pub fn campos_alterados(antes: &ClienteResumo, depois: &DadosCliente) -> Vec<&'static str> {
     let texto = |v: &Option<String>| v.clone().unwrap_or_default();
-    let pares: [(&'static str, &str, String); 17] = [
+    let pares: [(&'static str, &str, String); 18] = [
         (
             "nome_fantasia",
             &antes.nome_fantasia,
@@ -557,12 +593,19 @@ pub fn campos_alterados(antes: &ClienteResumo, depois: &DadosCliente) -> Vec<&'s
             &antes.cargo_responsavel,
             texto(&depois.cargo_responsavel),
         ),
+        ("email", &antes.email, texto(&depois.email)),
     ];
-    pares
+    let mut campos: Vec<&'static str> = pares
         .into_iter()
         .filter(|(_, a, d)| *a != d.as_str())
         .map(|(campo, _, _)| campo)
-        .collect()
+        .collect();
+    // C2 — anexar o cartão é mudança, mesmo com os demais campos iguais
+    // (é o caso de "Buscar" de novo num cliente já cadastrado).
+    if depois.cartao.is_some() {
+        campos.push("cartao_cnpj");
+    }
+    campos
 }
 
 pub async fn atualizar_cliente(
@@ -578,7 +621,11 @@ pub async fn atualizar_cliente(
                cpf = $7, telefone = $8, site = $9, ramo_atividade = $10,
                observacoes = $11, cep = $12, logradouro = $13, numero = $14,
                complemento = $15, bairro = $16, cidade = $17, uf = $18,
-               cargo_responsavel = $19,
+               cargo_responsavel = $19, email = $20,
+               -- C2: sem retrato novo ($21 nulo), o gravado fica.
+               cartao_cnpj = COALESCE($21, cartao_cnpj),
+               cartao_cnpj_em = CASE WHEN $21 IS NULL THEN cartao_cnpj_em ELSE $22 END,
+               cartao_cnpj_fonte = CASE WHEN $21 IS NULL THEN cartao_cnpj_fonte ELSE $23 END,
                campos_pela_ia = array_remove(array_remove(array_remove(array_remove(
                    array_remove(array_remove(array_remove(campos_pela_ia,
                    CASE WHEN cep IS DISTINCT FROM $12 THEN 'cep' ELSE '' END),
@@ -610,6 +657,10 @@ pub async fn atualizar_cliente(
     .bind(&d.cidade)
     .bind(&d.uf)
     .bind(&d.cargo_responsavel)
+    .bind(&d.email)
+    .bind(d.cartao.as_ref().map(|r| &r.cartao))
+    .bind(d.cartao.as_ref().map(|r| r.consultado_em))
+    .bind(d.cartao.as_ref().map(|r| &r.fonte))
     .execute(&mut **tx)
     .await
     .map_err(DbError::from_sqlx_unique)?;
