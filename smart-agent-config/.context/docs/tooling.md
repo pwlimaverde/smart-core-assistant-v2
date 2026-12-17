@@ -162,7 +162,13 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
     roda `--print --sdk-url`. Duas escritas no mesmo transcript perdem mensagens.
     O dono acompanha a sessão original, não o fork: a instrução manda o fork abrir
     subagente novo (os da original não são retomáveis de lá) e, ao terminar, enviar o
-    relatório à sessão original com `SendMessage` (cross-session). Se a original estiver
+    relatório à sessão original com `SendMessage` (cross-session). O destino é o **nome**
+    da sessão par (o `name` de `~/.claude/sessions/<pid>.json`, o mesmo de `ListAgents`),
+    não o ID: com `to: "<id>"` o envio volta "No agent named ... is reachable" (caso de
+    16/12). O nome fica no estado (`nome`) e a sessão do fork o herda (`origem_nome`).
+    Se, ao fim de uma retomada em fork, o transcript da original não tiver mensagem nova,
+    o aviso diz "o relatório NÃO chegou à sessão original" (log `relatorio_nao_entregue`)
+    e traz o resumo. Se a original estiver
     em outro modo de permissão, a mensagem fica para aprovação do dono, mas aparece lá.
     Retorno de subagente, notificação de tarefa e mensagem de outra sessão não
     substituem o "último pedido" registrado.
