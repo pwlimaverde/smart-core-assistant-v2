@@ -238,6 +238,32 @@ pub fn registrar_contatos_importados(
     );
 }
 
+/// C1 (plano 44) — consultas de CNPJ por fonte e resultado. Sem tenant nem
+/// CNPJ: o recorte por tenant está no span `ConsultarCnpj`.
+fn contador_cnpj_consultas() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_cnpj_consultas_total")
+            .with_description("Consultas de CNPJ em fonte pública, por fonte e resultado")
+            .init()
+    })
+}
+
+/// `fonte` = `brasilapi` | `minhareceita` | `cnpja` | `cache` | `todas`;
+/// `resultado` = `encontrado` | `nao_encontrado` | `indisponivel` |
+/// `invalida` | `limite`. A taxa de `todas`/`indisponivel` é o sinal de que
+/// as fontes gratuitas pararam de responder.
+pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
+    contador_cnpj_consultas().add(
+        1,
+        &[
+            KeyValue::new("fonte", fonte),
+            KeyValue::new("resultado", resultado),
+        ],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,30 +329,4 @@ mod tests {
         registrar_contato_foto("sem_foto");
         registrar_contato_foto("erro");
     }
-}
-
-/// C1 (plano 44) — consultas de CNPJ por fonte e resultado. Sem tenant nem
-/// CNPJ: o recorte por tenant está no span `ConsultarCnpj`.
-fn contador_cnpj_consultas() -> &'static Counter<u64> {
-    static C: OnceLock<Counter<u64>> = OnceLock::new();
-    C.get_or_init(|| {
-        global::meter("smartcore_usage")
-            .u64_counter("smartcore_cnpj_consultas_total")
-            .with_description("Consultas de CNPJ em fonte pública, por fonte e resultado")
-            .init()
-    })
-}
-
-/// `fonte` = `brasilapi` | `minhareceita` | `cnpja` | `cache` | `todas`;
-/// `resultado` = `encontrado` | `nao_encontrado` | `indisponivel` |
-/// `invalida` | `limite`. A taxa de `todas`/`indisponivel` é o sinal de que
-/// as fontes gratuitas pararam de responder.
-pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
-    contador_cnpj_consultas().add(
-        1,
-        &[
-            KeyValue::new("fonte", fonte),
-            KeyValue::new("resultado", resultado),
-        ],
-    );
 }
