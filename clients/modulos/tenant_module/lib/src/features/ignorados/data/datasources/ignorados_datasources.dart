@@ -10,6 +10,8 @@ NumeroIgnorado _paraDominio(proto.MyNumeroIgnorado n) => NumeroIgnorado(
   telefone: n.telefone,
   ativo: n.ativo,
   criadoEm: DateTime.fromMillisecondsSinceEpoch(n.criadoEm.toInt()),
+  fotoUrl: n.fotoUrl,
+  contatoId: n.contatoId,
 );
 
 final class ListarIgnoradosDatasource

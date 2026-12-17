@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use infrastructure_postgres::integracoes::conexoes::DetalheDaConexao;
 use infrastructure_postgres::integracoes::whatsapp::WhatsappInstance;
-use infrastructure_postgres::integracoes::whitelist::WhiteList;
+use infrastructure_postgres::integracoes::whitelist::{EntradaComFoto, WhiteList};
 use infrastructure_postgres::{DbError, RequestContext};
 
 /// Operações de persistência do domínio WhatsApp expostas aos handlers RPC.
@@ -108,7 +108,7 @@ pub trait WhatsappStore: Send + Sync {
     async fn listar_numeros_ignorados(
         &self,
         ctx: &RequestContext,
-    ) -> Result<Vec<WhiteList>, DbError>;
+    ) -> Result<Vec<EntradaComFoto>, DbError>;
 
     /// P7 — acrescenta um número à lista.
     async fn criar_numero_ignorado(

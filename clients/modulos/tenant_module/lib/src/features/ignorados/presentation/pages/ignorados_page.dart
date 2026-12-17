@@ -1,4 +1,6 @@
 import 'package:dependencies_module/dependencies_module.dart';
+import 'package:operacional_module/operacional_module.dart'
+    show AvatarDoContato;
 
 import '../../../../shared/permissoes.dart';
 import '../../../../shared/widgets/tenant_drawer.dart';
@@ -62,9 +64,8 @@ class _IgnoradosPageState extends State<IgnoradosPage> {
                 'e não recebe pesquisa de satisfação. Serve para o número da '
                 'equipe, do contador, do fornecedor — quem escreve mas não é '
                 'atendimento.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: context.colors.fgMuted),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: context.colors.fgMuted),
               ),
             ),
             Expanded(
@@ -91,6 +92,8 @@ class _IgnoradosPageState extends State<IgnoradosPage> {
                               onEditar: () => _editar(context, item: itens[i]),
                               onAlternar: (v) => _alternar(itens[i], v),
                               onRemover: () => _remover(context, itens[i]),
+                              aoFalharFoto:
+                                  _controller.recarregarPorFotoQueFalhou,
                             ),
                           ),
                   ),
@@ -226,6 +229,7 @@ class _Linha extends StatelessWidget {
   final VoidCallback onEditar;
   final ValueChanged<bool> onAlternar;
   final VoidCallback onRemover;
+  final VoidCallback aoFalharFoto;
 
   const _Linha({
     required this.item,
@@ -233,15 +237,41 @@ class _Linha extends StatelessWidget {
     required this.onEditar,
     required this.onAlternar,
     required this.onRemover,
+    required this.aoFalharFoto,
   });
 
   @override
   Widget build(BuildContext context) {
     final muted = context.colors.fgMuted;
+    final cor = item.ativo ? Theme.of(context).colorScheme.error : muted;
     return ListTile(
-      leading: Icon(
-        item.ativo ? Icons.block : Icons.check_circle_outline,
-        color: item.ativo ? Theme.of(context).colorScheme.error : muted,
+      // A mesma foto da lista de contatos (iniciais quando não há), com o
+      // selo do estado da regra no canto.
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AvatarDoContato(
+            nome: item.nome.isEmpty ? item.telefone : item.nome,
+            fotoUrl: item.fotoUrl,
+            raio: 20,
+            aoFalharFoto: aoFalharFoto,
+          ),
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                item.ativo ? Icons.block : Icons.check_circle_outline,
+                color: cor,
+                size: 16,
+              ),
+            ),
+          ),
+        ],
       ),
       title: Text(item.telefone),
       subtitle: Text(

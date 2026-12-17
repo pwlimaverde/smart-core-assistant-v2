@@ -13432,10 +13432,13 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
   factory GetMyWhatsappInstanceStatusResponse({
     $core.String? connectionState,
     $core.String? qrCode,
+    $core.bool? agendaPerguntaPendente,
   }) {
     final result = create();
     if (connectionState != null) result.connectionState = connectionState;
     if (qrCode != null) result.qrCode = qrCode;
+    if (agendaPerguntaPendente != null)
+      result.agendaPerguntaPendente = agendaPerguntaPendente;
     return result;
   }
 
@@ -13456,6 +13459,7 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'connectionState')
     ..aOS(2, _omitFieldNames ? '' : 'qrCode')
+    ..aOB(3, _omitFieldNames ? '' : 'agendaPerguntaPendente')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -13501,6 +13505,17 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
   $core.bool hasQrCode() => $_has(1);
   @$pb.TagNumber(2)
   void clearQrCode() => $_clearField(2);
+
+  /// B2 (plano 44) — true logo após o pareamento, até alguém responder a
+  /// pergunta da agenda (só conexão conectada, com agenda).
+  @$pb.TagNumber(3)
+  $core.bool get agendaPerguntaPendente => $_getBF(2);
+  @$pb.TagNumber(3)
+  set agendaPerguntaPendente($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasAgendaPerguntaPendente() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAgendaPerguntaPendente() => $_clearField(3);
 }
 
 class CampoConfiguracaoCanal extends $pb.GeneratedMessage {
@@ -17404,6 +17419,435 @@ class ImportarContatosDeArquivoResponse extends $pb.GeneratedMessage {
   $core.bool hasNumerosGerados() => $_has(15);
   @$pb.TagNumber(16)
   void clearNumerosGerados() => $_clearField(16);
+}
+
+/// B2 (plano 44) — sincronizar a agenda que o WhatsApp enviou à conexão, com o
+/// motor da importação de arquivo (prévia e confirmação com `esperado`).
+class SincronizarContatosDaAgendaRequest extends $pb.GeneratedMessage {
+  factory SincronizarContatosDaAgendaRequest({
+    $core.int? instanceId,
+    $core.bool? simulacao,
+    $core.int? esperado,
+    $core.bool? iaAtiva,
+    $core.bool? naoRenomearDeClientes,
+    $core.String? gatilho,
+  }) {
+    final result = create();
+    if (instanceId != null) result.instanceId = instanceId;
+    if (simulacao != null) result.simulacao = simulacao;
+    if (esperado != null) result.esperado = esperado;
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (naoRenomearDeClientes != null)
+      result.naoRenomearDeClientes = naoRenomearDeClientes;
+    if (gatilho != null) result.gatilho = gatilho;
+    return result;
+  }
+
+  SincronizarContatosDaAgendaRequest._();
+
+  factory SincronizarContatosDaAgendaRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SincronizarContatosDaAgendaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SincronizarContatosDaAgendaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'instanceId')
+    ..aOB(2, _omitFieldNames ? '' : 'simulacao')
+    ..aI(3, _omitFieldNames ? '' : 'esperado')
+    ..aOB(4, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOB(5, _omitFieldNames ? '' : 'naoRenomearDeClientes')
+    ..aOS(6, _omitFieldNames ? '' : 'gatilho')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SincronizarContatosDaAgendaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SincronizarContatosDaAgendaRequest copyWith(
+          void Function(SincronizarContatosDaAgendaRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as SincronizarContatosDaAgendaRequest))
+          as SincronizarContatosDaAgendaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SincronizarContatosDaAgendaRequest create() =>
+      SincronizarContatosDaAgendaRequest._();
+  @$core.override
+  SincronizarContatosDaAgendaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SincronizarContatosDaAgendaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SincronizarContatosDaAgendaRequest>(
+          create);
+  static SincronizarContatosDaAgendaRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get instanceId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get simulacao => $_getBF(1);
+  @$pb.TagNumber(2)
+  set simulacao($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSimulacao() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSimulacao() => $_clearField(2);
+
+  /// a_aplicar da prévia; obrigatório fora da simulação.
+  @$pb.TagNumber(3)
+  $core.int get esperado => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set esperado($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasEsperado() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearEsperado() => $_clearField(3);
+
+  /// IA dos contatos novos (padrão da tela: desligada).
+  @$pb.TagNumber(4)
+  $core.bool get iaAtiva => $_getBF(3);
+  @$pb.TagNumber(4)
+  set iaAtiva($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasIaAtiva() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearIaAtiva() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get naoRenomearDeClientes => $_getBF(4);
+  @$pb.TagNumber(5)
+  set naoRenomearDeClientes($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasNaoRenomearDeClientes() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearNaoRenomearDeClientes() => $_clearField(5);
+
+  /// "pareamento" | "botao"
+  @$pb.TagNumber(6)
+  $core.String get gatilho => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set gatilho($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasGatilho() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearGatilho() => $_clearField(6);
+}
+
+class SincronizarContatosDaAgendaResponse extends $pb.GeneratedMessage {
+  factory SincronizarContatosDaAgendaResponse({
+    $core.bool? simulacao,
+    $core.bool? aplicado,
+    ContagensDeImportacao? contagens,
+    $core.int? importacaoId,
+  }) {
+    final result = create();
+    if (simulacao != null) result.simulacao = simulacao;
+    if (aplicado != null) result.aplicado = aplicado;
+    if (contagens != null) result.contagens = contagens;
+    if (importacaoId != null) result.importacaoId = importacaoId;
+    return result;
+  }
+
+  SincronizarContatosDaAgendaResponse._();
+
+  factory SincronizarContatosDaAgendaResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SincronizarContatosDaAgendaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SincronizarContatosDaAgendaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'simulacao')
+    ..aOB(2, _omitFieldNames ? '' : 'aplicado')
+    ..aOM<ContagensDeImportacao>(3, _omitFieldNames ? '' : 'contagens',
+        subBuilder: ContagensDeImportacao.create)
+    ..aI(4, _omitFieldNames ? '' : 'importacaoId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SincronizarContatosDaAgendaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SincronizarContatosDaAgendaResponse copyWith(
+          void Function(SincronizarContatosDaAgendaResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as SincronizarContatosDaAgendaResponse))
+          as SincronizarContatosDaAgendaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SincronizarContatosDaAgendaResponse create() =>
+      SincronizarContatosDaAgendaResponse._();
+  @$core.override
+  SincronizarContatosDaAgendaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SincronizarContatosDaAgendaResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          SincronizarContatosDaAgendaResponse>(create);
+  static SincronizarContatosDaAgendaResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get simulacao => $_getBF(0);
+  @$pb.TagNumber(1)
+  set simulacao($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSimulacao() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSimulacao() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get aplicado => $_getBF(1);
+  @$pb.TagNumber(2)
+  set aplicado($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAplicado() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAplicado() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  ContagensDeImportacao get contagens => $_getN(2);
+  @$pb.TagNumber(3)
+  set contagens(ContagensDeImportacao value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasContagens() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearContagens() => $_clearField(3);
+  @$pb.TagNumber(3)
+  ContagensDeImportacao ensureContagens() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  $core.int get importacaoId => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set importacaoId($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasImportacaoId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearImportacaoId() => $_clearField(4);
+}
+
+class ContarAgendaDaConexaoResponse extends $pb.GeneratedMessage {
+  factory ContarAgendaDaConexaoResponse({
+    $core.int? comNomeDaAgenda,
+    $core.int? total,
+  }) {
+    final result = create();
+    if (comNomeDaAgenda != null) result.comNomeDaAgenda = comNomeDaAgenda;
+    if (total != null) result.total = total;
+    return result;
+  }
+
+  ContarAgendaDaConexaoResponse._();
+
+  factory ContarAgendaDaConexaoResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ContarAgendaDaConexaoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ContarAgendaDaConexaoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'comNomeDaAgenda')
+    ..aI(2, _omitFieldNames ? '' : 'total')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContarAgendaDaConexaoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContarAgendaDaConexaoResponse copyWith(
+          void Function(ContarAgendaDaConexaoResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as ContarAgendaDaConexaoResponse))
+          as ContarAgendaDaConexaoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ContarAgendaDaConexaoResponse create() =>
+      ContarAgendaDaConexaoResponse._();
+  @$core.override
+  ContarAgendaDaConexaoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ContarAgendaDaConexaoResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ContarAgendaDaConexaoResponse>(create);
+  static ContarAgendaDaConexaoResponse? _defaultInstance;
+
+  /// Itens com nome da agenda e telefone (os que entrariam).
+  @$pb.TagNumber(1)
+  $core.int get comNomeDaAgenda => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set comNomeDaAgenda($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasComNomeDaAgenda() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearComNomeDaAgenda() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get total => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set total($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTotal() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTotal() => $_clearField(2);
+}
+
+class ResponderPerguntaDaAgendaRequest extends $pb.GeneratedMessage {
+  factory ResponderPerguntaDaAgendaRequest({
+    $core.int? instanceId,
+    $core.bool? sincronizar,
+  }) {
+    final result = create();
+    if (instanceId != null) result.instanceId = instanceId;
+    if (sincronizar != null) result.sincronizar = sincronizar;
+    return result;
+  }
+
+  ResponderPerguntaDaAgendaRequest._();
+
+  factory ResponderPerguntaDaAgendaRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ResponderPerguntaDaAgendaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResponderPerguntaDaAgendaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'instanceId')
+    ..aOB(2, _omitFieldNames ? '' : 'sincronizar')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResponderPerguntaDaAgendaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResponderPerguntaDaAgendaRequest copyWith(
+          void Function(ResponderPerguntaDaAgendaRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as ResponderPerguntaDaAgendaRequest))
+          as ResponderPerguntaDaAgendaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResponderPerguntaDaAgendaRequest create() =>
+      ResponderPerguntaDaAgendaRequest._();
+  @$core.override
+  ResponderPerguntaDaAgendaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ResponderPerguntaDaAgendaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResponderPerguntaDaAgendaRequest>(
+          create);
+  static ResponderPerguntaDaAgendaRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get instanceId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get sincronizar => $_getBF(1);
+  @$pb.TagNumber(2)
+  set sincronizar($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSincronizar() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSincronizar() => $_clearField(2);
+}
+
+class ResponderPerguntaDaAgendaResponse extends $pb.GeneratedMessage {
+  factory ResponderPerguntaDaAgendaResponse({
+    $core.bool? alterado,
+  }) {
+    final result = create();
+    if (alterado != null) result.alterado = alterado;
+    return result;
+  }
+
+  ResponderPerguntaDaAgendaResponse._();
+
+  factory ResponderPerguntaDaAgendaResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ResponderPerguntaDaAgendaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResponderPerguntaDaAgendaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'alterado')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResponderPerguntaDaAgendaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResponderPerguntaDaAgendaResponse copyWith(
+          void Function(ResponderPerguntaDaAgendaResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as ResponderPerguntaDaAgendaResponse))
+          as ResponderPerguntaDaAgendaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResponderPerguntaDaAgendaResponse create() =>
+      ResponderPerguntaDaAgendaResponse._();
+  @$core.override
+  ResponderPerguntaDaAgendaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ResponderPerguntaDaAgendaResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResponderPerguntaDaAgendaResponse>(
+          create);
+  static ResponderPerguntaDaAgendaResponse? _defaultInstance;
+
+  /// false quando a conexão já tinha resposta (a primeira vale).
+  @$pb.TagNumber(1)
+  $core.bool get alterado => $_getBF(0);
+  @$pb.TagNumber(1)
+  set alterado($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAlterado() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAlterado() => $_clearField(1);
 }
 
 class ListarImportacoesDeContatosRequest extends $pb.GeneratedMessage {
@@ -22354,6 +22798,9 @@ class MyWhatsappInstance extends $pb.GeneratedMessage {
     $core.bool? respostaBot,
     $core.int? departamentoId,
     $core.String? departamentoNome,
+    $core.bool? agendaPerguntaPendente,
+    $core.bool? agendaSincronizacaoPendente,
+    $core.bool? agendaDisponivel,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -22366,6 +22813,11 @@ class MyWhatsappInstance extends $pb.GeneratedMessage {
     if (respostaBot != null) result.respostaBot = respostaBot;
     if (departamentoId != null) result.departamentoId = departamentoId;
     if (departamentoNome != null) result.departamentoNome = departamentoNome;
+    if (agendaPerguntaPendente != null)
+      result.agendaPerguntaPendente = agendaPerguntaPendente;
+    if (agendaSincronizacaoPendente != null)
+      result.agendaSincronizacaoPendente = agendaSincronizacaoPendente;
+    if (agendaDisponivel != null) result.agendaDisponivel = agendaDisponivel;
     return result;
   }
 
@@ -22393,6 +22845,9 @@ class MyWhatsappInstance extends $pb.GeneratedMessage {
     ..aOB(8, _omitFieldNames ? '' : 'respostaBot')
     ..aI(9, _omitFieldNames ? '' : 'departamentoId')
     ..aOS(10, _omitFieldNames ? '' : 'departamentoNome')
+    ..aOB(11, _omitFieldNames ? '' : 'agendaPerguntaPendente')
+    ..aOB(12, _omitFieldNames ? '' : 'agendaSincronizacaoPendente')
+    ..aOB(13, _omitFieldNames ? '' : 'agendaDisponivel')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -22512,6 +22967,39 @@ class MyWhatsappInstance extends $pb.GeneratedMessage {
   $core.bool hasDepartamentoNome() => $_has(9);
   @$pb.TagNumber(10)
   void clearDepartamentoNome() => $_clearField(10);
+
+  /// B2 (plano 44) — conectada, com agenda e sem resposta à pergunta "Deseja
+  /// sincronizar os contatos do celular?".
+  @$pb.TagNumber(11)
+  $core.bool get agendaPerguntaPendente => $_getBF(10);
+  @$pb.TagNumber(11)
+  set agendaPerguntaPendente($core.bool value) => $_setBool(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasAgendaPerguntaPendente() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearAgendaPerguntaPendente() => $_clearField(11);
+
+  /// B2 — respondeu "Sim" e nenhum lote da agenda desta conexão foi aplicado:
+  /// a tela de contatos mostra a faixa "Sincronização pendente — revisar".
+  @$pb.TagNumber(12)
+  $core.bool get agendaSincronizacaoPendente => $_getBF(11);
+  @$pb.TagNumber(12)
+  set agendaSincronizacaoPendente($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasAgendaSincronizacaoPendente() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearAgendaSincronizacaoPendente() => $_clearField(12);
+
+  /// B2 — o provedor desta conexão lê a agenda do celular (capacidade
+  /// `agenda`; a Cloud API da Meta não tem).
+  @$pb.TagNumber(13)
+  $core.bool get agendaDisponivel => $_getBF(12);
+  @$pb.TagNumber(13)
+  set agendaDisponivel($core.bool value) => $_setBool(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasAgendaDisponivel() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearAgendaDisponivel() => $_clearField(13);
 }
 
 /// D3 — liga/desliga a resposta automatica da IA para a conexao inteira.
@@ -24514,6 +25002,8 @@ class MyNumeroIgnorado extends $pb.GeneratedMessage {
     $core.String? telefone,
     $core.bool? ativo,
     $fixnum.Int64? criadoEm,
+    $core.String? fotoUrl,
+    $core.int? contatoId,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -24521,6 +25011,8 @@ class MyNumeroIgnorado extends $pb.GeneratedMessage {
     if (telefone != null) result.telefone = telefone;
     if (ativo != null) result.ativo = ativo;
     if (criadoEm != null) result.criadoEm = criadoEm;
+    if (fotoUrl != null) result.fotoUrl = fotoUrl;
+    if (contatoId != null) result.contatoId = contatoId;
     return result;
   }
 
@@ -24543,6 +25035,8 @@ class MyNumeroIgnorado extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'telefone')
     ..aOB(4, _omitFieldNames ? '' : 'ativo')
     ..aInt64(5, _omitFieldNames ? '' : 'criadoEm')
+    ..aOS(6, _omitFieldNames ? '' : 'fotoUrl')
+    ..aI(7, _omitFieldNames ? '' : 'contatoId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -24608,6 +25102,29 @@ class MyNumeroIgnorado extends $pb.GeneratedMessage {
   $core.bool hasCriadoEm() => $_has(4);
   @$pb.TagNumber(5)
   void clearCriadoEm() => $_clearField(5);
+
+  /// URL assinada (TTL de 3600 s) da foto do contato da entrada — o ligado a
+  /// ela ou, sem vínculo, o do mesmo telefone. É a mesma foto da lista de
+  /// contatos. Vazia sem contato, sem foto ou com o storage fora do ar: o app
+  /// mostra as iniciais.
+  @$pb.TagNumber(6)
+  $core.String get fotoUrl => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set fotoUrl($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasFotoUrl() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearFotoUrl() => $_clearField(6);
+
+  /// O contato de quem é a foto; 0 quando a entrada não tem contato.
+  @$pb.TagNumber(7)
+  $core.int get contatoId => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set contatoId($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasContatoId() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearContatoId() => $_clearField(7);
 }
 
 /// Traz também os inativos: desligar um número é a forma de voltar a atender

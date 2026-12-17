@@ -2656,6 +2656,13 @@ message MyNumeroIgnorado {
   string telefone = 3;
   bool ativo = 4;
   int64 criado_em = 5;
+  // URL assinada (TTL de 3600 s) da foto do contato da entrada — o ligado a
+  // ela ou, sem vínculo, o do mesmo telefone. É a mesma foto da lista de
+  // contatos. Vazia sem contato, sem foto ou com o storage fora do ar: o app
+  // mostra as iniciais.
+  string foto_url = 6;
+  // O contato de quem é a foto; 0 quando a entrada não tem contato.
+  int32 contato_id = 7;
 }
 
 // Traz também os inativos: desligar um número é a forma de voltar a atender

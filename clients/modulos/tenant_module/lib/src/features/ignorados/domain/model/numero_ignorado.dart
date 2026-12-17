@@ -19,11 +19,21 @@ class NumeroIgnorado {
 
   final DateTime criadoEm;
 
+  /// URL assinada da foto do contato do número (validade de 1 h) — a mesma da
+  /// lista de contatos. Vazia sem contato ou sem foto: a linha mostra as
+  /// iniciais.
+  final String fotoUrl;
+
+  /// O contato de quem é a foto; 0 quando o número não tem contato.
+  final int contatoId;
+
   const NumeroIgnorado({
     required this.id,
     required this.nome,
     required this.telefone,
     required this.ativo,
     required this.criadoEm,
+    this.fotoUrl = '',
+    this.contatoId = 0,
   });
 }
