@@ -2,6 +2,7 @@ import 'package:presentation_module/presentation_module.dart';
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/errors/clientes_errors.dart';
+import '../../domain/model/cartao_cnpj.dart';
 import '../../domain/model/cliente.dart';
 import '../../domain/parameters/clientes_parameters.dart';
 import '../../domain/usecases/clientes_usecases.dart';
@@ -15,6 +16,7 @@ final class ClientesController extends BaseController<List<Cliente>> {
   final DefinirClienteAtivoUsecase _definirAtivo;
   final ListarContatosDoClienteUsecase _contatos;
   final VincularContatoUsecase _vincular;
+  final ConsultarCnpjUsecase? _consultarCnpj;
 
   String _busca = '';
   bool _incluirInativos = false;
@@ -25,11 +27,29 @@ final class ClientesController extends BaseController<List<Cliente>> {
     required DefinirClienteAtivoUsecase definirAtivo,
     required ListarContatosDoClienteUsecase contatos,
     required VincularContatoUsecase vincular,
+    ConsultarCnpjUsecase? consultarCnpj,
   }) : _listar = listar,
        _salvar = salvar,
        _definirAtivo = definirAtivo,
        _contatos = contatos,
-       _vincular = vincular;
+       _vincular = vincular,
+       _consultarCnpj = consultarCnpj;
+
+  /// C3 (plano 44) — a tela só mostra "Buscar" quando há quem consulte.
+  bool get podeConsultarCnpj => _consultarCnpj != null;
+
+  /// C3 — dados públicos da empresa pelo CNPJ. Não mexe no estado da lista:
+  /// quem pergunta é o diálogo, e a falha não impede o cadastro manual.
+  Future<ReturnSuccessOrError<ConsultaCnpj, ClientesError>> consultarCnpj(
+    String cnpj, {
+    bool atualizar = false,
+  }) {
+    final usecase = _consultarCnpj;
+    if (usecase == null) {
+      return Future.value(const Failure(ConsultaCnpjIndisponivel()));
+    }
+    return usecase(ConsultarCnpjParameters(cnpj: cnpj, atualizar: atualizar));
+  }
 
   String get busca => _busca;
   bool get incluirInativos => _incluirInativos;
@@ -48,8 +68,18 @@ final class ClientesController extends BaseController<List<Cliente>> {
   }
 
   /// Devolve o erro, ou `null` no sucesso — a janela mostra o erro dentro dela.
-  Future<ClientesError?> salvar({int? id, required DadosCliente dados}) async {
-    final res = await _salvar(SalvarClienteParameters(id: id, dados: dados));
+  Future<ClientesError?> salvar({
+    int? id,
+    required DadosCliente dados,
+    bool anexarCartaoCnpj = false,
+  }) async {
+    final res = await _salvar(
+      SalvarClienteParameters(
+        id: id,
+        dados: dados,
+        anexarCartaoCnpj: anexarCartaoCnpj,
+      ),
+    );
     if (res case Failure(:final error)) return error;
     await carregar();
     return null;

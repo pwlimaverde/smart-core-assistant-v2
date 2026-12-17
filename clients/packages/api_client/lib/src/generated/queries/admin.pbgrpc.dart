@@ -1206,6 +1206,15 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// C1 (plano 44) — dados públicos da empresa pelo CNPJ (BrasilAPI, Minha
+  /// Receita, CNPJá), com cache de 30 dias e limite por tenant. Sem QSA.
+  $grpc.ResponseFuture<$0.ConsultarCnpjResponse> consultarCnpj(
+    $0.ConsultarCnpjRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$consultarCnpj, request, options: options);
+  }
+
   /// N9 E13 — o catalogo de campos do cartao, por tenant.
   $grpc.ResponseFuture<$0.ListMyCamposResponse> listMyCampos(
     $0.ListMyCamposRequest request, {
@@ -2137,6 +2146,11 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/VincularMyContatoCliente',
       ($0.VincularMyContatoClienteRequest value) => value.writeToBuffer(),
       $0.SimpleOkResponse.fromBuffer);
+  static final _$consultarCnpj =
+      $grpc.ClientMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
+          '/smartcore.contracts.queries.AdminService/ConsultarCnpj',
+          ($0.ConsultarCnpjRequest value) => value.writeToBuffer(),
+          $0.ConsultarCnpjResponse.fromBuffer);
   static final _$listMyCampos =
       $grpc.ClientMethod<$0.ListMyCamposRequest, $0.ListMyCamposResponse>(
           '/smartcore.contracts.queries.AdminService/ListMyCampos',
@@ -3562,6 +3576,15 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.VincularMyContatoClienteRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
+            'ConsultarCnpj',
+            consultarCnpj_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.ConsultarCnpjRequest.fromBuffer(value),
+            ($0.ConsultarCnpjResponse value) => value.writeToBuffer()));
     $addMethod(
         $grpc.ServiceMethod<$0.ListMyCamposRequest, $0.ListMyCamposResponse>(
             'ListMyCampos',
@@ -5069,6 +5092,15 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> vincularMyContatoCliente(
       $grpc.ServiceCall call, $0.VincularMyContatoClienteRequest request);
+
+  $async.Future<$0.ConsultarCnpjResponse> consultarCnpj_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ConsultarCnpjRequest> $request) async {
+    return consultarCnpj($call, await $request);
+  }
+
+  $async.Future<$0.ConsultarCnpjResponse> consultarCnpj(
+      $grpc.ServiceCall call, $0.ConsultarCnpjRequest request);
 
   $async.Future<$0.ListMyCamposResponse> listMyCampos_Pre(
       $grpc.ServiceCall $call,

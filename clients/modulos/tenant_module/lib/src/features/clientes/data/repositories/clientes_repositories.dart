@@ -5,6 +5,7 @@ import 'package:api_client/api_client.dart'
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/errors/clientes_errors.dart';
+import '../../domain/model/cartao_cnpj.dart';
 import '../../domain/model/cliente.dart';
 import '../../domain/parameters/clientes_parameters.dart';
 
@@ -77,4 +78,31 @@ final class VincularContatoRepository
   @override
   ClientesError mapError(Object e, StackTrace s, VincularContatoParameters p) =>
       _traduzir(e, 'vincular contato');
+}
+
+/// C3 (plano 44) — a busca por CNPJ. Fonte fora do ar ou prazo esgotado vira
+/// "preencha manualmente" (o cadastro segue); limite do tenant tem mensagem
+/// própria; DV errado volta com a mensagem do servidor.
+final class ConsultarCnpjRepository
+    extends
+        RepositoryBase<ConsultaCnpj, ConsultarCnpjParameters, ClientesError> {
+  const ConsultarCnpjRepository({required super.datasource});
+
+  @override
+  ClientesError mapError(Object e, StackTrace s, ConsultarCnpjParameters p) {
+    final kind = classificarFalhaGrpc(e);
+    developer.log(
+      'consultar CNPJ falhou: $kind',
+      name: 'tenant_module.clientes',
+    );
+    return switch (kind) {
+      GrpcFailureKind.rateLimited => const ConsultaCnpjLimite(),
+      GrpcFailureKind.invalidArgument => ClienteInvalido(
+        e is GrpcError ? e.message : null,
+      ),
+      GrpcFailureKind.unauthenticated => const ClientesSessaoExpirada(),
+      GrpcFailureKind.permissionDenied => const ClientesAcessoNegado(),
+      _ => const ConsultaCnpjIndisponivel(),
+    };
+  }
 }

@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'cartao_cnpj.dart';
+
 /// B10 (N11 E5) — os campos de um cliente, do jeito que a tela os edita.
 ///
 /// CNPJ, CPF e endereço são dado protegido: esta classe nunca vai para log.
@@ -22,6 +24,15 @@ class DadosCliente {
   final String cidade;
   final String uf;
 
+  /// C2 (plano 44) — e-mail da empresa.
+  final String email;
+
+  /// C2 — o retrato do cartão CNPJ gravado no servidor (somente leitura);
+  /// `null` quando nunca foi anexado.
+  final CartaoCnpj? cartao;
+  final DateTime? cartaoConsultadoEm;
+  final String cartaoFonte;
+
   const DadosCliente({
     required this.nomeFantasia,
     this.razaoSocial = '',
@@ -39,6 +50,10 @@ class DadosCliente {
     this.bairro = '',
     this.cidade = '',
     this.uf = '',
+    this.email = '',
+    this.cartao,
+    this.cartaoConsultadoEm,
+    this.cartaoFonte = '',
   });
 
   bool get pessoaFisica => tipo == 'pf';

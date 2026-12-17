@@ -403,6 +403,14 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    // C3 (plano 44) — "Buscar" o CNPJ no cadastro de cliente.
+    i.lazySingleton<ConsultarCnpjUsecase>(
+      () => ConsultarCnpjUsecase(
+        repository: ConsultarCnpjRepository(
+          datasource: ConsultarCnpjDatasource(client: _adminClient()),
+        ),
+      ),
+    );
     i.lazySingleton<ListarContatosUsecase>(
       () => ListarContatosUsecase(
         repository: ListarContatosRepository(
