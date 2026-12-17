@@ -282,6 +282,7 @@ fn replicar_erro(erro: &DbError) -> DbError {
         DbError::UniqueViolation(m) => DbError::UniqueViolation(m.clone()),
         DbError::CryptoError(m) => DbError::CryptoError(m.clone()),
         DbError::ConfigError(m) => DbError::ConfigError(m.clone()),
+        DbError::TelefoneInvalido(e) => DbError::TelefoneInvalido(*e),
     }
 }
 
