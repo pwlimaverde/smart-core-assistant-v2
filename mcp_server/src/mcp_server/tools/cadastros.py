@@ -23,7 +23,10 @@ TipoCampo = Literal["texto", "numero", "booleano", "data", "lista", "cpf", "cnpj
 
 
 def _dados_cliente(**campos: str) -> pb.DadosMyCliente:
-    return pb.DadosMyCliente(**{k: v for k, v in campos.items() if v is not None})
+    # `Any`: o DadosMyCliente tem campos que não são texto (o cartão CNPJ e a
+    # data dele, plano 44 C2); estes vêm só do servidor, nunca daqui.
+    valores: dict[str, Any] = {k: v for k, v in campos.items() if v is not None}
+    return pb.DadosMyCliente(**valores)
 
 
 def _opcoes(opcoes: list[str]) -> list[pb.OpcaoCampo]:

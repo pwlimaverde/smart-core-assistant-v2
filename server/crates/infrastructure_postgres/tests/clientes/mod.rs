@@ -2370,3 +2370,106 @@ async fn test_pergunta_da_agenda_e_sincronizacao_pendente() {
 
     tx.rollback().await.unwrap();
 }
+
+/// C2 (plano 44) — e-mail e retrato do cartão CNPJ: gravados no create; o
+/// update sem retrato não apaga o que estava; o update com retrato troca;
+/// a leitura devolve tudo; outro tenant não enxerga (RLS).
+#[tokio::test]
+async fn test_cliente_grava_email_e_retrato_do_cartao_cnpj() {
+    use infrastructure_postgres::clientes::clientes::{self as repo, DadosCliente, RetratoCnpj};
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Cartao CNPJ").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let quando = chrono::DateTime::from_timestamp_millis(1_797_471_000_000).unwrap();
+    let retrato = |razao: &str| RetratoCnpj {
+        cartao: serde_json::json!({ "razao_social": razao, "situacao_cadastral": "ATIVA" }),
+        consultado_em: quando,
+        fonte: "BrasilAPI".into(),
+    };
+    let base = DadosCliente {
+        nome_fantasia: "Empresa Cartao".into(),
+        tipo: Some("pj".into()),
+        cnpj: Some("00000000000191".into()),
+        email: Some("contato@empresa.com.br".into()),
+        cartao: Some(retrato("EMPRESA SA")),
+        ..Default::default()
+    };
+    let id = repo::criar_cliente(&mut tx, &ctx, &base).await.unwrap();
+    let lido = repo::buscar_cliente(&mut tx, &ctx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(lido.email, "contato@empresa.com.br");
+    assert_eq!(
+        lido.cartao_cnpj.as_ref().unwrap()["razao_social"],
+        "EMPRESA SA"
+    );
+    assert_eq!(lido.cartao_cnpj_em, Some(quando));
+    assert_eq!(lido.cartao_cnpj_fonte, "BrasilAPI");
+
+    // Update sem retrato (o app só editou o nome): o retrato fica.
+    let sem_retrato = DadosCliente {
+        nome_fantasia: "Empresa Cartao Editada".into(),
+        cartao: None,
+        ..base.clone()
+    };
+    assert_eq!(
+        repo::campos_alterados(&lido, &sem_retrato),
+        vec!["nome_fantasia"]
+    );
+    assert!(repo::atualizar_cliente(&mut tx, &ctx, id, &sem_retrato)
+        .await
+        .unwrap());
+    let lido = repo::buscar_cliente(&mut tx, &ctx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(lido.nome_fantasia, "Empresa Cartao Editada");
+    assert_eq!(
+        lido.cartao_cnpj.as_ref().unwrap()["razao_social"],
+        "EMPRESA SA"
+    );
+
+    // Update com retrato novo (o "Buscar" de novo): troca e conta como mudança.
+    let com_retrato = DadosCliente {
+        cartao: Some(retrato("EMPRESA NOVA SA")),
+        ..sem_retrato.clone()
+    };
+    assert_eq!(
+        repo::campos_alterados(&lido, &com_retrato),
+        vec!["cartao_cnpj"]
+    );
+    repo::atualizar_cliente(&mut tx, &ctx, id, &com_retrato)
+        .await
+        .unwrap();
+    let lido = repo::buscar_cliente(&mut tx, &ctx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        lido.cartao_cnpj.as_ref().unwrap()["razao_social"],
+        "EMPRESA NOVA SA"
+    );
+    // A listagem também traz o e-mail e o retrato.
+    let lista = repo::listar_clientes(&mut tx, &ctx, "Cartao", false, 10)
+        .await
+        .unwrap();
+    assert_eq!(lista.len(), 1);
+    assert_eq!(lista[0].email, "contato@empresa.com.br");
+    assert!(lista[0].cartao_cnpj.is_some());
+
+    // RLS: o tenant B não enxerga o cliente do A.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant Cartao CNPJ B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert!(repo::buscar_cliente(&mut tx, &ctx_b, id)
+        .await
+        .unwrap()
+        .is_none());
+
+    tx.rollback().await.unwrap();
+}
