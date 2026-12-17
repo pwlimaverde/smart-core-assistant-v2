@@ -2283,3 +2283,167 @@ async fn test_pergunta_da_agenda_e_sincronizacao_pendente() {
 
     tx.rollback().await.unwrap();
 }
+
+/// Trava do telefone canônico (17/12/2026): o repositório recusa telefone
+/// fora da forma canônica com erro claro (sem gravar), o banco recusa pelo
+/// CHECK o que escapar, e as funções SQL da limpeza dão a mesma resposta que
+/// `domain_whatsapp::telefone`. Casos reais da dev, sem dado pessoal.
+#[tokio::test]
+async fn test_trava_do_telefone_canonico() {
+    use infrastructure_postgres::integracoes::whitelist::{
+        PostgresWhiteListRepository, WhiteListRepository,
+    };
+    use infrastructure_postgres::DbError;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let lista = PostgresWhiteListRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Trava Telefone").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    // 1. Repositório: sufixo de aparelho, JID, máscara e vazio são recusados.
+    for bruto in [
+        "558899212422:66",
+        "558899212422.0:3@s.whatsapp.net",
+        "+5588999212422",
+        "",
+    ] {
+        let r = repo.salvar(&mut tx, &ctx, bruto, Some("Trava")).await;
+        assert!(
+            matches!(r, Err(DbError::TelefoneInvalido(_))),
+            "salvar aceitou {bruto:?}"
+        );
+        let r = repo.criar_manual(&mut tx, &ctx, bruto, None, None).await;
+        assert!(
+            matches!(r, Err(DbError::TelefoneInvalido(_))),
+            "criar_manual"
+        );
+        let r = lista.criar(&mut tx, &ctx, "x", bruto, None).await;
+        assert!(matches!(r, Err(DbError::TelefoneInvalido(_))), "lista");
+    }
+    // A mensagem do erro não traz o número.
+    let erro = repo
+        .salvar(&mut tx, &ctx, "558899212422:66", None)
+        .await
+        .unwrap_err();
+    assert!(!erro.to_string().contains("5588"));
+
+    // 2. O canônico passa; a outra forma do nono dígito cai no mesmo contato.
+    let sem_nove = repo
+        .salvar(&mut tx, &ctx, "558899212422", Some("Trava"))
+        .await
+        .unwrap();
+    let com_nove = repo
+        .salvar(&mut tx, &ctx, "5588999212422", None)
+        .await
+        .unwrap();
+    assert_eq!(sem_nove.id, com_nove.id);
+    // Editar o telefone também passa pela trava.
+    let edicao = infrastructure_postgres::clientes::contatos::EdicaoContato {
+        telefone: Some("558899212422:66".into()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        repo.atualizar(&mut tx, &ctx, sem_nove.id, edicao).await,
+        Err(DbError::TelefoneInvalido(_))
+    ));
+
+    // 3. Banco: o CHECK recusa o que escapar do repositório.
+    sqlx::query("SAVEPOINT trava")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let erro = sqlx::query("INSERT INTO oraculo_contato (tenant_id, telefone) VALUES ($1, $2)")
+        .bind(tenant.id)
+        .bind("558899212499:66")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        erro.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("23514"),
+        "check_violation"
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT trava")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let erro = sqlx::query(
+        "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number) VALUES ($1, 'x', $2)",
+    )
+    .bind(tenant.id)
+    .bind("558899212499@s.whatsapp.net")
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        erro.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("23514")
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT trava")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    // 4. As funções SQL da limpeza dão a resposta da regra Rust.
+    let casos: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        r#"SELECT t, telefone_canonico_legado(t), telefone_chave(telefone_canonico_legado(t))
+             FROM UNNEST(ARRAY['558899212422:66', '558899212422', '5588999212422',
+                               '558899212422.0:3@s.whatsapp.net', '123456789012345@lid',
+                               '120363000000000000@g.us', '', '(88) 9 9921-2422',
+                               'Maria']) AS t"#,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let de = |t: &str| {
+        casos
+            .iter()
+            .find(|(x, _, _)| x == t)
+            .map(|(_, c, k)| (c.clone(), k.clone()))
+            .unwrap()
+    };
+    let chave = Some("5588999212422".to_string());
+    assert_eq!(
+        de("558899212422:66"),
+        (Some("558899212422".into()), chave.clone())
+    );
+    assert_eq!(
+        de("558899212422"),
+        (Some("558899212422".into()), chave.clone())
+    );
+    assert_eq!(
+        de("5588999212422"),
+        (Some("5588999212422".into()), chave.clone())
+    );
+    assert_eq!(
+        de("558899212422.0:3@s.whatsapp.net"),
+        (Some("558899212422".into()), chave.clone())
+    );
+    assert_eq!(de("123456789012345@lid"), (None, None));
+    assert_eq!(de("120363000000000000@g.us"), (None, None));
+    assert_eq!(de(""), (None, None));
+    assert_eq!(
+        de("(88) 9 9921-2422"),
+        (Some("5588999212422".into()), chave)
+    );
+    assert_eq!(de("Maria"), (None, None));
+    // A chave SQL é a mesma da regra Rust.
+    for t in [
+        "558899212422",
+        "5588999212422",
+        "551133334444",
+        "14155550123",
+    ] {
+        let sql: String = sqlx::query_scalar("SELECT telefone_chave($1)")
+            .bind(t)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(sql, domain_whatsapp::telefone::chave(t), "{t}");
+    }
+
+    tx.rollback().await.unwrap();
+}

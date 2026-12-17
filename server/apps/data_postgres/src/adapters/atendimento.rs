@@ -1125,7 +1125,8 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, telefone = %telefone))]
+    // Telefone é dado pessoal: fica fora do span.
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn resolver_atendimento_para_contato(
         &self,
         ctx: &RequestContext,

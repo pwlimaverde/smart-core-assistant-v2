@@ -3935,9 +3935,16 @@ async fn handler_resolve_atendimento_para_contato(
         None => true,
     };
 
+    // Trava do telefone (17/12/2026): o worker já manda o número tirado do JID,
+    // mas um sufixo de aparelho (`:66`) que escape vira o contato duplicado da
+    // lista. Canonicaliza aqui; o que não for telefone segue como veio e o
+    // repositório recusa com erro claro, em vez de gravar.
+    let phone =
+        domain_whatsapp::telefone::canonico(phone, domain_whatsapp::telefone::Origem::Provedor)
+            .unwrap_or_else(|_| phone.to_string());
     let ctx = contexto_do_envelope(&env);
     match store
-        .resolver_atendimento_para_contato(&ctx, phone, push_name)
+        .resolver_atendimento_para_contato(&ctx, &phone, push_name)
         .await
     {
         Ok((contato_id, atendimento, is_new, contato_ia_ativa)) => {
@@ -6666,6 +6673,11 @@ async fn handler_upsert_contact(
         .get("phone")
         .and_then(|v| v.as_str())
         .unwrap_or("5511999999999");
+    // Trava do telefone: a forma canônica quando é telefone; o resto segue
+    // como veio, e o repositório recusa em vez de gravar.
+    let telefone =
+        &domain_whatsapp::telefone::canonico(telefone, domain_whatsapp::telefone::Origem::Provedor)
+            .unwrap_or_else(|_| telefone.to_string());
     let nome = payload_json
         .get("name")
         .and_then(|v| v.as_str())
@@ -13398,6 +13410,13 @@ mod tests_contatos_unit {
         assert_eq!(normalizar_telefone("Maria"), None);
         // Longo demais para E.164.
         assert_eq!(normalizar_telefone("1234567890123456"), None);
+        // Trava (17/12/2026): o JID colado com sufixo de aparelho vira o número,
+        // e não os 14 dígitos que juntavam o aparelho ao telefone.
+        assert_eq!(
+            normalizar_telefone("558899212422:66").as_deref(),
+            Some("558899212422")
+        );
+        assert_eq!(normalizar_telefone("123456789012345@lid"), None);
     }
 
     #[test]

@@ -93,6 +93,7 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         contact_id: Option<i32>,
     ) -> Result<WhiteList, DbError> {
         ctx.exigir_qualquer(&["operacional:admin", "tenant:admin"])?;
+        DbError::exigir_telefone_canonico(phone_number)?;
         // A-D9 (plano 44): sem contato informado, vincula ao contato do mesmo
         // telefone (com ou sem o nono dígito), se houver exatamente um.
         let contact_id = match contact_id {
@@ -188,6 +189,7 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         active: bool,
     ) -> Result<Option<WhiteList>, DbError> {
         ctx.exigir_qualquer(&["operacional:admin", "tenant:admin"])?;
+        DbError::exigir_telefone_canonico(phone_number)?;
         let row = sqlx::query_as::<_, WhiteList>(
             r#"UPDATE whatsapp_whitelist
                   SET name = $3, phone_number = $4, active = $5
@@ -321,7 +323,16 @@ pub async fn definir_para_contato(
     let Some((telefone, nome, perfil)) = contato else {
         return Ok(None);
     };
-    let telefone = telefone.unwrap_or_default();
+    // Trava do telefone: a entrada da lista guarda a forma canônica do número
+    // do contato — foi copiar o `5588…:66` de um contato legado que pôs o
+    // sufixo de aparelho na tela "Não atender". O que não for telefone (vazio,
+    // LID) não vira entrada.
+    let telefone = telefone
+        .as_deref()
+        .and_then(|t| {
+            domain_whatsapp::telefone::canonico(t, domain_whatsapp::telefone::Origem::Provedor).ok()
+        })
+        .unwrap_or_default();
 
     let (atual, atendimentos_abertos) = sqlx::query_as::<_, (bool, i64)>(concat!(
         "SELECT ",
@@ -389,6 +400,7 @@ pub async fn definir_para_contato(
                     .chars()
                     .take(100)
                     .collect();
+                DbError::exigir_telefone_canonico(&telefone)?;
                 sqlx::query(
                     r#"INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number, contact_id)
                        VALUES ($1, $2, $3, $4)"#,
