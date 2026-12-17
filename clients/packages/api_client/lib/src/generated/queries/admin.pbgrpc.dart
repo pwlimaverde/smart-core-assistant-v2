@@ -860,6 +860,34 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// B2 (plano 44) — sincronização da agenda do celular, a contagem para o
+  /// polling depois do pareamento e a resposta da pergunta. Escopo
+  /// `operacional:admin`.
+  $grpc.ResponseFuture<$0.SincronizarContatosDaAgendaResponse>
+      sincronizarContatosDaAgenda(
+    $0.SincronizarContatosDaAgendaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$sincronizarContatosDaAgenda, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ContarAgendaDaConexaoResponse> contarAgendaDaConexao(
+    $0.MyWhatsappInstanceIdRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$contarAgendaDaConexao, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ResponderPerguntaDaAgendaResponse>
+      responderPerguntaDaAgenda(
+    $0.ResponderPerguntaDaAgendaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$responderPerguntaDaAgenda, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.DefinirBotDaConversaResponse> definirBotDaConversa(
     $0.DefinirBotDaConversaRequest request, {
     $grpc.CallOptions? options,
@@ -1894,6 +1922,23 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/DesfazerImportacaoDeContatos',
       ($0.DesfazerImportacaoDeContatosRequest value) => value.writeToBuffer(),
       $0.DesfazerImportacaoDeContatosResponse.fromBuffer);
+  static final _$sincronizarContatosDaAgenda = $grpc.ClientMethod<
+          $0.SincronizarContatosDaAgendaRequest,
+          $0.SincronizarContatosDaAgendaResponse>(
+      '/smartcore.contracts.queries.AdminService/SincronizarContatosDaAgenda',
+      ($0.SincronizarContatosDaAgendaRequest value) => value.writeToBuffer(),
+      $0.SincronizarContatosDaAgendaResponse.fromBuffer);
+  static final _$contarAgendaDaConexao = $grpc.ClientMethod<
+          $0.MyWhatsappInstanceIdRequest, $0.ContarAgendaDaConexaoResponse>(
+      '/smartcore.contracts.queries.AdminService/ContarAgendaDaConexao',
+      ($0.MyWhatsappInstanceIdRequest value) => value.writeToBuffer(),
+      $0.ContarAgendaDaConexaoResponse.fromBuffer);
+  static final _$responderPerguntaDaAgenda = $grpc.ClientMethod<
+          $0.ResponderPerguntaDaAgendaRequest,
+          $0.ResponderPerguntaDaAgendaResponse>(
+      '/smartcore.contracts.queries.AdminService/ResponderPerguntaDaAgenda',
+      ($0.ResponderPerguntaDaAgendaRequest value) => value.writeToBuffer(),
+      $0.ResponderPerguntaDaAgendaResponse.fromBuffer);
   static final _$definirBotDaConversa = $grpc.ClientMethod<
           $0.DefinirBotDaConversaRequest, $0.DefinirBotDaConversaResponse>(
       '/smartcore.contracts.queries.AdminService/DefinirBotDaConversa',
@@ -3137,6 +3182,34 @@ abstract class AdminServiceBase extends $grpc.Service {
             $0.DesfazerImportacaoDeContatosRequest.fromBuffer(value),
         ($0.DesfazerImportacaoDeContatosResponse value) =>
             value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.SincronizarContatosDaAgendaRequest,
+            $0.SincronizarContatosDaAgendaResponse>(
+        'SincronizarContatosDaAgenda',
+        sincronizarContatosDaAgenda_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.SincronizarContatosDaAgendaRequest.fromBuffer(value),
+        ($0.SincronizarContatosDaAgendaResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.MyWhatsappInstanceIdRequest,
+            $0.ContarAgendaDaConexaoResponse>(
+        'ContarAgendaDaConexao',
+        contarAgendaDaConexao_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.MyWhatsappInstanceIdRequest.fromBuffer(value),
+        ($0.ContarAgendaDaConexaoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ResponderPerguntaDaAgendaRequest,
+            $0.ResponderPerguntaDaAgendaResponse>(
+        'ResponderPerguntaDaAgenda',
+        responderPerguntaDaAgenda_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ResponderPerguntaDaAgendaRequest.fromBuffer(value),
+        ($0.ResponderPerguntaDaAgendaResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.DefinirBotDaConversaRequest,
             $0.DefinirBotDaConversaResponse>(
         'DefinirBotDaConversa',
@@ -4618,6 +4691,34 @@ abstract class AdminServiceBase extends $grpc.Service {
   $async.Future<$0.DesfazerImportacaoDeContatosResponse>
       desfazerImportacaoDeContatos($grpc.ServiceCall call,
           $0.DesfazerImportacaoDeContatosRequest request);
+
+  $async.Future<$0.SincronizarContatosDaAgendaResponse>
+      sincronizarContatosDaAgenda_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.SincronizarContatosDaAgendaRequest> $request) async {
+    return sincronizarContatosDaAgenda($call, await $request);
+  }
+
+  $async.Future<$0.SincronizarContatosDaAgendaResponse>
+      sincronizarContatosDaAgenda($grpc.ServiceCall call,
+          $0.SincronizarContatosDaAgendaRequest request);
+
+  $async.Future<$0.ContarAgendaDaConexaoResponse> contarAgendaDaConexao_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.MyWhatsappInstanceIdRequest> $request) async {
+    return contarAgendaDaConexao($call, await $request);
+  }
+
+  $async.Future<$0.ContarAgendaDaConexaoResponse> contarAgendaDaConexao(
+      $grpc.ServiceCall call, $0.MyWhatsappInstanceIdRequest request);
+
+  $async.Future<$0.ResponderPerguntaDaAgendaResponse>
+      responderPerguntaDaAgenda_Pre($grpc.ServiceCall $call,
+          $async.Future<$0.ResponderPerguntaDaAgendaRequest> $request) async {
+    return responderPerguntaDaAgenda($call, await $request);
+  }
+
+  $async.Future<$0.ResponderPerguntaDaAgendaResponse> responderPerguntaDaAgenda(
+      $grpc.ServiceCall call, $0.ResponderPerguntaDaAgendaRequest request);
 
   $async.Future<$0.DefinirBotDaConversaResponse> definirBotDaConversa_Pre(
       $grpc.ServiceCall $call,

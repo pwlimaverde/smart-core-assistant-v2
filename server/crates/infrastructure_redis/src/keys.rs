@@ -50,6 +50,15 @@ pub fn chave_rate_limit(recurso: &str, id: &str) -> String {
     format!("rate_limit:{recurso}:{id}")
 }
 
+/// C1 (plano 44) — resultado da consulta de CNPJ em fonte pública.
+///
+/// Sem tenant no namespace de propósito: é dado público da empresa,
+/// compartilhado entre tenants (C-D4), e não identifica quem consultou.
+/// `v1` versiona o formato do valor gravado.
+pub fn chave_cartao_cnpj(cnpj: &str) -> String {
+    format!("cnpj:v1:{cnpj}")
+}
+
 /// `RuntimeConfig` consolidado do tenant (cascata `TenantConfig > CoreSettings`
 /// já resolvida), publicado pelo Rust e lido pelo `ia_engine`.
 ///
@@ -92,6 +101,10 @@ mod tests {
         assert_eq!(chave_refresh_familia("fam1"), "auth:refresh_family:fam1");
         assert_eq!(chave_blocklist("jti1"), "auth:blocklist:jti1");
         assert_eq!(chave_rate_limit_login("h4sh"), "auth:rate_limit:login:h4sh");
+        assert_eq!(
+            chave_cartao_cnpj("00000000000191"),
+            "cnpj:v1:00000000000191"
+        );
     }
 
     #[test]

@@ -25,8 +25,27 @@ final class IgnoradosController extends BaseController<List<NumeroIgnorado>> {
        _atualizar = atualizar,
        _remover = remover;
 
-  Future<void> carregar() =>
-      execute<IgnoradosError>(() => _listar(noParams));
+  Future<void> carregar() => execute<IgnoradosError>(() => _listar(noParams));
+
+  /// Intervalo mínimo entre duas recargas pedidas por foto que não abriu: a
+  /// URL assinada vence em 1 h, e uma lista aberta por mais tempo pede URLs
+  /// novas uma vez, sem virar laço.
+  static const intervaloRecargaPorFoto = Duration(minutes: 1);
+
+  DateTime? _ultimaRecargaPorFoto;
+
+  /// A foto de uma linha não abriu (URL vencida, storage fora): recarrega a
+  /// lista, que vem com URLs novas — no máximo uma vez por
+  /// [intervaloRecargaPorFoto]. Mesmo comportamento da lista de contatos.
+  void recarregarPorFotoQueFalhou() {
+    final agora = DateTime.now();
+    final ultima = _ultimaRecargaPorFoto;
+    if (ultima != null && agora.difference(ultima) < intervaloRecargaPorFoto) {
+      return;
+    }
+    _ultimaRecargaPorFoto = agora;
+    carregar();
+  }
 
   /// As mutações devolvem o erro em vez de emiti-lo no estado: recarregar
   /// depois de falhar apagaria da tela o motivo da falha.

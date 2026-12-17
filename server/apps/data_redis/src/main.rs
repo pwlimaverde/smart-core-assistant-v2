@@ -39,6 +39,7 @@ struct AppState {
     blocklist: std::sync::Arc<dyn ports::TokenBlocklist>,
     rate_limiter: std::sync::Arc<dyn ports::LoginRateLimiter>,
     rate_limiter_generico: std::sync::Arc<dyn ports::RateLimiter>,
+    cartao_cnpj: std::sync::Arc<dyn ports::CartaoCnpjStore>,
 }
 
 #[tokio::main]
@@ -69,6 +70,8 @@ async fn main() -> anyhow::Result<()> {
         std::sync::Arc::new(adapters::RedisLoginRateLimiter::new(redis_conn.clone()));
     let rate_limiter_generico: std::sync::Arc<dyn ports::RateLimiter> =
         std::sync::Arc::new(adapters::RedisRateLimiter::new(redis_conn.clone()));
+    let cartao_cnpj: std::sync::Arc<dyn ports::CartaoCnpjStore> =
+        std::sync::Arc::new(adapters::RedisCartaoCnpjStore::new(redis_conn.clone()));
 
     let state = AppState {
         cache,
@@ -76,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
         blocklist,
         rate_limiter,
         rate_limiter_generico,
+        cartao_cnpj,
     };
 
     // 4. Inicia o Servidor RPC síncrono nos 3 protocolos
@@ -89,7 +93,9 @@ async fn main() -> anyhow::Result<()> {
     let state_for_block = state_clone.clone();
     let state_for_is_blocked = state_clone.clone();
     let state_for_login_attempt = state_clone.clone();
-    let state_for_rate_limit_attempt = state_clone;
+    let state_for_rate_limit_attempt = state_clone.clone();
+    let state_for_obter_cnpj = state_clone.clone();
+    let state_for_gravar_cnpj = state_clone;
 
     let server = transport::Server::from_env("DATA_REDIS")
         .route("GetCache", move |env| {
@@ -141,6 +147,18 @@ async fn main() -> anyhow::Result<()> {
             Box::pin(async move {
                 handler_register_rate_limit_attempt(state.rate_limiter_generico.as_ref(), env).await
             })
+        })
+        .route("ObterCartaoCnpj", move |env| {
+            let state = state_for_obter_cnpj.clone();
+            Box::pin(
+                async move { handler_obter_cartao_cnpj(state.cartao_cnpj.as_ref(), env).await },
+            )
+        })
+        .route("GravarCartaoCnpj", move |env| {
+            let state = state_for_gravar_cnpj.clone();
+            Box::pin(
+                async move { handler_gravar_cartao_cnpj(state.cartao_cnpj.as_ref(), env).await },
+            )
         });
 
     tracing::info!("Servidor RPC do data_redis configurado e pronto.");
@@ -494,6 +512,82 @@ async fn handler_register_rate_limit_attempt(
     }
 }
 
+/// C1 (plano 44) — o CNPJ do payload, se tiver o formato (14 caracteres
+/// `0-9`/`A-Z`, já normalizado por quem chama). Recusar o resto impede que a
+/// rota vire um cache genérico de chaves arbitrárias.
+fn cnpj_do_payload(payload: &serde_json::Value) -> Option<&str> {
+    payload.get("cnpj").and_then(|v| v.as_str()).filter(|c| {
+        c.len() == 14
+            && c.bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+    })
+}
+
+/// C1 — lê o resultado da consulta de CNPJ em cache. Reply: `{ valor }`, com
+/// `null` em cache miss (miss não é erro: a borda consulta a fonte).
+async fn handler_obter_cartao_cnpj(store: &dyn ports::CartaoCnpjStore, env: Envelope) -> Envelope {
+    let payload: serde_json::Value =
+        serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
+    let Some(cnpj) = cnpj_do_payload(&payload) else {
+        return erro(
+            &env,
+            "ObterCartaoCnpjReply",
+            error_core::AppError::Validation("cnpj inválido".to_string()),
+        );
+    };
+    match store.obter(cnpj).await {
+        Ok(valor) => ok_reply(
+            &env,
+            "ObterCartaoCnpjReply",
+            serde_json::json!({ "valor": valor }),
+        ),
+        Err(e) => erro(
+            &env,
+            "ObterCartaoCnpjReply",
+            error_core::AppError::Cache(e.to_string()),
+        ),
+    }
+}
+
+/// C1 — grava o resultado da consulta de CNPJ. Payload: `{ cnpj, valor, ttl_s }`;
+/// `valor` é texto (JSON opaco) de até 64 KB e o TTL vai de 1 s a 31 dias.
+async fn handler_gravar_cartao_cnpj(store: &dyn ports::CartaoCnpjStore, env: Envelope) -> Envelope {
+    const TTL_MAXIMO_S: u64 = 31 * 24 * 3600;
+    let payload: serde_json::Value =
+        serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
+    let cnpj = cnpj_do_payload(&payload);
+    let valor = payload.get("valor").and_then(|v| v.as_str());
+    let ttl = payload.get("ttl_s").and_then(|v| v.as_u64()).unwrap_or(0);
+    let (Some(cnpj), Some(valor)) = (cnpj, valor) else {
+        return erro(
+            &env,
+            "GravarCartaoCnpjReply",
+            error_core::AppError::Validation("cnpj e valor são obrigatórios".to_string()),
+        );
+    };
+    if valor.len() > infrastructure_redis::TAMANHO_MAXIMO_CARTAO_CNPJ
+        || !(1..=TTL_MAXIMO_S).contains(&ttl)
+    {
+        return erro(
+            &env,
+            "GravarCartaoCnpjReply",
+            error_core::AppError::Validation("valor ou ttl fora do limite".to_string()),
+        );
+    }
+    match store.gravar(cnpj, valor, ttl).await {
+        Ok(()) => ok_reply(
+            &env,
+            "GravarCartaoCnpjReply",
+            serde_json::json!({ "status": "success" }),
+        ),
+        Err(e) => erro(
+            &env,
+            "GravarCartaoCnpjReply",
+            error_core::AppError::Cache(e.to_string()),
+        ),
+    }
+}
+
 /// Testes unitários dos handlers via ports `mockall` (SEM Redis). Rodam no caminho
 /// rápido `--bins` sem túnel. A cobertura de Redis real vive nos testes de integração
 /// de `crates/infrastructure_redis/`.
@@ -501,8 +595,8 @@ async fn handler_register_rate_limit_attempt(
 mod tests {
     use super::*;
     use crate::ports::{
-        MockCacheStore, MockLoginRateLimiter, MockRateLimiter, MockRefreshTokenPort,
-        MockTokenBlocklist,
+        MockCacheStore, MockCartaoCnpjStore, MockLoginRateLimiter, MockRateLimiter,
+        MockRefreshTokenPort, MockTokenBlocklist,
     };
     use infrastructure_redis::{RedisError, RegistroRefresh};
 
@@ -980,5 +1074,109 @@ mod tests {
 
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert!(resp.error.is_some());
+    }
+
+    /// C1 — cache miss do cartão CNPJ é resposta com `valor: null`, não erro.
+    #[tokio::test]
+    async fn obter_cartao_cnpj_miss_responde_nulo() {
+        let mut store = MockCartaoCnpjStore::new();
+        store
+            .expect_obter()
+            .withf(|c| c == "00000000000191")
+            .times(1)
+            .returning(|_| Ok(None));
+        let env = envelope_com_payload(
+            "ObterCartaoCnpj",
+            serde_json::json!({ "cnpj": "00000000000191" }),
+        );
+
+        let resp = handler_obter_cartao_cnpj(&store, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert!(body["valor"].is_null());
+    }
+
+    /// C1 — cache hit devolve o JSON gravado, como texto.
+    #[tokio::test]
+    async fn obter_cartao_cnpj_hit_devolve_o_texto() {
+        let mut store = MockCartaoCnpjStore::new();
+        store
+            .expect_obter()
+            .returning(|_| Ok(Some(r#"{"encontrado":true}"#.to_string())));
+        let env = envelope_com_payload(
+            "ObterCartaoCnpj",
+            serde_json::json!({ "cnpj": "00000000E08G12" }),
+        );
+
+        let resp = handler_obter_cartao_cnpj(&store, env).await;
+
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["valor"], r#"{"encontrado":true}"#);
+    }
+
+    /// C1 — chave fora do formato de CNPJ é recusada antes do Redis: a rota
+    /// não vira cache genérico.
+    #[tokio::test]
+    async fn cartao_cnpj_recusa_chave_fora_do_formato() {
+        let mut store = MockCartaoCnpjStore::new();
+        store.expect_obter().times(0);
+        store.expect_gravar().times(0);
+        for cnpj in [
+            "",
+            "123",
+            "00.000.000/0001-91",
+            "tenant:x:flow_permissions:1",
+            "00000000e08g12",
+        ] {
+            let env = envelope_com_payload("ObterCartaoCnpj", serde_json::json!({ "cnpj": cnpj }));
+            assert_eq!(
+                handler_obter_cartao_cnpj(&store, env).await.kind,
+                MessageKind::Error as i32,
+                "{cnpj}"
+            );
+        }
+        let env = envelope_com_payload(
+            "GravarCartaoCnpj",
+            serde_json::json!({ "cnpj": "123", "valor": "{}", "ttl_s": 60 }),
+        );
+        assert_eq!(
+            handler_gravar_cartao_cnpj(&store, env).await.kind,
+            MessageKind::Error as i32
+        );
+    }
+
+    /// C1 — grava com o TTL pedido; TTL zero, acima de 31 dias ou valor grande
+    /// demais são recusados.
+    #[tokio::test]
+    async fn gravar_cartao_cnpj_valida_ttl_e_tamanho() {
+        let mut store = MockCartaoCnpjStore::new();
+        store
+            .expect_gravar()
+            .withf(|c, v, t| c == "00000000000191" && v == "{}" && *t == 2_592_000)
+            .times(1)
+            .returning(|_, _, _| Ok(()));
+        let ok = envelope_com_payload(
+            "GravarCartaoCnpj",
+            serde_json::json!({ "cnpj": "00000000000191", "valor": "{}", "ttl_s": 2_592_000 }),
+        );
+        assert_eq!(
+            handler_gravar_cartao_cnpj(&store, ok).await.kind,
+            MessageKind::Reply as i32
+        );
+
+        let grande = "x".repeat(infrastructure_redis::TAMANHO_MAXIMO_CARTAO_CNPJ + 1);
+        for payload in [
+            serde_json::json!({ "cnpj": "00000000000191", "valor": "{}", "ttl_s": 0 }),
+            serde_json::json!({ "cnpj": "00000000000191", "valor": "{}", "ttl_s": 40 * 24 * 3600 }),
+            serde_json::json!({ "cnpj": "00000000000191", "valor": grande, "ttl_s": 60 }),
+            serde_json::json!({ "cnpj": "00000000000191", "ttl_s": 60 }),
+        ] {
+            let env = envelope_com_payload("GravarCartaoCnpj", payload);
+            assert_eq!(
+                handler_gravar_cartao_cnpj(&store, env).await.kind,
+                MessageKind::Error as i32
+            );
+        }
     }
 }

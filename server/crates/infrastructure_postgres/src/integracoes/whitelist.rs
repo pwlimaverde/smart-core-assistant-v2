@@ -16,6 +16,27 @@ pub struct WhiteList {
     pub created_at: DateTime<Utc>,
 }
 
+/// Uma entrada da lista com a foto do contato dela, para a tela "Não atender".
+///
+/// A foto é a do contato ligado (`contact_id`) ou, sem vínculo, a do contato
+/// vivo com o mesmo telefone em qualquer forma (com ou sem o nono dígito) — a
+/// mesma regra do selo da lista de contatos. `foto_perfil` é a chave do R2
+/// (`contatos/…`); quem assina a URL é o `runtime_api`, como na lista de
+/// contatos. Sem contato ou sem foto, os três campos vêm vazios e a tela mostra
+/// as iniciais.
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
+pub struct EntradaComFoto {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub entrada: WhiteList,
+    /// O contato de quem a foto é (o ligado ou o achado pelo telefone).
+    pub foto_contato_id: Option<i32>,
+    pub foto_perfil: Option<String>,
+    /// Última verificação da foto no provedor: a tela pede a sincronização de
+    /// quem nunca foi verificado, como a lista de contatos.
+    pub foto_verificada_em: Option<DateTime<Utc>>,
+}
+
 #[async_trait]
 pub trait WhiteListRepository: Send + Sync {
     async fn criar(
@@ -45,12 +66,13 @@ pub trait WhiteListRepository: Send + Sync {
     ///
     /// A tela precisa dos inativos: desligar é como se volta a atender alguém
     /// sem perder o registro de que ele já esteve fora. `listar_ativas` é da
-    /// ingestão, que só se importa com quem está valendo agora.
+    /// ingestão, que só se importa com quem está valendo agora. Cada entrada
+    /// traz a foto do contato dela ([`EntradaComFoto`]).
     async fn listar_todas(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         ctx: &RequestContext,
-    ) -> Result<Vec<WhiteList>, DbError>;
+    ) -> Result<Vec<EntradaComFoto>, DbError>;
 
     /// P7 — renomeia, corrige o número ou liga/desliga a regra.
     ///
@@ -164,13 +186,28 @@ impl WhiteListRepository for PostgresWhiteListRepository {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         ctx: &RequestContext,
-    ) -> Result<Vec<WhiteList>, DbError> {
+    ) -> Result<Vec<EntradaComFoto>, DbError> {
         ctx.exigir_qualquer(&["operacional:read", "operacional:admin", "tenant:admin"])?;
-        let rows = sqlx::query_as::<_, WhiteList>(
-            r#"SELECT id, tenant_id, contact_id, name, phone_number, active, created_at
-               FROM whatsapp_whitelist
-               WHERE tenant_id = $1 AND excluido_em IS NULL
-               ORDER BY active DESC, name"#,
+        // A foto vem do contato ligado; sem vínculo, do contato vivo com o
+        // mesmo telefone (ou a variante do nono dígito). `LEFT JOIN LATERAL`
+        // com `LIMIT 1`: no máximo um contato por entrada, o ligado primeiro.
+        let rows = sqlx::query_as::<_, EntradaComFoto>(
+            r#"SELECT w.id, w.tenant_id, w.contact_id, w.name, w.phone_number,
+                      w.active, w.created_at,
+                      f.id AS foto_contato_id, f.foto_perfil, f.foto_verificada_em
+                 FROM whatsapp_whitelist w
+                 LEFT JOIN LATERAL (
+                      SELECT c.id, c.foto_perfil, c.foto_verificada_em
+                        FROM oraculo_contato c
+                       WHERE c.tenant_id = w.tenant_id
+                         AND c.excluido_em IS NULL
+                         AND (c.id = w.contact_id
+                              OR c.telefone = w.phone_number
+                              OR c.telefone = telefone_variante(w.phone_number))
+                       ORDER BY COALESCE(c.id = w.contact_id, FALSE) DESC, c.id
+                       LIMIT 1) f ON TRUE
+                WHERE w.tenant_id = $1 AND w.excluido_em IS NULL
+                ORDER BY w.active DESC, w.name"#,
         )
         .bind(ctx.tenant_id)
         .fetch_all(&mut **tx)

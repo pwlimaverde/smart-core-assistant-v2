@@ -72,7 +72,10 @@ void main() {
     // Desligar é como se volta a atender alguém sem perder o registro de que
     // ele esteve fora. Se a listagem escondesse os inativos, religar a regra
     // exigiria cadastrar o número de novo.
-    listaResponde([item(), item(id: 2, telefone: '5511888888888', ativo: false)]);
+    listaResponde([
+      item(),
+      item(id: 2, telefone: '5511888888888', ativo: false),
+    ]);
 
     final res = await ListarIgnoradosUsecase(
       repository: ListarIgnoradosRepository(
@@ -85,6 +88,43 @@ void main() {
     expect(itens.map((i) => i.ativo), [true, false]);
   });
 
+  test('a foto e o contato do número chegam ao domínio', () async {
+    listaResponde([
+      item()
+        ..fotoUrl = 'https://r2.exemplo/contatos/7/avatar.jpg?sig=1'
+        ..contatoId = 7,
+      item(id: 2, telefone: '5511888888888'),
+    ]);
+
+    final res = await ListarIgnoradosUsecase(
+      repository: ListarIgnoradosRepository(
+        datasource: ListarIgnoradosDatasource(client: client),
+      ),
+    )(noParams);
+
+    final itens = (res as Success<List<NumeroIgnorado>, IgnoradosError>).value;
+    expect(
+      itens.first.fotoUrl,
+      'https://r2.exemplo/contatos/7/avatar.jpg?sig=1',
+    );
+    expect(itens.first.contatoId, 7);
+    expect(itens.last.fotoUrl, isEmpty);
+    expect(itens.last.contatoId, 0);
+  });
+
+  test('foto que não abre recarrega a lista uma vez só', () async {
+    listaResponde([item()]);
+    final c = controller();
+
+    c.recarregarPorFotoQueFalhou();
+    c.recarregarPorFotoQueFalhou();
+    await Future<void>.delayed(Duration.zero);
+
+    // A segunda falha dentro do intervalo não pede outra lista: nada de laço.
+    verify(() => client.listMyNumerosIgnorados(any())).called(1);
+    await c.close();
+  });
+
   test('criar manda número e nome e recarrega a lista', () async {
     listaResponde([item()]);
     when(() => client.criarNumeroIgnorado(any())).thenAnswer(
@@ -95,9 +135,9 @@ void main() {
     final erro = await c.criar(nome: 'Contador', telefone: '5511999999999');
 
     expect(erro, isNull);
-    final enviado = verify(
-      () => client.criarNumeroIgnorado(captureAny()),
-    ).captured.single as proto.CriarNumeroIgnoradoRequest;
+    final enviado =
+        verify(() => client.criarNumeroIgnorado(captureAny())).captured.single
+            as proto.CriarNumeroIgnoradoRequest;
     expect(enviado.telefone, '5511999999999');
     expect(enviado.nome, 'Contador');
     // Recarregou: a lista na tela precisa mostrar o que acabou de entrar.
@@ -108,9 +148,9 @@ void main() {
   test('número repetido vira recusa com a mensagem do servidor', () async {
     // O par (tenant, telefone) é único; repetir o número é o erro mais comum
     // desta tela, e a mensagem precisa dizer isso em vez de "algo deu errado".
-    when(() => client.criarNumeroIgnorado(any())).thenThrow(
-      proto.GrpcError.alreadyExists('Este número já está na lista'),
-    );
+    when(
+      () => client.criarNumeroIgnorado(any()),
+    ).thenThrow(proto.GrpcError.alreadyExists('Este número já está na lista'));
     final c = controller();
 
     final erro = await c.criar(nome: '', telefone: '5511999999999');
@@ -124,9 +164,8 @@ void main() {
     // Alternar manda o registro inteiro: mandar só o `ativo` apagaria o nome,
     // porque o servidor grava os três campos de uma vez.
     listaResponde([item(ativo: false)]);
-    when(() => client.atualizarNumeroIgnorado(any())).thenAnswer(
-      (_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)),
-    );
+    when(() => client.atualizarNumeroIgnorado(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     final c = controller();
 
     final erro = await c.atualizar(
@@ -137,9 +176,11 @@ void main() {
     );
 
     expect(erro, isNull);
-    final enviado = verify(
-      () => client.atualizarNumeroIgnorado(captureAny()),
-    ).captured.single as proto.AtualizarNumeroIgnoradoRequest;
+    final enviado =
+        verify(() => client.atualizarNumeroIgnorado(captureAny()))
+                .captured
+                .single
+            as proto.AtualizarNumeroIgnoradoRequest;
     expect(enviado.nome, 'Contador');
     expect(enviado.telefone, '5511999999999');
     expect(enviado.ativo, isFalse);
@@ -148,17 +189,16 @@ void main() {
 
   test('remover manda o id e recarrega', () async {
     listaResponde([]);
-    when(() => client.removerNumeroIgnorado(any())).thenAnswer(
-      (_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)),
-    );
+    when(() => client.removerNumeroIgnorado(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     final c = controller();
 
     final erro = await c.remover(7);
 
     expect(erro, isNull);
-    final enviado = verify(
-      () => client.removerNumeroIgnorado(captureAny()),
-    ).captured.single as proto.NumeroIgnoradoIdRequest;
+    final enviado =
+        verify(() => client.removerNumeroIgnorado(captureAny())).captured.single
+            as proto.NumeroIgnoradoIdRequest;
     expect(enviado.id, 7);
     await c.close();
   });

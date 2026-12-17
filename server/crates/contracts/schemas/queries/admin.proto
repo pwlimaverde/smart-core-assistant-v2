@@ -1682,6 +1682,9 @@ service AdminService {
   rpc DefinirMyClienteAtivo(DefinirMyClienteAtivoRequest) returns (SimpleOkResponse);
   rpc ListMyContatosDoCliente(MyClienteIdRequest) returns (ListMyContatosDoClienteResponse);
   rpc VincularMyContatoCliente(VincularMyContatoClienteRequest) returns (SimpleOkResponse);
+  // C1 (plano 44) — dados públicos da empresa pelo CNPJ (BrasilAPI, Minha
+  // Receita, CNPJá), com cache de 30 dias e limite por tenant. Sem QSA.
+  rpc ConsultarCnpj(ConsultarCnpjRequest) returns (ConsultarCnpjResponse);
 
   // N9 E13 — o catalogo de campos do cartao, por tenant.
   rpc ListMyCampos(ListMyCamposRequest) returns (ListMyCamposResponse);
@@ -2258,6 +2261,14 @@ message DadosMyCliente {
   string uf = 16;
   string cargo_responsavel = 17;
   repeated string campos_pela_ia = 18; // campos que a IA preencheu a partir da conversa
+  // C2 (plano 44) — e-mail da empresa (editável).
+  string email = 19;
+  // C2 — o retrato do cartão CNPJ, SOMENTE LEITURA: gravado pelo servidor a
+  // partir do cache da consulta (ConsultarCnpj), nunca do que o app envia.
+  // Ausente quando o cliente nunca anexou o cartão.
+  CartaoCnpj cartao = 20;
+  int64 cartao_consultado_em = 21;   // ms; a data da consulta à fonte
+  string cartao_fonte = 22;          // rótulo da fonte (BrasilAPI…)
 }
 
 message MyCliente {
@@ -2279,6 +2290,9 @@ message ListMyClientesResponse {
 
 message CreateMyClienteRequest {
   DadosMyCliente dados = 1;
+  // C2 — grava o retrato do cartão CNPJ (do cache do servidor). Falhar em
+  // obter o cartão nunca impede o cadastro.
+  bool anexar_cartao_cnpj = 2;
 }
 
 message MyClienteResponse {
@@ -2288,6 +2302,8 @@ message MyClienteResponse {
 message UpdateMyClienteRequest {
   int32 id = 1;
   DadosMyCliente dados = 2;
+  // C2 — como no create. Sem ele, o retrato gravado antes fica como está.
+  bool anexar_cartao_cnpj = 3;
 }
 
 message DefinirMyClienteAtivoRequest {
@@ -2297,6 +2313,49 @@ message DefinirMyClienteAtivoRequest {
 
 message MyClienteIdRequest {
   int32 id = 1;
+}
+
+// --- C1 (plano 44): consulta de CNPJ em fonte pública ---
+// O CNPJ de MEI identifica a pessoa: nunca em log nem na auditoria.
+message ConsultarCnpjRequest {
+  string cnpj = 1;      // com ou sem máscara; numérico ou alfanumérico
+  bool atualizar = 2;   // ignora o cache (no máximo 1 vez por CNPJ por dia)
+}
+
+// Os dados públicos da empresa, somente leitura. Sem QSA (sócios): nome de
+// sócio é dado pessoal e a finalidade cadastral não precisa dele.
+message CartaoCnpj {
+  string razao_social = 1;
+  string nome_fantasia = 2;
+  string situacao_cadastral = 3;      // ATIVA, BAIXADA, INAPTA, SUSPENSA, NULA
+  string data_situacao = 4;           // AAAA-MM-DD
+  string cnae_principal = 5;          // só dígitos (6422100)
+  string cnae_principal_descricao = 6;
+  repeated string cnaes_secundarios = 7; // "código — descrição"
+  string porte = 8;
+  string natureza_juridica = 9;
+  string data_abertura = 10;          // AAAA-MM-DD
+  string capital_social = 11;         // decimal com ponto (120000000000.00)
+  string cep = 12;
+  string logradouro = 13;
+  string numero = 14;
+  string complemento = 15;
+  string bairro = 16;
+  string cidade = 17;
+  string uf = 18;
+  string telefone = 19;               // só dígitos, com DDD
+  string email = 20;
+}
+
+message ConsultarCnpjResponse {
+  bool encontrado = 1;
+  CartaoCnpj cartao = 2;
+  string fonte = 3;                   // rótulo legível (BrasilAPI…)
+  int64 consultado_em = 4;            // ms; a data da consulta original
+  bool do_cache = 5;
+  string observacoes_sugeridas = 6;   // bloco com fonte e data (C-D7)
+  string aviso = 7;                   // situação diferente de ATIVA (aviso, não bloqueio)
+  string ramo_sugerido = 8;           // CNAE principal formatado + descrição
 }
 
 message ContatoDoCliente {
@@ -2656,6 +2715,13 @@ message MyNumeroIgnorado {
   string telefone = 3;
   bool ativo = 4;
   int64 criado_em = 5;
+  // URL assinada (TTL de 3600 s) da foto do contato da entrada — o ligado a
+  // ela ou, sem vínculo, o do mesmo telefone. É a mesma foto da lista de
+  // contatos. Vazia sem contato, sem foto ou com o storage fora do ar: o app
+  // mostra as iniciais.
+  string foto_url = 6;
+  // O contato de quem é a foto; 0 quando a entrada não tem contato.
+  int32 contato_id = 7;
 }
 
 // Traz também os inativos: desligar um número é a forma de voltar a atender

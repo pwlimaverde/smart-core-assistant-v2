@@ -94,6 +94,7 @@ dependencies = [
  "bytes",
  "chrono",
  "contracts",
+ "domain_clientes",
  "error_core",
  "jsonwebtoken",
  "observability",
@@ -1335,6 +1336,11 @@ dependencies = [
 [[package]]
 name = "domain_clientes"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "domain_contatos"
@@ -2224,6 +2230,20 @@ dependencies = [
  "hashbrown 0.17.1",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "infrastructure_cnpj"
+version = "0.1.0"
+dependencies = [
+ "application",
+ "async-trait",
+ "domain_clientes",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -3588,15 +3608,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "application",
+ "async-trait",
  "bytes",
  "chrono",
  "contracts",
+ "domain_clientes",
  "domain_contatos",
  "error_core",
  "futures-util",
  "hex",
  "http",
  "ia_client",
+ "infrastructure_cnpj",
  "infrastructure_email",
  "infrastructure_redis",
  "infrastructure_storage",

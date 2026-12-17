@@ -5,3 +5,8 @@ edition = "2021"
 
 # Regras puras do cadastro de clientes (plano 44): sem I/O, sem banco, sem rede.
 [dependencies]
+serde  = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
