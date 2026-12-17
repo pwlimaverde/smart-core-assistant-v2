@@ -761,6 +761,8 @@ def ao_evento(entrada: dict) -> str:
                 s["tentativas"] = s.get("tentativas") or 0
                 s["cwd_projeto"] = pai.get("cwd_projeto") or pai.get("cwd")
                 s["origem"] = origem
+                # Nome da sessão par: é por ele, não pelo ID, que o SendMessage a alcança.
+                s["origem_nome"] = pai.get("nome")
                 s["situacao"] = "retomando"
                 s["retomada_iniciada_em"] = iso(agora())
             sessoes[sid] = s
@@ -866,8 +868,7 @@ def instrucao(
         # Sessão nascida de um fork (nova tentativa no lugar): o dono segue na original.
         pai = s.get("origem")
         envio = (
-            f' Envie-o também à sessão {pai} com SendMessage (to: "{pai}"), com a primeira linha dizendo '
-            "que é o resultado da retomada automática, para o dono vê-lo lá."
+            f" Envie-o também à sessão {pai} {_como_enviar(pai, s.get('origem_nome'))}"
             if pai
             else ""
         )
@@ -887,9 +888,30 @@ def instrucao(
         "e passe o contexto"
         + (f" (o transcript deles fica em {subagentes})" if subagentes else "")
         + ". Ao terminar, entregue o relatório final normalmente e envie-o também à sessão original "
-        f'com SendMessage (to: "{origem}"), com a primeira linha dizendo que é o resultado da retomada '
-        "automática, para o dono vê-lo lá."
+        + _como_enviar(origem, nome)
     ) + bloco
+
+
+def _como_enviar(sid: str, nome: str | None) -> str:
+    """Como mandar o relatório à sessão original (caso de 16/12: três envios recusados).
+
+    O SendMessage alcança outra sessão pelo NOME que ela tem em `ListAgents`
+    ("Peer sessions"), não pelo ID: `to: "<id>"` volta "No agent named ... is
+    reachable". Quem envia é a sessão principal da retomada; os subagentes
+    devolvem o relatório a ela.
+    """
+    alvo = nome or sid
+    texto = (
+        f'com SendMessage (to: "{alvo}"), você mesmo e não os subagentes (eles devolvem o relatório a '
+        "você), com a primeira linha dizendo que é o resultado da retomada automática, para o dono vê-lo "
+        "lá. Outra sessão é endereçada pelo nome que aparece em ListAgents (\"Peer sessions\"), não pelo ID"
+    )
+    if nome:
+        texto += f" ({sid})"
+    return (
+        texto + "; se o envio for recusado, rode ListAgents, use o nome da sessão par listada e tente de "
+        "novo, e só então diga no relatório que não conseguiu entregar."
+    )
 
 
 def _proj(s: dict) -> str | None:
@@ -1067,8 +1089,10 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
             f"({'em sessão nova, a original segue aberta' if fork else 'na própria sessão'}; "
             f"tentativa {s['tentativas']}/{cfg['max_tentativas']}).",
         )
-        copia = dict(s)
         nome = str(viva.get("name") or "")[:80] if viva else ""
+        if nome:
+            s["nome"] = nome  # a sessão do fork herda (ao_evento) para endereçar o relatório
+        copia = dict(s)
         execucoes = execucoes_para_retomar(s)
         copia["_execucoes"] = execucoes
         enviar = [str(e["slug"]) for e in execucoes if e.get("slug")]
@@ -1082,6 +1106,14 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
     if faltam:
         resultado = dict(resultado, ok=False, motivo="execucoes_nao_encaminhadas", nao_encaminhadas=faltam)
     parados = sem_avanco(antes, inicio_retomada) if resultado["ok"] else []
+    # Fork: o relatório chegou à sessão original? Sem mensagem nova no transcript
+    # dela, o dono não viu nada lá (caso de 16/12); o aviso diz isso.
+    nao_entregue = (
+        resultado["ok"]
+        and fork
+        and bool(copia.get("transcript"))
+        and not transcript_avancou(copia.get("transcript"), inicio_retomada or agora())
+    )
 
     with estado_travado() as estado:
         s = estado["sessoes"].get(sid) or {k: v for k, v in copia.items() if k != "_execucoes"}
@@ -1115,6 +1147,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
         faltam = resultado.get("nao_encaminhadas") or []
         if faltam:
             registrar_log("execucoes_nao_encaminhadas", sessao=curto(sid), slugs=faltam)
+        if nao_entregue:
+            registrar_log("relatorio_nao_entregue", sessao=curto(sid), destino=curto(destino_sid))
         if destino is not None:
             # Fork: a sessão nova carrega a tarefa (os ganchos dela já registraram).
             s["situacao"] = "continuada"
@@ -1146,6 +1180,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
             msg = f"retomada automática da sessão {curto(sid)} terminou às {hora_local(agora())}"
             if destino is not None:
                 msg += f" na sessão {destino_sid} (`claude --resume {destino_sid}` para ver)"
+            if nao_entregue:
+                msg += ". O relatório NÃO chegou à sessão original (nenhuma mensagem nova nela)"
             msg += f". Resumo: {texto or '(sem texto)'}"
             if parados:
                 msg += (
