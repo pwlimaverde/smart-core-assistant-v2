@@ -2374,7 +2374,9 @@ async fn test_trava_do_telefone_canonico() {
         "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number) VALUES ($1, 'x', $2)",
     )
     .bind(tenant.id)
-    .bind("558899212499@s.whatsapp.net")
+    // Sufixo de aparelho cabe no VARCHAR(20) da coluna: assim é o CHECK
+    // (23514), e não o tamanho (22001), quem recusa.
+    .bind("558899212499:66")
     .execute(&mut *tx)
     .await
     .unwrap_err();
