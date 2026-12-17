@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:operacional_module/operacional_module.dart'
+    show AvatarDoContato;
 import 'package:tenant_module/src/features/conexoes/data/datasources/conexoes_datasources.dart';
 import 'package:tenant_module/src/features/conexoes/data/repositories/conexoes_repositories.dart';
 import 'package:tenant_module/src/features/conexoes/domain/usecases/conexoes_usecases.dart';
@@ -66,8 +68,7 @@ void main() {
   group('IgnoradosPage', () {
     void registrar(List<proto.MyNumeroIgnorado> itens) {
       when(() => client.listMyNumerosIgnorados(any())).thenAnswer(
-        (_) =>
-            respostaGrpc(proto.ListMyNumerosIgnoradosResponse(itens: itens)),
+        (_) => respostaGrpc(proto.ListMyNumerosIgnoradosResponse(itens: itens)),
       );
       getIt.registerSingleton<IgnoradosController>(
         IgnoradosController(
@@ -120,22 +121,62 @@ void main() {
       expect(find.text('Contador'), findsOneWidget);
     });
 
+    // A mesma foto da lista de contatos: a URL assinada que o servidor manda
+    // vai ao avatar; sem contato (URL vazia), as iniciais. Em teste o
+    // `Image.network` sempre falha e cai nas iniciais.
+    testWidgets('mostra a foto do contato, ou as iniciais sem foto', (
+      tester,
+    ) async {
+      const foto =
+          'https://r2.exemplo/contatos/7/avatar-aaaa1111.jpg?X-Amz-Signature=1';
+      registrar([
+        proto.MyNumeroIgnorado(
+          id: 1,
+          nome: 'Maria Silva',
+          telefone: '5511999999999',
+          ativo: true,
+          criadoEm: Int64(DateTime(2026, 9, 1).millisecondsSinceEpoch),
+          fotoUrl: foto,
+          contatoId: 7,
+        ),
+        proto.MyNumeroIgnorado(
+          id: 2,
+          nome: 'Fornecedor',
+          telefone: '5511888888888',
+          ativo: false,
+          criadoEm: Int64(DateTime(2026, 9, 1).millisecondsSinceEpoch),
+        ),
+      ]);
+      await montar(tester, const IgnoradosPage());
+
+      final avatares = tester
+          .widgetList<AvatarDoContato>(find.byType(AvatarDoContato))
+          .toList();
+      expect(avatares, hasLength(2));
+      expect(avatares.first.fotoUrl, foto);
+      expect(avatares.last.fotoUrl, isEmpty);
+      expect(find.text('MS'), findsOneWidget);
+      expect(find.text('F'), findsOneWidget);
+      // O estado da regra continua visível no selo do avatar.
+      expect(find.byIcon(Icons.block), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    });
+
     testWidgets('o interruptor desliga a regra mantendo o cadastro', (
       tester,
     ) async {
       registrar([item()]);
-      when(
-        () => client.atualizarNumeroIgnorado(any()),
-      ).thenAnswer((_) => respostaGrpc(ok));
+      when(() => client.atualizarNumeroIgnorado(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
       await montar(tester, const IgnoradosPage());
 
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.atualizarNumeroIgnorado(captureAny()),
-              ).captured.single
+          verify(() => client.atualizarNumeroIgnorado(captureAny()))
+                  .captured
+                  .single
               as proto.AtualizarNumeroIgnoradoRequest;
       expect(enviado.ativo, isFalse);
       expect(enviado.nome, 'Contador');
@@ -179,9 +220,8 @@ void main() {
 
     testWidgets('editar reaproveita o cadastro e salva', (tester) async {
       registrar([item()]);
-      when(
-        () => client.atualizarNumeroIgnorado(any()),
-      ).thenAnswer((_) => respostaGrpc(ok));
+      when(() => client.atualizarNumeroIgnorado(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
       await montar(tester, const IgnoradosPage());
 
       await tester.tap(find.byTooltip('Editar'));
@@ -191,9 +231,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.atualizarNumeroIgnorado(captureAny()),
-              ).captured.single
+          verify(() => client.atualizarNumeroIgnorado(captureAny()))
+                  .captured
+                  .single
               as proto.AtualizarNumeroIgnoradoRequest;
       expect(enviado.nome, 'Contabilidade');
       expect(enviado.ativo, isTrue);
@@ -201,9 +241,8 @@ void main() {
 
     testWidgets('remover pede confirmação', (tester) async {
       registrar([item()]);
-      when(
-        () => client.removerNumeroIgnorado(any()),
-      ).thenAnswer((_) => respostaGrpc(ok));
+      when(() => client.removerNumeroIgnorado(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
       await montar(tester, const IgnoradosPage());
 
       await tester.tap(find.byTooltip('Remover da lista'));
@@ -330,12 +369,10 @@ void main() {
           ),
         ),
       );
-      when(
-        () => client.listMyAtendentes(any()),
-      ).thenAnswer((_) => respostaGrpc(proto.ListMyAtendentesResponse()));
-      when(
-        () => client.definirDepartamentoDaConexao(any()),
-      ).thenAnswer((_) => respostaGrpc(ok));
+      when(() => client.listMyAtendentes(any()))
+          .thenAnswer((_) => respostaGrpc(proto.ListMyAtendentesResponse()));
+      when(() => client.definirDepartamentoDaConexao(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
       getIt.registerSingleton<CarregarEquipeUsecase>(
         CarregarEquipeUsecase(
           repository: CarregarEquipeRepository(
@@ -350,9 +387,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.definirDepartamentoDaConexao(captureAny()),
-              ).captured.single
+          verify(() => client.definirDepartamentoDaConexao(captureAny()))
+                  .captured
+                  .single
               as proto.DefinirDepartamentoDaConexaoRequest;
       expect(enviado.departamentoId, 4);
       expect(find.text('Entra no fluxo de Vendas'), findsOneWidget);
@@ -362,12 +399,10 @@ void main() {
       tester,
     ) async {
       registrar();
-      when(() => client.listMyDepartamentos(any())).thenAnswer(
-        (_) => respostaGrpc(proto.ListMyDepartamentosResponse()),
-      );
-      when(
-        () => client.listMyAtendentes(any()),
-      ).thenAnswer((_) => respostaGrpc(proto.ListMyAtendentesResponse()));
+      when(() => client.listMyDepartamentos(any()))
+          .thenAnswer((_) => respostaGrpc(proto.ListMyDepartamentosResponse()));
+      when(() => client.listMyAtendentes(any()))
+          .thenAnswer((_) => respostaGrpc(proto.ListMyAtendentesResponse()));
       getIt.registerSingleton<CarregarEquipeUsecase>(
         CarregarEquipeUsecase(
           repository: CarregarEquipeRepository(
@@ -419,9 +454,8 @@ void main() {
       tester,
     ) async {
       registrar();
-      when(
-        () => client.desconectarMyWhatsappInstance(any()),
-      ).thenAnswer((_) => respostaGrpc(ok));
+      when(() => client.desconectarMyWhatsappInstance(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
       await montar(tester, const ConexoesPage());
 
       await abrirMenu(tester, 'Encerrar a sessão');
@@ -452,7 +486,9 @@ void main() {
       );
       when(() => client.reenviarMensagemNaoEntregue(any())).thenAnswer(
         (_) => respostaGrpc(
-          proto.ReenviarMensagemNaoEntregueResponse(status: 'ainda_sem_destino'),
+          proto.ReenviarMensagemNaoEntregueResponse(
+            status: 'ainda_sem_destino',
+          ),
         ),
       );
       getIt
@@ -479,7 +515,10 @@ void main() {
       await tester.tap(find.text('Reenviar'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('ainda não tem conexão ativa'), findsOneWidget);
+      expect(
+        find.textContaining('ainda não tem conexão ativa'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('nada parado mostra o vazio', (tester) async {

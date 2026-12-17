@@ -1675,6 +1675,93 @@ async fn test_lista_branca_do_contato() {
     tx.rollback().await.unwrap();
 }
 
+/// Foto na tela "Não atender": cada entrada da lista traz a foto do contato
+/// dela — o ligado por `contact_id` ou, sem vínculo, o do mesmo telefone em
+/// qualquer forma (com ou sem o nono dígito). Entrada sem contato vem sem foto.
+#[tokio::test]
+async fn test_lista_de_ignorados_traz_a_foto_do_contato() {
+    use infrastructure_postgres::integracoes::whitelist::{
+        PostgresWhiteListRepository, WhiteListRepository,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let lista = PostgresWhiteListRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Foto Ignorados").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let ligado = repo
+        .salvar(&mut tx, &ctx, "5511987651001", Some("Foto Ligado"))
+        .await
+        .unwrap();
+    let pelo_telefone = repo
+        .salvar(&mut tx, &ctx, "5511987651002", Some("Foto Telefone"))
+        .await
+        .unwrap();
+    for (id, chave) in [
+        (ligado.id, "contatos/1/avatar-ligado.jpg"),
+        (pelo_telefone.id, "contatos/2/avatar-telefone.jpg"),
+    ] {
+        sqlx::query(
+            "UPDATE oraculo_contato SET foto_perfil = $3, foto_verificada_em = NOW()
+              WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant.id)
+        .bind(id)
+        .bind(chave)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // Ligada pelo contato; sem vínculo, na outra forma do número; e uma avulsa.
+    lista
+        .criar(&mut tx, &ctx, "Ligado", "5511987651001", Some(ligado.id))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number)
+         VALUES ($1, 'Pelo telefone', '551187651002'), ($1, 'Avulso', '5511987651003')",
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let itens = lista.listar_todas(&mut tx, &ctx).await.unwrap();
+    let de = |nome: &str| {
+        itens
+            .iter()
+            .find(|i| i.entrada.name == nome)
+            .cloned()
+            .unwrap()
+    };
+    let a = de("Ligado");
+    assert_eq!(a.foto_contato_id, Some(ligado.id));
+    assert_eq!(
+        a.foto_perfil.as_deref(),
+        Some("contatos/1/avatar-ligado.jpg")
+    );
+    assert!(a.foto_verificada_em.is_some());
+    let b = de("Pelo telefone");
+    assert_eq!(b.foto_contato_id, Some(pelo_telefone.id));
+    assert_eq!(
+        b.foto_perfil.as_deref(),
+        Some("contatos/2/avatar-telefone.jpg")
+    );
+    let c = de("Avulso");
+    assert_eq!(c.foto_contato_id, None);
+    assert_eq!(c.foto_perfil, None);
+
+    // O JSON que vai ao `runtime_api` mantém os campos da entrada no topo.
+    let json = serde_json::to_value(&a).unwrap();
+    assert_eq!(json["phone_number"], "5511987651001");
+    assert_eq!(json["foto_perfil"], "contatos/1/avatar-ligado.jpg");
+
+    tx.rollback().await.unwrap();
+}
+
 /// A1 (plano 44) — backfill da migration 0060: a mesma consulta, rodada
 /// sobre dados de teste, vincula a entrada órfã quando há um contato só para
 /// o telefone (ou a variante) e deixa `NULL` quando há duplicata.

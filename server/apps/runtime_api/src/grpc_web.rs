@@ -2380,6 +2380,68 @@ impl AdminFacade {
         serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))
     }
 
+    /// Foto na tela "Não atender": a mesma foto da lista de contatos.
+    ///
+    /// O `data_postgres` devolve, por entrada, a chave do R2 do contato dela
+    /// (`foto_perfil`) e a última verificação. Aqui as chaves são assinadas
+    /// numa chamada só (TTL de 3600 s), e quem nunca teve a foto verificada (ou
+    /// venceu o prazo) entra na fila do worker, com o mesmo teto da lista de
+    /// contatos. Storage fora do ar = lista sem foto, nunca erro.
+    async fn preencher_fotos_dos_ignorados<T>(
+        &self,
+        req: &Request<T>,
+        brutos: &[serde_json::Value],
+        itens: &mut [MyNumeroIgnorado],
+    ) {
+        let Some(tenant_uuid) = tenant_do_token(req) else {
+            return;
+        };
+        let traceparent = traceparent_do_metadata(req);
+
+        // Só entradas ativas: a desligada volta a ser atendida, e a foto dela
+        // é sincronizada pelo caminho normal da conversa.
+        let contatos: Vec<serde_json::Value> = brutos
+            .iter()
+            .filter_map(|b| {
+                let id = b.get("foto_contato_id").and_then(|v| v.as_i64())?;
+                Some(serde_json::json!({
+                    "id": id,
+                    "ativo": b.get("active").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "foto_verificada_em": b.get("foto_verificada_em").cloned(),
+                }))
+            })
+            .collect();
+        for contato_id in contatos_para_sincronizar_foto(&contatos) {
+            pedir_sincronizacao_da_foto(&self.bus, tenant_uuid, contato_id, &traceparent).await;
+        }
+
+        let chaves: Vec<Option<&str>> = brutos
+            .iter()
+            .map(|b| b.get("foto_perfil").and_then(|v| v.as_str()))
+            .map(|v| v.and_then(chave_de_foto))
+            .collect();
+        let mut vistas = std::collections::HashSet::new();
+        let pedidos: Vec<serde_json::Value> = chaves
+            .iter()
+            .flatten()
+            .filter(|c| vistas.insert(**c))
+            .map(|c| serde_json::json!({ "file_name": c }))
+            .collect();
+        let (false, Some(storage)) = (pedidos.is_empty(), self.deps.storage.as_ref()) else {
+            return;
+        };
+        match presign_em_lote(storage, tenant_uuid, &traceparent, &pedidos, TTL_URL_FOTO_S).await {
+            Some(urls) => {
+                for (item, chave) in itens.iter_mut().zip(&chaves) {
+                    if let Some(url) = chave.and_then(|c| urls.get(c)) {
+                        item.foto_url = url.clone();
+                    }
+                }
+            }
+            None => tracing::warn!("falha ao assinar as fotos da lista de ignorados"),
+        }
+    }
+
     /// P4 — envelope das rotas operacionais: escopo exigido na borda e
     /// `flow_permissions` resolvidas, que é o que o `data_postgres` usa para o
     /// RBAC fino por fluxo. O `encaminhar_tenant` manda a lista vazia, e com
@@ -7961,11 +8023,14 @@ impl AdminService for AdminFacade {
             )
             .await?;
 
-        let itens = corpo
+        let brutos: Vec<serde_json::Value> = corpo
             .get("itens")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().map(numero_ignorado_do_json).collect())
+            .cloned()
             .unwrap_or_default();
+        let mut itens: Vec<MyNumeroIgnorado> = brutos.iter().map(numero_ignorado_do_json).collect();
+        self.preencher_fotos_dos_ignorados(&req, &brutos, &mut itens)
+            .await;
 
         Ok(Response::new(ListMyNumerosIgnoradosResponse { itens }))
     }
@@ -12676,6 +12741,12 @@ fn numero_ignorado_do_json(v: &serde_json::Value) -> MyNumeroIgnorado {
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
             .map(|d| d.timestamp_millis())
             .unwrap_or(0),
+        // A URL da foto é assinada depois, em lote; aqui só o contato dela.
+        foto_url: String::new(),
+        contato_id: v
+            .get("foto_contato_id")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(0) as i32,
     }
 }
 
@@ -13686,6 +13757,143 @@ mod tests {
     /// 3600 s e, com a verificação vencida, só agenda a sincronização: o
     /// `data_whatsapp` (provedor) não recebe NENHUMA chamada no caminho da
     /// requisição.
+    /// Foto na tela "Não atender": a entrada com contato e foto recebe a URL
+    /// assinada (a mesma da lista de contatos) e o id do contato; a entrada
+    /// sem contato fica sem foto. Tudo com dublês — sem storage nem banco reais.
+    #[tokio::test]
+    async fn lista_de_ignorados_assina_a_foto_do_contato() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29520 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+
+        // data_postgres: uma entrada com o contato e a chave do R2, outra avulsa.
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "ListNumerosIgnorados",
+            move |env| {
+                Box::pin(async move {
+                    resposta(
+                        env,
+                        serde_json::json!({ "itens": [
+                            {
+                                "id": 1, "name": "Contador", "phone_number": "5511999998888",
+                                "active": true, "created_at": "2026-12-01T10:00:00Z",
+                                "contact_id": 7, "foto_contato_id": 7,
+                                "foto_perfil": "contatos/7/avatar-0a1b2c3d.jpg",
+                                "foto_verificada_em": chrono::Utc::now().to_rfc3339(),
+                            },
+                            {
+                                "id": 2, "name": "Avulso", "phone_number": "5511777776666",
+                                "active": true, "created_at": "2026-12-01T10:00:00Z",
+                                "contact_id": null, "foto_contato_id": null,
+                                "foto_perfil": null, "foto_verificada_em": null,
+                            },
+                        ]}),
+                    )
+                })
+            },
+        );
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers").route(
+            "PresignFiles",
+            move |env| {
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    let ttl = p["expires_in"].as_u64().unwrap_or(0);
+                    let urls: Vec<serde_json::Value> = p["itens"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|i| {
+                            serde_json::json!({
+                                "file_name": i["file_name"],
+                                "url": format!("https://r2.example/{}?ttl={ttl}", i["file_name"].as_str().unwrap_or("")),
+                            })
+                        })
+                        .collect();
+                    resposta(env, serde_json::json!({ "urls": urls }))
+                })
+            },
+        );
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["operacional:read".to_string()],
+            is_superuser: true,
+            jti: "jti-ignorados-foto".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let mut req = Request::new(ListMyNumerosIgnoradosRequest {});
+        req.metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+
+        let itens = facade
+            .list_my_numeros_ignorados(req)
+            .await
+            .expect("lista")
+            .into_inner()
+            .itens;
+
+        assert_eq!(itens.len(), 2);
+        assert_eq!(itens[0].contato_id, 7);
+        assert_eq!(
+            itens[0].foto_url,
+            "https://r2.example/contatos/7/avatar-0a1b2c3d.jpg?ttl=3600"
+        );
+        assert_eq!(itens[0].telefone, "5511999998888");
+        assert_eq!(itens[1].contato_id, 0);
+        assert!(itens[1].foto_url.is_empty(), "sem contato, sem foto");
+    }
+
     #[tokio::test]
     async fn obter_contato_nao_chama_o_provedor_e_assina_a_foto_do_r2() {
         use std::sync::atomic::{AtomicUsize, Ordering};

@@ -14,7 +14,7 @@ use infrastructure_postgres::integracoes::whatsapp::{
     WhatsappContactRepository, WhatsappInstance, WhatsappInstanceRepository,
 };
 use infrastructure_postgres::integracoes::whitelist::{
-    PostgresWhiteListRepository, WhiteList, WhiteListRepository,
+    EntradaComFoto, PostgresWhiteListRepository, WhiteList, WhiteListRepository,
 };
 use infrastructure_postgres::{run_in_tenant_transaction, DbError, RequestContext};
 
@@ -311,7 +311,7 @@ impl WhatsappStore for PgWhatsappStore {
     async fn listar_numeros_ignorados(
         &self,
         ctx: &RequestContext,
-    ) -> Result<Vec<WhiteList>, DbError> {
+    ) -> Result<Vec<EntradaComFoto>, DbError> {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
