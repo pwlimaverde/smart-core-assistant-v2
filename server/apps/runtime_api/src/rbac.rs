@@ -202,6 +202,9 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("UpdateCliente", &["clientes:write"]),
     ("DefinirClienteAtivo", &["clientes:write"]),
     ("VincularContatoCliente", &["clientes:write"]),
+    // C1 (plano 44) — a busca por CNPJ é parte do cadastro de cliente: só
+    // quem escreve cliente consulta (a fonte gratuita tem cota).
+    ("ConsultarCnpj", &["clientes:write"]),
     // --- Painel e configuração.
     ("GetPainelTenant", &["atendimentos:read"]),
     ("UpdateTenantConfig", &["configuracoes:write"]),

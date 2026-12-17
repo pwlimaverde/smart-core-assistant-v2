@@ -23,6 +23,7 @@ tracing = { workspace = true }
 contracts = { workspace = true }
 transport = { workspace = true }
 error_core = { workspace = true }
+domain_clientes = { path = "../domain_clientes" }
 observability = { workspace = true }
 
 [dev-dependencies]

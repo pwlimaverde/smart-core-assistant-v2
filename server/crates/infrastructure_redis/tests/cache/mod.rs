@@ -43,3 +43,29 @@ async fn test_should_invalidar_flow_permissions() {
         .unwrap()
         .is_none());
 }
+
+/// C1 (plano 44) — o cartão CNPJ fica no Redis com o TTL pedido e na chave
+/// `cnpj:v1:<cnpj>`, sem tenant (dado público compartilhado).
+#[tokio::test]
+async fn test_should_gravar_e_ler_cartao_cnpj_com_ttl() {
+    use infrastructure_redis::{chave_cartao_cnpj, CacheCartaoCnpj};
+    use redis::AsyncCommands;
+
+    let mut con = conexao_limpa().await;
+    let mut cache = CacheCartaoCnpj::new(con.clone());
+    // CNPJ fictício, com letra, para não colidir com outro teste.
+    let cnpj = "00000000E08G12";
+
+    assert!(cache.obter(cnpj).await.unwrap().is_none());
+    cache
+        .gravar(cnpj, r#"{"encontrado":true}"#, 120)
+        .await
+        .unwrap();
+    assert_eq!(
+        cache.obter(cnpj).await.unwrap().as_deref(),
+        Some(r#"{"encontrado":true}"#)
+    );
+    let ttl: i64 = con.ttl(chave_cartao_cnpj(cnpj)).await.unwrap();
+    assert!(ttl > 0 && ttl <= 120, "ttl {ttl}");
+    let _: i64 = con.del(chave_cartao_cnpj(cnpj)).await.unwrap();
+}
