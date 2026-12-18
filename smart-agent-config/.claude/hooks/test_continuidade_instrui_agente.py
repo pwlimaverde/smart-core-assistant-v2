@@ -93,8 +93,8 @@ class InstrucaoListaExecucoes(_Base):
         self.assertIn("continue do próximo passo sem refazer push, merge ou deploy", texto)
         self.assertIn(f"{c.DIR_HOOKS / 'execucao.py'} retomada <slug>", texto)
         self.assertIn("run_in_background: false", texto)
-        # O relatório continua indo para a sessão original (fix de 07/12).
-        self.assertIn('SendMessage (to: "df41")', texto)
+        # O relatório vai para a sessão original pela fila do gancho (fix de 18/12).
+        self.assertIn("sessão original df41 sozinho", texto)
 
     def test_concluida_bloqueada_e_aguardando_dono_nao_geram(self):
         self.execucao("pronta", situacao="concluido", passo="relatorio")
@@ -156,7 +156,7 @@ class InstrucaoListaExecucoes(_Base):
     def test_nova_tentativa_no_lugar_de_fork_manda_relatorio_a_original(self):
         s = dict(self.sessao(), origem="df41-original")
         texto = c.instrucao(s, dict(c.PADRAO))
-        self.assertIn('SendMessage (to: "df41-original")', texto)
+        self.assertIn("sessão original df41-original sozinho", texto)
 
 
 class TratarConfirmaEncaminhamento(_Base):
