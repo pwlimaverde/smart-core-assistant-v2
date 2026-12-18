@@ -74,6 +74,11 @@ MARCA = "[continuidade]"
 ENV_ORIGEM = "ROTEADOR_CONTINUIDADE_ORIGEM"
 # Mesmo limite (sessão, reset) relatado de novo dentro desta janela não vira outro aviso.
 JANELA_DEDUP_AVISO_S = 60
+# Relatório da retomada guardado para a sessão original (fila do gancho). O Claude
+# Code corta em 10.000 caracteres cada `additionalContext` (acima disso vira
+# arquivo com prévia de 2.000), e o mesmo campo leva avisos e execuções pendentes.
+LIMITE_RELATORIO = 5000
+ORCAMENTO_RELATORIOS = 6000
 
 PADRAO = {
     "intervalo_min": 15,  # período do timer; base do backoff sem horário de reset
@@ -246,6 +251,7 @@ def ler_estado() -> dict:
     estado.setdefault("versao", 1)
     estado.setdefault("sessoes", {})
     estado.setdefault("avisos", [])
+    estado.setdefault("relatorios", [])
     return estado
 
 
@@ -291,6 +297,14 @@ def podar(estado: dict) -> None:
         else:
             s["historico"] = s.get("historico", [])[-10:]
     estado["avisos"] = estado["avisos"][-30:]
+    # Relatório entregue some em 7 dias; pendente fica até 30 (a sessão original
+    # pode passar dias sem mensagem do dono).
+    estado["relatorios"] = [
+        r
+        for r in estado.get("relatorios", [])
+        if (de_iso(r.get("entregue_em") or r.get("em")) or agora())
+        >= (limite_final if r.get("entregue_em") else limite_aberta)
+    ][-20:]
 
 
 def _abrir_log_privado(caminho: Path):
@@ -741,6 +755,83 @@ def avisos_pendentes(estado: dict, cfg: dict, cwd: str | None) -> str:
     )
 
 
+# ------------------------------------------------- relatório da retomada
+# Casos de 16/12 e 17/12: o fork mandou o relatório à sessão original com
+# SendMessage; em 17/12 o envio pelo nome voltou `success: true` ("in that
+# session's inbox, not yet read"), mas a mensagem nunca apareceu no transcript da
+# original, nem na mensagem seguinte do dono, 20 h depois. A entrega deixou de
+# depender de mensagem entre sessões: o verificador guarda a resposta final do
+# fork aqui e o gancho da sessão original a injeta na próxima mensagem do dono.
+def texto_relatorio(texto: str) -> str:
+    """Relatório mascarado e limitado, mantendo as quebras de linha."""
+    texto = mascarar(texto or "").strip()
+    if len(texto) > LIMITE_RELATORIO:
+        texto = texto[: LIMITE_RELATORIO - 1] + "…"
+    return texto
+
+
+def enfileirar_relatorio(
+    estado: dict, destino: str, cwd: str | None, fork: str | None, texto: str, nome: str | None = None
+) -> dict | None:
+    """Guarda o relatório para a sessão `destino`; devolve o registro (None se vazio)."""
+    corpo = texto_relatorio(texto)
+    if not corpo:
+        return None
+    registro = {
+        "id": f"{curto(destino)}-{agora():%Y%m%d%H%M%S}-{len(estado.setdefault('relatorios', []))}",
+        "em": iso(agora()),
+        "destino": destino,
+        "nome": nome,
+        "cwd": _norm(cwd),
+        "fork": fork,
+        "texto": corpo,
+        "entregue_em": None,
+    }
+    estado["relatorios"].append(registro)
+    registrar_log("relatorio_enfileirado", sessao=curto(destino), fork=curto(fork), id=registro["id"])
+    return registro
+
+
+def relatorios_pendentes(estado: dict, sid: str, cwd: str | None) -> str:
+    """Relatórios guardados para esta sessão, marcados como entregues ao injetar.
+
+    Vão para a própria sessão de destino; se ela não tem mais processo vivo, a
+    próxima sessão aberta no mesmo projeto recebe (o dono pode ter fechado a original).
+    """
+    alvo = _norm(cwd)
+    blocos: list[str] = []
+    usado = 0
+    for rel in estado.get("relatorios", []):
+        if rel.get("entregue_em"):
+            continue
+        destino = rel.get("destino")
+        if destino != sid and not (rel.get("cwd") == alvo and sessao_viva(str(destino)) is None):
+            continue
+        texto = str(rel.get("texto") or "")
+        if blocos and usado + len(texto) > ORCAMENTO_RELATORIOS:
+            break  # o restante fica para a próxima mensagem
+        usado += len(texto)
+        rel["entregue_em"] = iso(agora())
+        rel["entregue_a"] = sid
+        registrar_log("relatorio_entregue", sessao=curto(sid), id=rel.get("id"))
+        origem = f" (fork {curto(rel.get('fork'))})" if rel.get("fork") else ""
+        blocos.append(
+            f"--- relatório de {hora_local(de_iso(rel.get('em')))}{origem} ---\n{texto}\n--- fim do relatório ---"
+        )
+    if not blocos:
+        return ""
+    return (
+        "[continuidade] Resultado da retomada automática (relatório final da sessão que continuou o "
+        "trabalho depois do limite; ainda não mostrado ao dono). Apresente-o ao dono nesta resposta, "
+        "antes de tratar a mensagem dele:\n" + "\n".join(blocos)
+    )
+
+
+def _para_a_original(estado: dict, cfg: dict, sid: str, s: dict) -> str:
+    """Relatórios guardados (primeiro: são o que o dono espera) e avisos pendentes."""
+    return _juntar(relatorios_pendentes(estado, sid, _proj(s)), avisos_pendentes(estado, cfg, _proj(s)))
+
+
 def ao_evento(entrada: dict) -> str:
     evento = entrada.get("hook_event_name") or ""
     sid = entrada.get("session_id")
@@ -787,7 +878,7 @@ def ao_evento(entrada: dict) -> str:
                 if not interno and (len(prompt.strip()) >= 20 or not s.get("pedido")):
                     s.update(pedido=resumo(prompt), pedido_em=iso(agora()))
             if not origem:
-                contexto = avisos_pendentes(estado, cfg, _proj(s))
+                contexto = _para_a_original(estado, cfg, sid, s)
         elif evento == "SessionStart":
             if entrada.get("source") == "resume" and not origem and s.get("situacao") == "limite":
                 # O usuário retomou a sessão à mão: ele assume, o agendador não mexe.
@@ -795,12 +886,10 @@ def ao_evento(entrada: dict) -> str:
                 s["historico"].append({"em": iso(agora()), "evento": "assumida"})
                 registrar_log("assumida", sessao=curto(sid))
             if not origem:
-                contexto = avisos_pendentes(estado, cfg, _proj(s))
+                contexto = _para_a_original(estado, cfg, sid, s)
             # Sessão nova, reinício ou retomada: lista a tarefa ponta a ponta em
             # andamento para continuar do último passo (plano 41 §12.4).
-            pendentes = execucoes_pendentes(s.get("cwd"))
-            if pendentes:
-                contexto = f"{contexto}\n{pendentes}" if contexto else pendentes
+            contexto = _juntar(contexto, execucoes_pendentes(s.get("cwd")))
         elif evento == "Stop":
             if s.get("situacao") in ("em_andamento", "retomando"):
                 s["situacao"] = "concluida"
@@ -867,14 +956,10 @@ def instrucao(
     if not origem:
         # Sessão nascida de um fork (nova tentativa no lugar): o dono segue na original.
         pai = s.get("origem")
-        envio = (
-            f" Envie-o também à sessão {pai} {_como_enviar(pai, s.get('origem_nome'))}"
-            if pai
-            else ""
-        )
         return texto + (
             "Subagentes parados por limite devem ser retomados com SendMessage. "
-            "Ao terminar, entregue o relatório final normalmente." + envio
+            "Ao terminar, entregue o relatório final normalmente."
+            + (" " + _como_entregar(pai, s.get("origem_nome")) if pai else "")
         ) + bloco
     # Fork: o dono acompanha a sessão original (Remote Control), não esta. Sem o
     # envio abaixo, o resultado fica numa sessão que ele não vê e a retomada parece
@@ -887,35 +972,34 @@ def instrucao(
         "abra um novo com o mesmo especialista e modelo, em primeiro plano (run_in_background: false), "
         "e passe o contexto"
         + (f" (o transcript deles fica em {subagentes})" if subagentes else "")
-        + ". Ao terminar, entregue o relatório final normalmente e envie-o também à sessão original "
-        + _como_enviar(origem, nome)
+        + ". " + _como_entregar(origem, nome)
     ) + bloco
 
 
-def _como_enviar(sid: str, nome: str | None) -> str:
-    """Como mandar o relatório à sessão original (caso de 16/12: três envios recusados).
+def _como_entregar(sid: str, nome: str | None) -> str:
+    """Como o relatório chega à sessão original (casos de 16/12 e 17/12).
 
-    O SendMessage alcança outra sessão pelo NOME que ela tem em `ListAgents`
-    ("Peer sessions"), não pelo ID: `to: "<id>"` volta "No agent named ... is
-    reachable". Quem envia é a sessão principal da retomada; os subagentes
-    devolvem o relatório a ela.
+    Não é por SendMessage: em 17/12 o envio pelo nome voltou `success: true`, mas
+    a mensagem ficou na caixa de entrada e nunca apareceu na original. O verificador
+    guarda a resposta final desta sessão e o gancho da original a injeta na próxima
+    mensagem do dono (`relatorios_pendentes`).
     """
-    alvo = nome or sid
-    texto = (
-        f'com SendMessage (to: "{alvo}"), você mesmo e não os subagentes (eles devolvem o relatório a '
-        "você), com a primeira linha dizendo que é o resultado da retomada automática, para o dono vê-lo "
-        "lá. Outra sessão é endereçada pelo nome que aparece em ListAgents (\"Peer sessions\"), não pelo ID"
-    )
-    if nome:
-        texto += f" ({sid})"
+    apelido = f' ("{nome}")' if nome else ""
     return (
-        texto + "; se o envio for recusado, rode ListAgents, use o nome da sessão par listada e tente de "
-        "novo, e só então diga no relatório que não conseguiu entregar."
+        f"O relatório chega à sessão original {sid}{apelido} sozinho: o verificador guarda a SUA ÚLTIMA "
+        "RESPOSTA e a mostra lá na próxima mensagem do dono. Por isso termine com o relatório final "
+        "completo (o que mudou, SHAs, runs de CI e deploy, beta, o que falta e o que o dono deve fazer), "
+        "começando por \"Resultado da retomada automática\". NÃO use SendMessage para a sessão original "
+        "(a mensagem fica presa na caixa de entrada e duplicaria o relatório)."
     )
 
 
 def _proj(s: dict) -> str | None:
     return s.get("cwd_projeto") or s.get("cwd")
+
+
+def _juntar(*partes: str) -> str:
+    return "\n".join(p for p in partes if p)
 
 
 def localizar_claude(cfg: dict) -> str | None:
@@ -1106,14 +1190,11 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
     if faltam:
         resultado = dict(resultado, ok=False, motivo="execucoes_nao_encaminhadas", nao_encaminhadas=faltam)
     parados = sem_avanco(antes, inicio_retomada) if resultado["ok"] else []
-    # Fork: o relatório chegou à sessão original? Sem mensagem nova no transcript
-    # dela, o dono não viu nada lá (caso de 16/12); o aviso diz isso.
-    nao_entregue = (
-        resultado["ok"]
-        and fork
-        and bool(copia.get("transcript"))
-        and not transcript_avancou(copia.get("transcript"), inicio_retomada or agora())
-    )
+    # Fork (ou nova tentativa no lugar de uma sessão nascida de fork): o dono está na
+    # sessão original, então a resposta final vai para a fila dela. Vale também quando
+    # faltou encaminhar execução: o que foi feito precisa chegar ao dono.
+    entregar_a = sid if fork else copia.get("origem")
+    relatorio_final = resultado.get("subtype") == "success" and bool(resultado.get("texto"))
 
     with estado_travado() as estado:
         s = estado["sessoes"].get(sid) or {k: v for k, v in copia.items() if k != "_execucoes"}
@@ -1147,8 +1228,17 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
         faltam = resultado.get("nao_encaminhadas") or []
         if faltam:
             registrar_log("execucoes_nao_encaminhadas", sessao=curto(sid), slugs=faltam)
-        if nao_entregue:
-            registrar_log("relatorio_nao_entregue", sessao=curto(sid), destino=curto(destino_sid))
+        guardado = None
+        if entregar_a and relatorio_final:
+            pai = estado["sessoes"].get(entregar_a) or {}
+            guardado = enfileirar_relatorio(
+                estado,
+                entregar_a,
+                _proj(pai) or _proj(s),
+                destino_sid or (sid if not fork else None),
+                str(resultado.get("texto") or ""),
+                nome=pai.get("nome") or copia.get("origem_nome"),
+            )
         if destino is not None:
             # Fork: a sessão nova carrega a tarefa (os ganchos dela já registraram).
             s["situacao"] = "continuada"
@@ -1176,12 +1266,20 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
                     else "sem nova tentativa automática; retome à mão."
                 )
             )
+            if guardado:
+                msg += (
+                    f" O relatório do que foi feito aparece na sessão {curto(entregar_a)} na próxima "
+                    "mensagem do dono."
+                )
         elif resultado["ok"]:
             msg = f"retomada automática da sessão {curto(sid)} terminou às {hora_local(agora())}"
             if destino is not None:
                 msg += f" na sessão {destino_sid} (`claude --resume {destino_sid}` para ver)"
-            if nao_entregue:
-                msg += ". O relatório NÃO chegou à sessão original (nenhuma mensagem nova nela)"
+            if guardado:
+                msg += (
+                    f". O relatório completo foi guardado e aparece na sessão {curto(entregar_a)} na "
+                    "próxima mensagem do dono"
+                )
             msg += f". Resumo: {texto or '(sem texto)'}"
             if parados:
                 msg += (
@@ -1294,6 +1392,29 @@ def mostrar_status() -> int:
         )
     pendentes = sum(1 for a in estado["avisos"] if not a.get("entregue"))
     escrever(f"avisos não entregues: {pendentes}")
+    for rel in estado["relatorios"]:
+        if not rel.get("entregue_em"):
+            escrever(
+                f"relatório pendente {rel.get('id')} para {curto(rel.get('destino'))} "
+                f"(guardado {hora_local(de_iso(rel.get('em')))}, {len(str(rel.get('texto') or ''))} caracteres)"
+            )
+    return 0
+
+
+def entregar_relatorio_manual(destino: str, arquivo: Path, fork: str | None = None) -> int:
+    """Põe na fila da sessão `destino` um relatório que não chegou (reenvio à mão)."""
+    try:
+        texto = arquivo.read_text(encoding="utf-8")
+    except OSError as exc:
+        escrever(f"não consegui ler {arquivo}: {type(exc).__name__}")
+        return 1
+    with estado_travado() as estado:
+        s = estado["sessoes"].get(destino) or {}
+        registro = enfileirar_relatorio(estado, destino, _proj(s), fork, texto, nome=s.get("nome"))
+    if not registro:
+        escrever("relatório vazio; nada guardado.")
+        return 1
+    escrever(f"relatório {registro['id']} guardado para {curto(destino)}; aparece na próxima mensagem dela.")
     return 0
 
 
@@ -1312,7 +1433,12 @@ def main() -> int:
             return mostrar_status()
         if args[0] == "--registrar-hooks" and len(args) > 1:
             return registrar_hooks(Path(args[1]))
-        escrever("uso: continuidade.py [--verificar [--seco] | --status | --registrar-hooks <settings.json>]")
+        if args[0] == "--entregar-relatorio" and len(args) > 2:
+            return entregar_relatorio_manual(args[1], Path(args[2]), args[3] if len(args) > 3 else None)
+        escrever(
+            "uso: continuidade.py [--verificar [--seco] | --status | --registrar-hooks <settings.json> | "
+            "--entregar-relatorio <sessão> <arquivo> [<fork>]]"
+        )
         return 2
     # Gancho: nunca pode travar nem derrubar a sessão.
     try:

@@ -161,15 +161,19 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
   - com **`--fork-session`**, se a sessão está viva. É o caso do Remote Control, que
     roda `--print --sdk-url`. Duas escritas no mesmo transcript perdem mensagens.
     O dono acompanha a sessão original, não o fork: a instrução manda o fork abrir
-    subagente novo (os da original não são retomáveis de lá) e, ao terminar, enviar o
-    relatório à sessão original com `SendMessage` (cross-session). O destino é o **nome**
-    da sessão par (o `name` de `~/.claude/sessions/<pid>.json`, o mesmo de `ListAgents`),
-    não o ID: com `to: "<id>"` o envio volta "No agent named ... is reachable" (caso de
-    16/12). O nome fica no estado (`nome`) e a sessão do fork o herda (`origem_nome`).
-    Se, ao fim de uma retomada em fork, o transcript da original não tiver mensagem nova,
-    o aviso diz "o relatório NÃO chegou à sessão original" (log `relatorio_nao_entregue`)
-    e traz o resumo. Se a original estiver
-    em outro modo de permissão, a mensagem fica para aprovação do dono, mas aparece lá.
+    subagente novo (os da original não são retomáveis de lá) e terminar com o relatório
+    final completo. **O relatório não vai por `SendMessage`**: em 16/12 o envio pelo ID
+    foi recusado e em 17/12 o envio pelo nome voltou `success: true` ("in that session's
+    inbox, not yet read"), mas a mensagem nunca apareceu na original. Agora o verificador
+    guarda a resposta final do fork (`result` do `claude -p`, mascarada, até 5.000
+    caracteres) em `estado.json` → `relatorios` (log `relatorio_enfileirado`), e o gancho
+    `UserPromptSubmit`/`SessionStart` da sessão original o injeta na próxima mensagem do
+    dono, antes dos avisos, e marca como entregue (`relatorio_entregue`). Se a original
+    não tiver mais processo vivo, a próxima sessão aberta no mesmo projeto recebe. Vale
+    também para a nova tentativa no lugar de uma sessão nascida de fork (destino =
+    `origem`). Reenvio à mão: `continuidade.py --entregar-relatorio <sessão> <arquivo>`;
+    pendentes aparecem no `--status`. O nome da sessão (`nome`/`origem_nome`) fica só
+    para identificação.
     Retorno de subagente, notificação de tarefa e mensagem de outra sessão não
     substituem o "último pedido" registrado.
   - **Sessão interativa viva** (`entrypoint` `cli`): primeiro uma carência de 20 min
