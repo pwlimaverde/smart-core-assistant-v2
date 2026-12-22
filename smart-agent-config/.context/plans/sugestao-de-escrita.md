@@ -5,7 +5,7 @@ planSlug: sugestao-de-escrita
 description: "Corrigir erros comuns ao digitar e, na pausa, sugerir pela IA uma versão melhor do texto, com botão Usar sugestão, controle por conversa e limites de custo."
 summary: "F1 migração 0075 e contratos, F2 ia_engine, F3 rotas e limites, F4 chat, F5 configuração da empresa, F6 correção local, F7 sublinhado no Windows, F8 verificação e beta."
 status: filled
-progress: 0
+progress: 95
 generated: "2026-12-22"
 scaffoldVersion: "2.0.0"
 agents:
