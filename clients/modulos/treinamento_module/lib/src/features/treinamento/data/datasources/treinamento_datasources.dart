@@ -145,7 +145,11 @@ final class EnviarArquivoTreinamentoDatasource
        _http = httpClient ?? http.Client();
 
   @override
-  Future<Treinamento> call(
+  Future<Treinamento> call(EnviarArquivoTreinamentoParameters parameters) =>
+      // A atualização do app espera este envio terminar antes de reiniciar.
+      proto.OperacoesEmCurso.instancia.durante(() => _enviar(parameters));
+
+  Future<Treinamento> _enviar(
     EnviarArquivoTreinamentoParameters parameters,
   ) async {
     final autorizacao = await _client.solicitarUploadTreinamento(

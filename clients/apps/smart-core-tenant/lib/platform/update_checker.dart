@@ -73,10 +73,10 @@ const _prazoDoDownload = Duration(minutes: 15);
 ///   e, havendo versão nova, atualiza e reinicia sem perguntar — ninguém está
 ///   usando o app ainda;
 /// - [baixarSeHouver] e [aplicar], pelo `VigiaDeVersao`, com o app aberto:
-///   baixa em segundo plano e só reinicia quando ninguém é interrompido.
+///   baixa em segundo plano e só reinicia quando a pessoa pede.
 ///
 /// Uma operação por vez (as três dividem a mesma guarda): a checagem do boot,
-/// a do vigia e o clique em "Reiniciar agora" nunca disputam o mesmo pacote.
+/// a do vigia e o clique em "Atualizar agora" nunca disputam o mesmo pacote.
 /// Uma falha nunca derruba o app — só fica no log, e a próxima tentativa vem
 /// sozinha.
 class UpdateChecker {

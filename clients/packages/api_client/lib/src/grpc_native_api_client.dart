@@ -5,6 +5,8 @@ import 'generated/queries/admin.pbgrpc.dart';
 import 'generated/queries/onboarding.pbgrpc.dart';
 import 'grpc_transport.dart';
 import 'interceptors/auth_token_interceptor.dart';
+import 'interceptors/operacoes_interceptor.dart';
+import 'operacoes_em_curso.dart';
 
 /// Transporte gRPC real do desktop (`dart:io`) — análogo ao `grpc_api_client.dart`
 /// (gRPC-Web), mas para nativo.
@@ -57,14 +59,14 @@ final class GrpcNativeApiClient implements GrpcTransport {
         ),
       ),
     );
-    _auth = AuthServiceClient(
-      _channel,
-      interceptors: [AuthTokenInterceptor(readAccessToken)],
-    );
-    _admin = AdminServiceClient(
-      _channel,
-      interceptors: [AuthTokenInterceptor(readAccessToken)],
-    );
+    // O desktop reinicia para se atualizar: o contador diz quando dá para sair
+    // sem cortar uma chamada no meio (a renovação do token, por exemplo).
+    final interceptors = <ClientInterceptor>[
+      OperacoesInterceptor(OperacoesEmCurso.instancia),
+      AuthTokenInterceptor(readAccessToken),
+    ];
+    _auth = AuthServiceClient(_channel, interceptors: interceptors);
+    _admin = AdminServiceClient(_channel, interceptors: interceptors);
     // Sem interceptor: o cadastro roda sem sessão.
     _onboarding = OnboardingServiceClient(_channel);
   }

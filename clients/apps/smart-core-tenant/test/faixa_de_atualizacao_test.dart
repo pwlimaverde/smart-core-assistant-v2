@@ -28,10 +28,12 @@ class _VelopackComVersaoNova implements VelopackGateway {
 
 void main() {
   late _VelopackComVersaoNova velopack;
+  late OperacoesEmCurso operacoes;
   late VigiaDeVersao vigia;
 
   setUp(() {
     velopack = _VelopackComVersaoNova();
+    operacoes = OperacoesEmCurso();
     vigia = VigiaDeVersao(
       checker: UpdateChecker(
         gateway: velopack,
@@ -40,7 +42,7 @@ void main() {
       ),
       consultarVersao: () async => '0.2.4-beta.4',
       versaoLocal: '0.2.4-beta.3',
-      naBandeja: () async => false,
+      operacoes: operacoes,
     );
   });
 
@@ -55,7 +57,7 @@ void main() {
 
   testWidgets('sem versão pronta não mostra nada', (tester) async {
     await montar(tester);
-    expect(find.text('Reiniciar agora'), findsNothing);
+    expect(find.text('Atualizar agora'), findsNothing);
   });
 
   testWidgets('versão pronta: mostra a versão e os dois botões', (
@@ -66,29 +68,70 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('0.2.4-beta.4'), findsOneWidget);
-    expect(find.text('Reiniciar agora'), findsOneWidget);
+    expect(find.text('Atualizar agora'), findsOneWidget);
     expect(find.text('Depois'), findsOneWidget);
   });
 
-  testWidgets('"Depois" esconde a faixa sem reiniciar', (tester) async {
+  testWidgets('"Depois" deixa o botão fixo e o aviso volta em uma hora', (
+    tester,
+  ) async {
     await montar(tester);
     await tester.runAsync(vigia.tique);
     await tester.pump();
 
     await tester.tap(find.text('Depois'));
     await tester.pump();
+    expect(find.text('Atualizar agora'), findsNothing);
+    expect(find.text('Atualização disponível'), findsOneWidget);
 
-    expect(find.text('Reiniciar agora'), findsNothing);
+    await tester.pump(const Duration(minutes: 59));
+    expect(find.text('Atualizar agora'), findsNothing);
+
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+    expect(find.text('Atualizar agora'), findsOneWidget);
+    expect(find.text('Atualização disponível'), findsNothing);
     expect(velopack.aplicacoes, 0);
   });
 
-  testWidgets('"Reiniciar agora" aplica a versão', (tester) async {
+  testWidgets('o botão fixo dispara a atualização', (tester) async {
+    await montar(tester);
+    await tester.runAsync(vigia.tique);
+    await tester.pump();
+    await tester.tap(find.text('Depois'));
+    await tester.pump();
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Atualização disponível'));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    });
+    await tester.pump();
+
+    expect(velopack.aplicacoes, 1);
+  });
+
+  testWidgets('com envio em curso, avisa que está esperando', (tester) async {
+    await montar(tester);
+    await tester.runAsync(vigia.tique);
+    await tester.pump();
+
+    operacoes.iniciar();
+    await tester.tap(find.text('Atualizar agora'));
+    await tester.pump();
+
+    expect(find.text('Aguardando um envio terminar'), findsOneWidget);
+    expect(find.text('Atualizar agora'), findsNothing);
+    expect(find.text('Depois'), findsOneWidget);
+    expect(velopack.aplicacoes, 0);
+  });
+
+  testWidgets('"Atualizar agora" aplica a versão', (tester) async {
     await montar(tester);
     await tester.runAsync(vigia.tique);
     await tester.pump();
 
     await tester.runAsync(() async {
-      await tester.tap(find.text('Reiniciar agora'));
+      await tester.tap(find.text('Atualizar agora'));
       await Future<void>.delayed(const Duration(milliseconds: 10));
     });
     await tester.pump();

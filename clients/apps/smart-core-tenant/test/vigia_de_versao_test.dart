@@ -1,6 +1,7 @@
 import 'dart:math';
 
-import 'package:flutter/widgets.dart';
+import 'package:dependencies_module/dependencies_module.dart'
+    show OperacoesEmCurso;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_core_tenant/platform/update_checker.dart';
 import 'package:smart_core_tenant/platform/vigia_de_versao.dart';
@@ -11,6 +12,7 @@ import 'package:smart_core_tenant/platform/vigia_de_versao.dart';
 class _VelopackFalso implements VelopackGateway {
   bool feedTemVersaoNova = false;
   bool falhaNoDownload = false;
+  bool falhaAoAplicar = false;
   final chamadas = <String>[];
 
   @override
@@ -35,15 +37,14 @@ class _VelopackFalso implements VelopackGateway {
   Future<String> versaoInstalada() async => '0.2.4-beta.3';
 
   @override
-  Future<void> atualizarEReiniciar() async => chamadas.add('atualizar');
+  Future<void> atualizarEReiniciar() async {
+    chamadas.add('atualizar');
+    if (falhaAoAplicar) throw Exception('sem rede');
+  }
 }
 
 class _Cenario {
-  _Cenario({
-    this.publicada,
-    this.janela = AppLifecycleState.resumed,
-    bool aplicarSemPerguntar = false,
-  }) {
+  _Cenario({this.publicada, bool aplicarSemPerguntar = false}) {
     vigia = VigiaDeVersao(
       checker: UpdateChecker(
         gateway: velopack,
@@ -55,21 +56,33 @@ class _Cenario {
         return publicada;
       },
       versaoLocal: '0.2.4-beta.3',
-      ajustes: AjustesDoVigia(aplicarSemPerguntar: aplicarSemPerguntar),
+      ajustes: AjustesDoVigia(
+        lembrete: const Duration(milliseconds: 30),
+        aplicarSemPerguntar: aplicarSemPerguntar,
+      ),
       tiquesAteConsultarOFeed: 3,
-      naBandeja: () async => janela == AppLifecycleState.hidden,
+      operacoes: operacoes,
       sorteio: Random(1),
     );
   }
 
   final velopack = _VelopackFalso();
+  final operacoes = OperacoesEmCurso();
   late final VigiaDeVersao vigia;
   String? publicada;
-  AppLifecycleState janela;
   int consultas = 0;
 
   int get downloads => velopack.chamadas.where((c) => c == 'baixar').length;
   int get aplicacoes => velopack.chamadas.where((c) => c == 'atualizar').length;
+}
+
+/// Um tique depois de sair a 0.2.4-beta.4: pacote baixado, aviso na tela.
+Future<_Cenario> _comVersaoPronta() async {
+  final c = _Cenario(publicada: '0.2.4-beta.4')
+    ..velopack.feedTemVersaoNova = true;
+  await c.vigia.tique();
+  expect(c.vigia.estado, EstadoDaAtualizacao.pronta);
+  return c;
 }
 
 void main() {
@@ -83,7 +96,7 @@ void main() {
       expect(c.vigia.estado, EstadoDaAtualizacao.ocioso);
     });
 
-    test('versão nova com a janela à vista: baixa e mostra a faixa, '
+    test('versão nova: baixa e mostra o aviso, '
         'sem reiniciar', () async {
       final c = _Cenario(publicada: '0.2.4-beta.4')
         ..velopack.feedTemVersaoNova = true;
@@ -93,58 +106,98 @@ void main() {
       expect(c.aplicacoes, 0);
       expect(c.vigia.estado, EstadoDaAtualizacao.pronta);
       expect(c.vigia.versaoPronta, '0.2.4-beta.4');
-      expect(c.vigia.faixaVisivel, isTrue);
+      expect(c.vigia.avisoVisivel, isTrue);
+      expect(c.vigia.botaoVisivel, isFalse);
     });
 
-    test(
-      'versão nova com a janela oculta na bandeja: aplica na hora',
-      () async {
-        final c = _Cenario(
-          publicada: '0.2.4-beta.4',
-          janela: AppLifecycleState.hidden,
-        )..velopack.feedTemVersaoNova = true;
-        await c.vigia.tique();
-
-        expect(c.downloads, 1);
-        expect(c.aplicacoes, 1);
-      },
-    );
-
-    test('política "imediato" aplica mesmo com a janela à vista', () async {
+    test('política "imediato" aplica sem perguntar', () async {
       final c = _Cenario(publicada: '0.2.4-beta.4', aplicarSemPerguntar: true)
         ..velopack.feedTemVersaoNova = true;
       await c.vigia.tique();
       expect(c.aplicacoes, 1);
     });
 
-    test(
-      '"Reiniciar agora" aplica; "Depois" esconde e aplica ao ocultar',
-      () async {
-        final c = _Cenario(publicada: '0.2.4-beta.4')
-          ..velopack.feedTemVersaoNova = true;
-        await c.vigia.tique();
-
-        c.vigia.depois();
-        expect(c.vigia.faixaVisivel, isFalse);
-
-        // À vista, os tiques seguintes não reiniciam nem baixam de novo.
-        await c.vigia.tique();
-        expect(c.aplicacoes, 0);
-        expect(c.downloads, 1);
-
-        // Foi para a bandeja: o próximo tique aplica.
-        c.janela = AppLifecycleState.hidden;
-        await c.vigia.tique();
-        expect(c.aplicacoes, 1);
-      },
-    );
-
-    test('"Reiniciar agora" chama a aplicação', () async {
-      final c = _Cenario(publicada: '0.2.4-beta.4')
-        ..velopack.feedTemVersaoNova = true;
+    test('nenhum tique reinicia sem a pessoa pedir', () async {
+      final c = await _comVersaoPronta();
       await c.vigia.tique();
-      await c.vigia.reiniciarAgora();
+      c.vigia.depois();
+      await c.vigia.tique();
+      expect(c.aplicacoes, 0);
+      expect(c.downloads, 1);
+      c.vigia.dispose();
+    });
+
+    test('"Depois" troca o aviso pelo botão, e o aviso volta', () async {
+      final c = await _comVersaoPronta();
+      for (var i = 0; i < 2; i++) {
+        c.vigia.depois();
+        expect(c.vigia.avisoVisivel, isFalse);
+        expect(c.vigia.botaoVisivel, isTrue);
+
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(c.vigia.avisoVisivel, isTrue);
+        expect(c.vigia.botaoVisivel, isFalse);
+      }
+      expect(c.aplicacoes, 0);
+    });
+
+    test('"Atualizar agora" aplica, também pelo botão fixo', () async {
+      final c = await _comVersaoPronta();
+      c.vigia.depois();
+      await c.vigia.atualizarAgora();
       expect(c.aplicacoes, 1);
+    });
+
+    test('com um envio em curso, espera terminar para reiniciar', () async {
+      final c = await _comVersaoPronta();
+      final encerrarEnvio = c.operacoes.iniciar();
+
+      final atualizacao = c.vigia.atualizarAgora();
+      expect(c.vigia.estado, EstadoDaAtualizacao.aguardandoEnvios);
+      expect(c.vigia.avisoVisivel, isTrue);
+      expect(c.aplicacoes, 0);
+
+      encerrarEnvio();
+      await atualizacao;
+      expect(c.aplicacoes, 1);
+    });
+
+    test('"Depois" durante a espera desiste de reiniciar', () async {
+      final c = await _comVersaoPronta();
+      final encerrarEnvio = c.operacoes.iniciar();
+      final atualizacao = c.vigia.atualizarAgora();
+
+      c.vigia.depois();
+      expect(c.vigia.botaoVisivel, isTrue);
+
+      encerrarEnvio();
+      await atualizacao;
+      expect(c.aplicacoes, 0);
+      expect(c.vigia.estado, EstadoDaAtualizacao.pronta);
+    });
+
+    test('falha ao aplicar: avisa e deixa tentar de novo', () async {
+      final c = await _comVersaoPronta();
+      c.velopack.falhaAoAplicar = true;
+      await c.vigia.atualizarAgora();
+      expect(c.vigia.falhouAoAplicar, isTrue);
+      expect(c.vigia.avisoVisivel, isTrue);
+
+      await c.vigia.atualizarAgora();
+      expect(c.aplicacoes, 2);
+    });
+
+    test('outra versão publicada antes de atualizar é baixada, '
+        'sem mexer no "Depois"', () async {
+      final c = await _comVersaoPronta();
+      c.vigia.depois();
+      c.publicada = '0.2.4-beta.5';
+      await c.vigia.tique();
+
+      expect(c.downloads, 2);
+      expect(c.vigia.versaoPronta, '0.2.4-beta.5');
+      expect(c.vigia.botaoVisivel, isTrue);
+      c.vigia.dispose();
     });
 
     test('a mesma versão anunciada não é baixada duas vezes', () async {

@@ -389,15 +389,19 @@ final class LocalEngineGateway implements AtendimentoGateway {
     String legenda = '',
     bool ehPtt = false,
     void Function(double progresso)? aoProgredir,
-  }) async {
-    return _remoto.enviarMidia(
-      atendimentoId: atendimentoId,
-      nomeArquivo: nomeArquivo,
-      mimetype: mimetype,
-      bytes: bytes,
-      legenda: legenda,
-      ehPtt: ehPtt,
-      aoProgredir: aoProgredir,
+  }) {
+    // Sem fila offline, reiniciar no meio perderia o anexo: a atualização do
+    // app espera este envio terminar.
+    return proto.OperacoesEmCurso.instancia.durante(
+      () => _remoto.enviarMidia(
+        atendimentoId: atendimentoId,
+        nomeArquivo: nomeArquivo,
+        mimetype: mimetype,
+        bytes: bytes,
+        legenda: legenda,
+        ehPtt: ehPtt,
+        aoProgredir: aoProgredir,
+      ),
     );
   }
 

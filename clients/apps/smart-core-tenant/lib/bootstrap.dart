@@ -36,7 +36,8 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
   final semAutoUpdate = await updateChecker.preparar();
 
   // Com o app aberto, a versão nova chega pelo vigia (pergunta ao servidor a
-  // cada 5 min e baixa em segundo plano). Só existe na instalação do Velopack:
+  // cada 5 min, baixa em segundo plano e avisa; quem decide a hora de
+  // reiniciar é a pessoa). Só existe na instalação do Velopack:
   // na Web e no `flutter run` não há o que atualizar.
   //
   // A versão local vem do Velopack (a que está de fato instalada); o número
@@ -53,7 +54,6 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
           await updateChecker.versaoInstalada() ??
           const String.fromEnvironment('SMARTCORE_APP_VERSAO'),
       ajustes: lerAjustesDoVigia(),
-      naBandeja: janelaNaBandeja,
     );
   }
 
