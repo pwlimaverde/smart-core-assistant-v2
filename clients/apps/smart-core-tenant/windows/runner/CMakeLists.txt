@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "bandeja_do_sistema.cpp"
+  "corretor_ortografico.cpp"
   "flutter_window.cpp"
   "instancia_unica.cpp"
   "main.cpp"
@@ -38,6 +39,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 # Bandeja do sistema (Shell_NotifyIconW).
 target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
+# Corretor ortográfico (COM: ISpellChecker).
+target_link_libraries(${BINARY_NAME} PRIVATE "ole32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
