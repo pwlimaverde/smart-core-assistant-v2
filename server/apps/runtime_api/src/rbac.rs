@@ -92,6 +92,10 @@ pub const MAPA: &[(&str, &[&str])] = &[
     //   o `data_postgres` revalida com `atendimentos:write` ou `tenant:admin`.
     ("DefinirRespostaBotInstancia", SOMENTE_ADMIN),
     ("DefinirBotDaConversa", &["atendimentos:write"]),
+    // Plano 46 — sugestão de escrita: é de quem digita. O `data_postgres`
+    // confere também o acesso ao fluxo da conversa.
+    ("PrepararSugestaoEscrita", &["atendimentos:write"]),
+    ("DefinirSugestaoEscrita", &["atendimentos:write"]),
     // C3: abrir conversa é escrever no atendimento, não configurar o tenant.
     ("IniciarAtendimentoManual", &["atendimentos:write"]),
     // N9 E13 — desenhar a ficha é configurar o tenant, não atender.

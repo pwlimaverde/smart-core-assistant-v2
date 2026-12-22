@@ -307,6 +307,37 @@ pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
     );
 }
 
+/// Sugestão de escrita (plano 46). Sem tenant no rótulo: o recorte por empresa
+/// está no span `SugerirEscrita`.
+fn contador_sugestao_escrita() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_sugestao_escrita_total")
+            .with_description("Pedidos de sugestão de escrita, por situação")
+            .init()
+    })
+}
+
+/// `situacao` = `sugerida` | `sem_mudanca` | `descartada` | `desligada` |
+/// `limite` | `indisponivel` | `tamanho_invalido`.
+pub fn registrar_sugestao_escrita(situacao: &'static str) {
+    contador_sugestao_escrita().add(1, &[KeyValue::new("situacao", situacao)]);
+}
+
+/// Uma empresa chegou a 80% do teto diário de sugestões. O log do mesmo
+/// instante diz qual.
+pub fn registrar_sugestao_teto_proximo() {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_sugestao_escrita_teto_proximo_total")
+            .with_description("Empresas que chegaram a 80% do teto diário de sugestões")
+            .init()
+    })
+    .add(1, &[]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,6 +395,12 @@ mod tests {
     fn registrar_historico_whatsapp_nao_entra_em_panico() {
         registrar_historico_whatsapp("recebida", 10);
         registrar_historico_whatsapp("gravada", 0);
+    }
+
+    #[test]
+    fn registrar_sugestao_escrita_nao_entra_em_panico() {
+        registrar_sugestao_escrita("sugerida");
+        registrar_sugestao_teto_proximo();
     }
 
     #[test]

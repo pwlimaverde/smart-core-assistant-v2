@@ -358,6 +358,28 @@ impl IaEngineClient for TonicIaEngineClient {
             modelo: resp.modelo,
         })
     }
+
+    async fn sugerir_escrita(
+        &self,
+        req: SugerirEscritaInput,
+        traceparent: &str,
+    ) -> Result<SugerirEscritaOutput, IaEngineError> {
+        let payload = pb::SugerirEscritaIaRequest {
+            tenant_id: req.tenant_id,
+            texto: req.texto,
+        };
+        let mut client = self.client.clone();
+        let resp = client
+            .sugerir_escrita(com_traceparent(payload, traceparent))
+            .await
+            .map_err(mapear_status)?
+            .into_inner();
+        Ok(SugerirEscritaOutput {
+            sugestao: resp.sugestao,
+            mudou: resp.mudou,
+            descartada: resp.descartada,
+        })
+    }
 }
 
 fn intents_para_proto(intents: Vec<IntentDefInput>) -> Vec<pb::IntentDef> {
