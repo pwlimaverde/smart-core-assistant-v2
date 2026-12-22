@@ -1862,6 +1862,10 @@ async fn handler_send_whatsapp_media(state: AppState, env: Envelope) -> Envelope
         .get("file_name")
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty());
+    let encaminhada = payload
+        .get("encaminhada")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let media_type = match media_type_str.to_lowercase().as_str() {
         "image" => MediaType::Image,
@@ -1928,6 +1932,7 @@ async fn handler_send_whatsapp_media(state: AppState, env: Envelope) -> Envelope
             media_url,
             caption,
             file_name,
+            encaminhada,
         )
         .await
     {
@@ -3875,8 +3880,9 @@ mod tests {
             url: &str,
             caption: Option<&str>,
             file_name: Option<&str>,
+            encaminhada: bool,
         ) -> Result<SendMessageResult, MessagingProviderError> {
-            let _ = (name, token, to, media, url, caption, file_name);
+            let _ = (name, token, to, media, url, caption, file_name, encaminhada);
             Ok(SendMessageResult {
                 message_id: "fake-media-id".to_string(),
             })

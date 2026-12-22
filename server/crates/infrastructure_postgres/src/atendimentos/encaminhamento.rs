@@ -262,6 +262,35 @@ fn bloco_midia_do_evento(
     bloco
 }
 
+/// Remonta o bloco `midia` de uma mensagem já gravada (reprocessamento do
+/// dead-letter). `None` quando a mensagem não tem anexo.
+pub(super) fn bloco_midia_da_mensagem(m: &Mensagem) -> Option<serde_json::Value> {
+    let chave = m.arquivo_midia.as_deref().filter(|c| !c.is_empty())?;
+    let nome = m.nome_arquivo_midia.as_deref().unwrap_or_default();
+    let marcado = |campo: &str| m.metadados.get(campo).and_then(|v| v.as_bool()) == Some(true);
+    let categoria = match m.tipo.as_str() {
+        "imageMessage" => "image",
+        "audioMessage" => "audio",
+        "videoMessage" => "video",
+        _ => "document",
+    };
+    // Sem legenda, `conteudo` guarda o nome do arquivo.
+    let legenda = if m.conteudo == nome {
+        ""
+    } else {
+        m.conteudo.as_str()
+    };
+    Some(bloco_midia_do_evento(
+        chave,
+        m.mimetype_midia.as_deref().unwrap_or_default(),
+        categoria,
+        nome,
+        legenda,
+        marcado("ptt"),
+        marcado(METADADO_SELO),
+    ))
+}
+
 /// Grava uma mídia de saída: mensagem, ponteiro do objeto, uso de armazenamento
 /// e evento no outbox, na transação do chamador. Exige acesso ao fluxo.
 #[tracing::instrument(
@@ -1041,5 +1070,58 @@ mod tests {
         assert!(comum.get("encaminhada").is_none());
         let selada = bloco_midia_do_evento("k", "image/png", "image", "a.png", "", false, true);
         assert_eq!(selada["encaminhada"], true);
+    }
+
+    fn mensagem(tipo: &str, conteudo: &str, metadados: serde_json::Value) -> Mensagem {
+        serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "tenant_id": Uuid::nil(),
+            "atendimento_id": 1,
+            "tipo": tipo,
+            "conteudo": conteudo,
+            "remetente": "atendente",
+            "timestamp": "2026-12-22T10:00:00Z",
+            "metadados": metadados,
+            "respondida": false,
+            "lido": true,
+            "intent_detectado": {},
+            "entidades_extraidas": {},
+            "arquivo_midia": "outbound/1/x",
+            "mimetype_midia": "image/png",
+            "nome_arquivo_midia": "foto.png",
+            "gerado_por_ia": false,
+            "status_envio": "dead_letter",
+        }))
+        .expect("mensagem de teste")
+    }
+
+    /// O reprocessamento tem de sair igual ao primeiro envio.
+    #[test]
+    fn bloco_remontado_da_mensagem_e_igual_ao_do_primeiro_envio() {
+        let m = mensagem(
+            "imageMessage",
+            "legenda",
+            serde_json::json!({ METADADO_SELO: true }),
+        );
+        assert_eq!(
+            bloco_midia_da_mensagem(&m),
+            Some(bloco_midia_do_evento(
+                "outbound/1/x",
+                "image/png",
+                "image",
+                "foto.png",
+                "legenda",
+                false,
+                true
+            ))
+        );
+        // Sem legenda o conteúdo é o nome do arquivo, que não vira legenda.
+        let sem = mensagem("documentMessage", "foto.png", serde_json::json!({}));
+        assert_eq!(bloco_midia_da_mensagem(&sem).unwrap()["legenda"], "");
+        let texto = Mensagem {
+            arquivo_midia: None,
+            ..mensagem("conversation", "oi", serde_json::json!({}))
+        };
+        assert!(bloco_midia_da_mensagem(&texto).is_none());
     }
 }

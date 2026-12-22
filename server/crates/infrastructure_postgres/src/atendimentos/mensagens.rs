@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use super::encaminhamento::bloco_midia_da_mensagem;
 use crate::{errors::DbError, security::RequestContext};
 
 /// Valor de `oraculo_mensagem.remetente` para as mensagens do assistente virtual.
@@ -790,8 +791,8 @@ impl MensagemRepository for PostgresMensagemRepository {
 
         // Mesma checagem de destino de `resolver_destino_envio_outbound`: só
         // reprocessa se agora existe whatsapp_contact ativo para o contato.
-        let destino = sqlx::query_as::<_, (i32, String, String)>(
-            r#"SELECT om.atendimento_id, wc.instance_id::text, om.conteudo
+        let mensagem = sqlx::query_as::<_, Mensagem>(
+            r#"SELECT om.*
                FROM oraculo_mensagem om
                JOIN oraculo_atendimento oa
                  ON oa.id = om.atendimento_id AND oa.tenant_id = om.tenant_id
@@ -809,7 +810,7 @@ impl MensagemRepository for PostgresMensagemRepository {
         .fetch_optional(&mut **tx)
         .await?;
 
-        let Some((_atendimento_id, _instance_id, conteudo)) = destino else {
+        let Some(mensagem) = mensagem else {
             return Ok("ainda_sem_destino");
         };
 
@@ -832,12 +833,16 @@ impl MensagemRepository for PostgresMensagemRepository {
 
         // Reinsere no outbox (mesmo formato de `persistir_mensagem`) para o
         // worker retomar a tentativa de envio.
-        let event_payload = serde_json::json!({
+        let mut event_payload = serde_json::json!({
             "message_id": mensagem_id.to_string(),
             "sender_id": "atendente",
-            "content": conteudo,
+            "content": mensagem.conteudo,
             "timestamp": chrono::Utc::now().timestamp_millis(),
         });
+        // Sem o bloco `midia` o anexo sairia como texto com o nome do arquivo.
+        if let Some(midia) = bloco_midia_da_mensagem(&mensagem) {
+            event_payload["midia"] = midia;
+        }
         let event_payload_bytes =
             serde_json::to_vec(&event_payload).map_err(|e| DbError::ConfigError(e.to_string()))?;
         sqlx::query(

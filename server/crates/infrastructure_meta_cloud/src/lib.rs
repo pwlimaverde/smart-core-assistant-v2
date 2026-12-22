@@ -261,6 +261,8 @@ impl MessageSender for MetaCloudProvider {
         url: &str,
         caption: Option<&str>,
         file_name: Option<&str>,
+        // A Cloud API não tem como marcar uma mensagem como encaminhada.
+        _encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError> {
         let tipo = match media {
             MediaType::Image => "image",
@@ -632,6 +634,7 @@ mod tests {
                 "https://x/a.ogg",
                 Some("c"),
                 None,
+                false,
             )
             .await
             .unwrap();
@@ -645,6 +648,7 @@ mod tests {
                 "https://x/d.pdf",
                 Some("c"),
                 Some("d.pdf"),
+                false,
             )
             .await
             .unwrap();

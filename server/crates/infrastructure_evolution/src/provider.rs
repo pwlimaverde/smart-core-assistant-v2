@@ -540,6 +540,7 @@ impl MessageSender for EvolutionProvider {
         media_url: &str,
         caption: Option<&str>,
         file_name: Option<&str>,
+        encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError> {
         let media_type_str = rotulo_media_type(&media_type);
 
@@ -559,6 +560,10 @@ impl MessageSender for EvolutionProvider {
             file_name.filter(|n| matches!(media_type, MediaType::Document) && !n.trim().is_empty());
         if let Some(n) = nome_do_documento {
             body["filename"] = serde_json::Value::String(n.to_string());
+        }
+        // Acima de zero, a evolution-go marca a mensagem como encaminhada.
+        if encaminhada {
+            body["forwardingScore"] = serde_json::Value::from(1);
         }
 
         let mut attempts = 0;

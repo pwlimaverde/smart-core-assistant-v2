@@ -493,6 +493,7 @@ async fn test_send_media() {
             // P2b: nome do arquivo só vai no corpo para documento; o
             // `body_json` exato acima prova que imagem não o leva.
             Some("image.png"),
+            false,
         )
         .await
         .unwrap();
@@ -1027,6 +1028,7 @@ async fn test_send_media_id_na_raiz() {
             "http://u/doc.pdf",
             None,
             None,
+            false,
         )
         .await
         .unwrap();
@@ -1062,6 +1064,7 @@ async fn test_send_media_documento_leva_filename() {
             "http://u/doc.pdf",
             None,
             Some("contrato.pdf"),
+            false,
         )
         .await
         .unwrap();
@@ -1096,6 +1099,7 @@ async fn test_send_media_audio_sem_filename() {
             "http://u/a.m4a",
             None,
             Some("audio.m4a"),
+            false,
         )
         .await
         .unwrap();
@@ -1121,6 +1125,7 @@ async fn test_send_media_esgota_retries_retorna_erro() {
             "http://u/v.mp4",
             None,
             None,
+            false,
         )
         .await
         .unwrap_err();
@@ -1499,10 +1504,49 @@ async fn test_send_media_formato_da_evolution_go() {
             "https://exemplo/x.png",
             None,
             None,
+            false,
         )
         .await
         .unwrap();
     assert_eq!(res.message_id, "MIDIA-1");
+}
+
+/// O selo só vai no corpo quando pedido; o `body_json` exato de
+/// `test_send_media` prova que o envio comum não o leva.
+#[tokio::test]
+async fn test_send_media_encaminhada_leva_forwarding_score() {
+    let (server, provider) = setup().await;
+    let token = SecretString::from("t".to_string());
+    Mock::given(method("POST"))
+        .and(path("/send/media"))
+        .and(body_json(serde_json::json!({
+            "number": "5511",
+            "type": "image",
+            "url": "https://exemplo/x.png",
+            "forwardingScore": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "message": "success",
+            "data": { "Info": { "ID": "MIDIA-2" } }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let res = provider
+        .send_media(
+            "i",
+            &token,
+            "5511",
+            MediaType::Image,
+            "https://exemplo/x.png",
+            None,
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.message_id, "MIDIA-2");
 }
 
 #[tokio::test]

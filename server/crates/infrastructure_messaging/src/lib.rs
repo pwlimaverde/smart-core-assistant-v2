@@ -167,6 +167,8 @@ pub trait MessageSender: Send + Sync {
         caption: Option<&str>,
         // P2b: nome exibido ao destinatário; o provedor só o usa em documento.
         file_name: Option<&str>,
+        // Mostra "Encaminhada" ao destinatário, no provedor que souber fazer.
+        encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError>;
 }
 
