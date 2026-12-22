@@ -574,6 +574,28 @@ async fn test_espelho_dos_numeros_do_contato() {
         "o espelho acompanha o principal; a conversa, não"
     );
 
+    // Sem principal, o espelho fica nulo: o número removido não leva a ninguém.
+    sqlx::query("SAVEPOINT sem_principal")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM oraculo_contato_telefone WHERE id = $1")
+        .bind(segundo)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let espelhado: Option<String> =
+        sqlx::query_scalar("SELECT telefone FROM oraculo_contato WHERE id = $1")
+            .bind(ana)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(espelhado, None);
+    sqlx::query("ROLLBACK TO SAVEPOINT sem_principal")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
     // Pela coluna, para um número que a pessoa já tem: só troca o principal.
     sqlx::query("UPDATE oraculo_contato SET telefone = '551188880001' WHERE id = $1")
         .bind(ana)
