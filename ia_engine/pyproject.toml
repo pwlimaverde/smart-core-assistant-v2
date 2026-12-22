@@ -59,6 +59,7 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 # Prompts de conteúdo (texto literal) excedem a largura de linha por design.
 "src/ia_engine/features/sentimento/datasources/sentimento_datasource.py" = ["E501"]
+"src/ia_engine/features/sugerir_escrita/datasources/sugerir_escrita_datasource.py" = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -97,6 +97,11 @@ class RuntimeConfig(BaseModel):
     # Vazia = sem reserva: usá-la gera cobrança, então só vale se cadastrada.
     openai_fallback_api_key: str = Field(default="", repr=False)
 
+    # Sugestão de escrita (plano 46): provedor e modelo já com a troca só desta
+    # função. Vazios num servidor anterior ao recurso => os da empresa.
+    sugestao_escrita_llm_class: str = ""
+    sugestao_escrita_model: str = ""
+
     # Overrides de prompt (chave ausente => default do código, ver `prompt()`)
     prompts: dict[str, str] = Field(default_factory=dict)
 
@@ -119,6 +124,15 @@ class RuntimeConfig(BaseModel):
             model=self.model,
             api_key=self._api_key_de(provider),
             temperature=self.llm_temperature,
+        )
+
+    def spec_sugestao(self) -> LlmProviderSpec:
+        """Provedor da sugestão de escrita."""
+        provider = _slug_provedor(self.sugestao_escrita_llm_class or self.llm_class)
+        return LlmProviderSpec(
+            provider=provider,
+            model=self.sugestao_escrita_model or self.model,
+            api_key=self._api_key_de(provider),
         )
 
     def spec_embeddings(self) -> LlmProviderSpec:

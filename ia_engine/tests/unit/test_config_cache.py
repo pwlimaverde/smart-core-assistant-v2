@@ -302,3 +302,33 @@ def test_prompt_em_branco_nao_apaga_o_default():
     )
 
     assert config.prompt("PROMPT_REGRAS_RESPOSTA", "default") == "default"
+
+
+def test_spec_sugestao_usa_o_modelo_proprio_ou_o_da_empresa():
+    base = {
+        "tenant_id": "t1",
+        "llm_class": "ChatGoogleGenerativeAI",
+        "model": "gemini-da-empresa",
+        "llm_temperature": 0.7,
+        "google_api_key": "goog",
+        "groq_api_key": "gsk",
+    }
+    # Servidor anterior ao recurso não publica os campos.
+    da_empresa = RuntimeConfig(**base).spec_sugestao()
+    assert (da_empresa.provider, da_empresa.model) == (
+        "google_genai",
+        "gemini-da-empresa",
+    )
+    assert da_empresa.api_key == "goog"
+    assert da_empresa.temperature == 0.0
+
+    proprio = RuntimeConfig(
+        **base,
+        sugestao_escrita_llm_class="ChatGroq",
+        sugestao_escrita_model="llama-x",
+    ).spec_sugestao()
+    assert (proprio.provider, proprio.model, proprio.api_key) == (
+        "groq",
+        "llama-x",
+        "gsk",
+    )
