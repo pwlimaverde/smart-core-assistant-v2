@@ -171,7 +171,7 @@ async fn principal(
     ctx: &RequestContext,
     contato_id: i32,
 ) -> Result<Option<String>, DbError> {
-    Ok(sqlx::query_scalar::<_, Option<String>>(
+    sqlx::query_scalar::<_, Option<String>>(
         "SELECT NULLIF(telefone, '') FROM oraculo_contato
           WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL",
     )
@@ -179,7 +179,7 @@ async fn principal(
     .bind(contato_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(DbError::NotFound)?)
+    .ok_or(DbError::NotFound)
 }
 
 /// O telefone já conhecido de um LID: o provedor mandou os dois juntos alguma
