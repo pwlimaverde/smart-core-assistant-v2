@@ -417,7 +417,16 @@ impl ClienteStore for PgClienteStore {
             // A contagem e o UPDATE na mesma transação de propósito: é ela que
             // impede duas edições simultâneas de concluírem, as duas, que o
             // contato "ainda não tinha conversa".
-            if edicao.telefone.is_some() {
+            // As travas do número atual e do novo vêm antes: sem elas, a primeira
+            // mensagem do número antigo abriria conversa no meio da troca.
+            if let Some(novo) = edicao.telefone.clone() {
+                infrastructure_postgres::clientes::contato_numeros::travar_dos_contatos(
+                    &mut tx,
+                    &ctx,
+                    &[id],
+                    &[novo],
+                )
+                .await?;
                 let atendimentos = repo.contar_atendimentos(&mut tx, &ctx, id).await?;
                 if atendimentos > 0 {
                     return Ok((DesfechoEdicaoContato::TelefoneTravado { atendimentos }, tx));

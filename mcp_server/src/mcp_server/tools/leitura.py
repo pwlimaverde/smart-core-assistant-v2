@@ -254,6 +254,8 @@ def registrar(
                         "telefone": n.telefone,
                         "rotulo": n.rotulo,
                         "principal": n.principal,
+                        # `lid` = identificador do WhatsApp, não é telefone.
+                        "tipo": n.tipo,
                     }
                     for n in c.numeros
                 ],

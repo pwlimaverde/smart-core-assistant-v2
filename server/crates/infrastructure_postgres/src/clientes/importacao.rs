@@ -510,6 +510,17 @@ pub async fn desfazer(
         return Ok(DesfechoDesfazer::ForaDoPrazo);
     }
 
+    // Primeiro trava as linhas, depois apaga em outro comando: assim a condição
+    // enxerga a conversa que uma mensagem abriu enquanto se esperava a trava.
+    sqlx::query(concat!(
+        "SELECT c.id FROM oraculo_contato c WHERE ",
+        removivel_do_lote!("$2"),
+        " ORDER BY c.id FOR UPDATE OF c"
+    ))
+    .bind(ctx.tenant_id)
+    .bind(importacao_id)
+    .execute(&mut **tx)
+    .await?;
     let removidos = sqlx::query(concat!(
         "DELETE FROM oraculo_contato c WHERE ",
         removivel_do_lote!("$2")

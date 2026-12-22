@@ -20,10 +20,14 @@
 -- Só acréscimos. RLS + FORCE na tabela nova; os GRANTs vêm do
 -- `ALTER DEFAULT PRIVILEGES` da 0018.
 
+-- A conta da aplicação ignora a RLS: a chave composta garante, no banco, que o
+-- número e o contato são da mesma empresa usuária.
+CREATE UNIQUE INDEX oraculo_contato_tenant_id_id ON oraculo_contato (tenant_id, id);
+
 CREATE TABLE oraculo_contato_telefone (
     id            SERIAL PRIMARY KEY,
     tenant_id     UUID NOT NULL REFERENCES tenants_tenant(id) ON DELETE CASCADE,
-    contato_id    INT  NOT NULL REFERENCES oraculo_contato(id) ON DELETE CASCADE,
+    contato_id    INT  NOT NULL,
     telefone      VARCHAR(20) NOT NULL CHECK (telefone ~ '^[0-9]{8,15}$'),
     tipo          VARCHAR(12) NOT NULL DEFAULT 'telefone'
                   CHECK (tipo IN ('telefone', 'lid', 'indefinido')),
@@ -36,7 +40,9 @@ CREATE TABLE oraculo_contato_telefone (
     importacao_id INT NULL REFERENCES contato_importacao(id) ON DELETE SET NULL,
     criado_por_id INT NULL REFERENCES auth_user(id) ON DELETE SET NULL,
     criado_em     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    excluido_em   TIMESTAMPTZ NULL
+    excluido_em   TIMESTAMPTZ NULL,
+    FOREIGN KEY (tenant_id, contato_id)
+        REFERENCES oraculo_contato (tenant_id, id) ON DELETE CASCADE
 );
 ALTER TABLE oraculo_contato_telefone ENABLE ROW LEVEL SECURITY;
 ALTER TABLE oraculo_contato_telefone FORCE  ROW LEVEL SECURITY;
@@ -119,6 +125,8 @@ BEGIN
             IF EXISTS (SELECT 1 FROM oraculo_contato_telefone o
                         WHERE o.tenant_id = NEW.tenant_id AND o.excluido_em IS NULL
                           AND telefone_chave(o.telefone) = telefone_chave(novo)) THEN
+                -- Já é dele de novo, ou outro contato pegou nesse meio-tempo.
+                PERFORM espelhar_telefone_do_contato(NEW.tenant_id, NEW.id);
                 RETURN NULL;
             END IF;
         ELSIF NEW.telefone IS NOT DISTINCT FROM OLD.telefone THEN
@@ -167,32 +175,45 @@ CREATE TRIGGER contato_telefone_da_coluna
     AFTER INSERT OR UPDATE OF telefone, excluido_em ON oraculo_contato
     FOR EACH ROW EXECUTE FUNCTION contato_telefone_da_coluna();
 
--- Tabela → coluna: o espelho é o principal. Sem principal (o número está sendo
--- movido ou trocado), a coluna fica como está.
+-- Tabela → coluna: o espelho é o principal. Sem principal, a coluna fica nula:
+-- um número removido ou movido não pode continuar levando ao dono antigo.
+CREATE OR REPLACE FUNCTION espelhar_telefone_do_contato(p_tenant uuid, p_contato int)
+RETURNS void
+LANGUAGE sql
+AS $$
+    UPDATE oraculo_contato c
+       SET telefone = p.telefone
+      FROM (SELECT (SELECT t.telefone FROM oraculo_contato_telefone t
+                     WHERE t.tenant_id = p_tenant AND t.contato_id = p_contato
+                       AND t.principal AND t.excluido_em IS NULL) AS telefone) p
+     WHERE c.tenant_id = p_tenant AND c.id = p_contato
+       AND c.excluido_em IS NULL AND c.telefone IS DISTINCT FROM p.telefone
+$$;
+
 CREATE OR REPLACE FUNCTION contato_telefone_para_coluna()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
-DECLARE
-    atual TEXT;
 BEGIN
     IF pg_trigger_depth() > 1 THEN
         RETURN NULL;
     END IF;
-    SELECT telefone INTO atual FROM oraculo_contato_telefone
-     WHERE tenant_id = NEW.tenant_id AND contato_id = NEW.contato_id
-       AND principal AND excluido_em IS NULL;
-    IF atual IS NOT NULL THEN
-        UPDATE oraculo_contato SET telefone = atual
-         WHERE tenant_id = NEW.tenant_id AND id = NEW.contato_id
-           AND excluido_em IS NULL AND telefone IS DISTINCT FROM atual;
+    -- Número que mudou de contato: o antigo dono solta antes de o novo pegar
+    -- (o telefone é único entre os contatos vivos).
+    IF TG_OP = 'DELETE' THEN
+        PERFORM espelhar_telefone_do_contato(OLD.tenant_id, OLD.contato_id);
+        RETURN NULL;
     END IF;
+    IF TG_OP = 'UPDATE' AND NEW.contato_id <> OLD.contato_id THEN
+        PERFORM espelhar_telefone_do_contato(OLD.tenant_id, OLD.contato_id);
+    END IF;
+    PERFORM espelhar_telefone_do_contato(NEW.tenant_id, NEW.contato_id);
     RETURN NULL;
 END
 $$;
 
 CREATE TRIGGER contato_telefone_para_coluna
-    AFTER INSERT OR UPDATE ON oraculo_contato_telefone
+    AFTER INSERT OR UPDATE OR DELETE ON oraculo_contato_telefone
     FOR EACH ROW EXECUTE FUNCTION contato_telefone_para_coluna();
 
 -- A conversa guarda o próprio número. Fora do formato aceito (grupo, texto
@@ -219,7 +240,7 @@ BEGIN
         SELECT c.telefone INTO NEW.telefone_conversa
           FROM oraculo_contato c
          WHERE c.tenant_id = NEW.tenant_id AND c.id = NEW.contato_id
-           AND c.telefone ~ '^[0-9]{8,15}$';
+           AND c.excluido_em IS NULL AND c.telefone ~ '^[0-9]{8,15}$';
     END IF;
     RETURN NEW;
 END

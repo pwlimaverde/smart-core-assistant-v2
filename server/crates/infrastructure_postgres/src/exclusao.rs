@@ -272,6 +272,12 @@ pub async fn excluir(
         }
     }
 
+    // A ingestão trava o número antes de procurar o contato. Sem a mesma trava
+    // aqui, a mensagem que chega junto abriria conversa num contato já excluído.
+    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
+        crate::clientes::contato_numeros::travar_dos_contatos(tx, ctx, &[contato], &[]).await?;
+    }
+
     if let Some(motivo) = em_uso(tx, ctx, tipo, id).await? {
         return Ok(ResultadoExclusao::EmUso(motivo));
     }
