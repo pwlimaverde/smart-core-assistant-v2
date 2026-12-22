@@ -198,12 +198,14 @@ class _CoreSettingsPageState extends State<CoreSettingsPage> {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.amber.withValues(
+                              color: context.colors.warning.withValues(
                                 alpha: isDark ? 0.2 : 0.1,
                               ),
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.5),
+                                color: context.colors.warning.withValues(
+                                  alpha: 0.5,
+                                ),
                               ),
                             ),
                             child: Row(
@@ -439,9 +441,9 @@ class _CoreSettingsPageState extends State<CoreSettingsPage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: context.colors.danger,
               ),
-              child: const Text(
+              child: Text(
                 'Excluir',
-                style: TextStyle(color: Colors.white),
+                style: TextStyle(color: Theme.of(context).colorScheme.onError),
               ),
             ),
           ],

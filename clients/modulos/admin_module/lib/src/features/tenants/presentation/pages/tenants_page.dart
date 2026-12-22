@@ -234,9 +234,9 @@ class _TenantsPageState extends State<TenantsPage> {
                                 context.go('/billing?tenantId=${tenant.id}'),
                           ),
                           IconButton(
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.security,
-                              color: Colors.deepPurple,
+                              color: context.colors.accent,
                             ),
                             tooltip: 'Ver Auditoria',
                             onPressed: () =>

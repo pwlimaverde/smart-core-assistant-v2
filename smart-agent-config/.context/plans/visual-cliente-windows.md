@@ -62,7 +62,7 @@ Levantamento feito no código em 12/10/2026, sem executar o app (o projeto não 
 - [~] Barra da conversa (`mini_barra_da_conversa.dart`, 6 cores fixas) e mídia da bolha (`midia_da_bolha.dart`, 3 cores fixas) pendentes.
 
 **E3. Telas do admin (`clients/modulos/admin_module`)**
-- [ ] Faturamento, painel, evolução e auditoria: mesma troca de cores e fontes. Fazer por último, porque é a área menos usada pelo atendimento.
+- [x] Faturamento, painel, evolução, auditoria e as demais telas do admin (tenants, configurações, gaveta): nenhuma `Colors.*` fixa; tudo sai de `context.colors` ou do `colorScheme`. Verde, vermelho e âmbar viraram `success`, `danger` e `warning`; roxo e verde-azulado, sem papel próprio no design system, viraram `accent` e `fgStrong`. Tamanhos de fonte mantidos, pela decisão de 29/10.
 
 **E4. Janela do Windows (`clients/apps/smart-core-tenant/windows/runner`)**
 - [x] `main.cpp`: centralizar a janela na tela principal, mantendo 1280×720 como padrão.
@@ -71,7 +71,7 @@ Levantamento feito no código em 12/10/2026, sem executar o app (o projeto não 
 
 **E5. Limpeza**
 - [x] Remover `lib/theme/smart_core_theme.dart` (sem referências; confirmado em 29/10).
-- [ ] Atualizar o instalador: revisar `installer-splash.png` para combinar com a splash (fundo da marca em vez de branco). Depende da decisão 1.
+- [x] Atualizar o instalador: `installer-splash.png` com o fundo da marca (`#F5F5F4`), commit `4cda3928`.
 
 ### Fase V — Verificação
 
@@ -84,7 +84,7 @@ Levantamento feito no código em 12/10/2026, sem executar o app (o projeto não 
 
 - [x] Publicar a release beta seguinte (beta.8 e beta.9). (`win-v…`) e confirmar o feed.
 - [x] Testar a atualização no app instalado (validado pelo dono do produto).: a splash aparece antes da tela e a marca está correta.
-- [ ] Registrar no `.context/docs` a paleta oficial escolhida. Pendente.
+- [x] Registrar no `.context/docs` a paleta oficial escolhida (`architecture.md`, "Paleta oficial do cliente Windows").
 
 ## Critérios de aceite
 
@@ -98,8 +98,7 @@ Levantamento feito no código em 12/10/2026, sem executar o app (o projeto não 
 - **Tamanhos de fonte fixos (58 ocorrências em `operacional_module`, mais 1–3 por tela em `tenant_module`): premissa revista.** O item pedia trocar por `textTheme`. Verificado no código: o Flutter aplica o fator de escala de texto do sistema também a `fontSize` fixo, então a acessibilidade não depende de estilo do tema. Trocar por `textTheme` mudaria tamanhos (`AppTypography` tem 11, 13, 14, 18, 24 e 32; a interface usa 10, 11.5, 12, 12.5, 16 e 22) e quebraria layouts densos sem ganho visual. **Decisão: manter os tamanhos.** Se a intenção era escala única, o caminho é ajustar `AppTypography` e migrar tela a tela com conferência visual.
 - **Cores fixas restantes:** `mini_barra_da_conversa.dart` (6), `painel_ficha.dart` (3), `midia_da_bolha.dart` (3), `dialogo_etapa.dart` (3), `galeria_do_atendimento.dart` (2), `atendimento_card_content.dart` (2), `avatar_do_contato.dart` (1), `pareamento_dialog.dart` (1), `tenant_drawer.dart` (1). Pendente.
 - **Janela:** lembrar a posição entre execuções fica fora desta fase (exige gravar em disco; a centralização e o tamanho mínimo já estão no ar).
-- **Instalador:** `installer-splash.png` ainda tem fundo branco. Pendente.
-- **Paleta no `.context/docs`:** pendente.
+- **Instalador e paleta no `.context/docs`:** feitos depois desta revisão (ver E5 e a Fase C).
 
 ## Decisão sobre as cores fixas restantes (29/10/2026, revisão)
 

@@ -86,7 +86,7 @@ class _DashboardPageState extends State<DashboardPage> {
                               title: 'Assinaturas Ativas',
                               value: summary.totalSubscriptions.toString(),
                               icon: Icons.card_membership,
-                              color: Colors.purple,
+                              color: context.colors.accent,
                             ),
                             _buildKpiCard(
                               title: 'Receita Mensal Recorrente (MRR)',
@@ -126,7 +126,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             title: 'Assinaturas Ativas',
                             value: summary.totalSubscriptions.toString(),
                             icon: Icons.card_membership,
-                            color: Colors.purple,
+                            color: context.colors.accent,
                           ),
                         ),
                         SizedBox(

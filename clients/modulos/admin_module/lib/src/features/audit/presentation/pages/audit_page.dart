@@ -202,13 +202,13 @@ class _AuditPageState extends State<AuditPage> {
                 ),
                 ElevatedButton.icon(
                   icon: _isExporting
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 14,
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
+                              Theme.of(context).colorScheme.onPrimary,
                             ),
                           ),
                         )
@@ -481,11 +481,11 @@ class _AuditPageState extends State<AuditPage> {
         label = 'CONFIG';
         break;
       case 'tenant_modified':
-        color = Colors.teal;
+        color = context.colors.accent;
         label = 'TENANT';
         break;
       case 'billing_modified':
-        color = Colors.purple;
+        color = context.colors.fgStrong;
         label = 'FATURAMENTO';
         break;
       default:
