@@ -296,6 +296,38 @@ pub struct TestarRegraOutput {
     pub modelo: String,
 }
 
+/// Texto que o atendente está digitando (plano 46).
+#[derive(Clone, Default)]
+pub struct SugerirEscritaInput {
+    pub tenant_id: String,
+    pub texto: String,
+}
+#[derive(Clone, Default)]
+pub struct SugerirEscritaOutput {
+    pub sugestao: String,
+    pub mudou: bool,
+    /// A conferência do `ia_engine` reprovou a resposta do modelo.
+    pub descartada: bool,
+}
+
+/// `Debug` manual nos dois: log e panic imprimem `Debug`, e o texto é conteúdo
+/// de conversa.
+impl std::fmt::Debug for SugerirEscritaInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SugerirEscritaInput")
+            .field("tenant_id", &self.tenant_id)
+            .finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for SugerirEscritaOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SugerirEscritaOutput")
+            .field("mudou", &self.mudou)
+            .field("descartada", &self.descartada)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Erro do cliente `ia_engine`, já classificado por retentabilidade (usado pelo
 /// decorator `ResilientIaEngine`). `Timeout`/`Unavailable` são transitórios
 /// (retry vale a pena); `Invalid`/`Internal` são definitivos.
@@ -382,4 +414,12 @@ pub trait IaEngineClient: Send + Sync {
         req: TestarRegraInput,
         traceparent: &str,
     ) -> Result<TestarRegraOutput, IaEngineError>;
+
+    /// Plano 46 — melhora o texto que o atendente digita. Uma tentativa só, com
+    /// prazo curto: quem espera está na tela. Só o motor atual implementa.
+    async fn sugerir_escrita(
+        &self,
+        req: SugerirEscritaInput,
+        traceparent: &str,
+    ) -> Result<SugerirEscritaOutput, IaEngineError>;
 }

@@ -7,4 +7,5 @@ pub mod auth;
 pub mod consulta_cnpj;
 pub mod jwt;
 pub mod pagamento;
+pub mod sugestao_escrita;
 pub mod tokens;

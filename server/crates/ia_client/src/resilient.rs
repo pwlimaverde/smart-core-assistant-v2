@@ -24,6 +24,7 @@ pub struct ResilientIaEngine<C: IaEngineClient> {
     inner: C,
     timeout_text: Duration,
     timeout_media: Duration,
+    timeout_sugestao: Duration,
 }
 
 impl<C: IaEngineClient> ResilientIaEngine<C> {
@@ -37,6 +38,10 @@ impl<C: IaEngineClient> ResilientIaEngine<C> {
             timeout_media: Duration::from_millis(env_ms(
                 "SMARTCORE_IA_ENGINE_TIMEOUT_MEDIA_MS",
                 60_000,
+            )),
+            timeout_sugestao: Duration::from_millis(env_ms(
+                "SMARTCORE_IA_ENGINE_TIMEOUT_SUGESTAO_MS",
+                4_000,
             )),
         }
     }
@@ -174,6 +179,21 @@ impl<C: IaEngineClient> IaEngineClient for ResilientIaEngine<C> {
         })
         .await
     }
+
+    /// Fora do `com_resiliencia` de propósito: sugestão atrasada não serve, e
+    /// repetir dobraria o custo.
+    async fn sugerir_escrita(
+        &self,
+        req: SugerirEscritaInput,
+        traceparent: &str,
+    ) -> Result<SugerirEscritaOutput, IaEngineError> {
+        tokio::time::timeout(
+            self.timeout_sugestao,
+            self.inner.sugerir_escrita(req, traceparent),
+        )
+        .await
+        .unwrap_or(Err(IaEngineError::Timeout))
+    }
 }
 
 #[cfg(test)]
@@ -236,5 +256,31 @@ mod tests {
         let resiliente = ResilientIaEngine::new(mock);
         let resultado = resiliente.embed(embed_req(), "").await;
         assert!(matches!(resultado, Err(IaEngineError::Unavailable(_))));
+    }
+
+    #[tokio::test]
+    async fn sugestao_de_escrita_nao_e_repetida() {
+        let mut mock = MockIaEngineClient::new();
+        mock.expect_sugerir_escrita()
+            .times(1)
+            .returning(|_, _| Err(IaEngineError::Unavailable("fora".to_string())));
+
+        let resultado = ResilientIaEngine::new(mock)
+            .sugerir_escrita(SugerirEscritaInput::default(), "")
+            .await;
+        assert!(matches!(resultado, Err(IaEngineError::Unavailable(_))));
+    }
+
+    #[test]
+    fn debug_da_sugestao_nao_mostra_o_texto() {
+        let entrada = SugerirEscritaInput {
+            tenant_id: "t".into(),
+            texto: "segredo".into(),
+        };
+        let saida = SugerirEscritaOutput {
+            sugestao: "segredo".into(),
+            ..Default::default()
+        };
+        assert!(!format!("{entrada:?}{saida:?}").contains("segredo"));
     }
 }

@@ -2131,6 +2131,8 @@ pub struct AdminFacade {
     /// padrão do `new`, usado nos testes), a busca responde "indisponível";
     /// o boot registra as fontes reais com [`AdminFacade::com_consulta_cnpj`].
     consulta_cnpj: Arc<application::consulta_cnpj::ConsultaCnpj>,
+    /// Plano 46 — cache em memória e vagas da sugestão de escrita.
+    sugestao_escrita: application::sugestao_escrita::SugestaoDeEscrita,
 }
 
 impl AdminFacade {
@@ -2190,6 +2192,7 @@ impl AdminFacade {
             provedores,
             email: infrastructure_email::Enviador::do_ambiente(),
             consulta_cnpj: Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(Vec::new())),
+            sugestao_escrita: Default::default(),
         }
     }
 
@@ -13012,27 +13015,133 @@ impl AdminService for AdminFacade {
         }
     }
 
-    /// Plano 46 — contrato publicado antes da implementação: enquanto o servidor
-    /// responde UNIMPLEMENTED, o app esconde o controle de sugestões.
+    /// Plano 46 — o que vale para quem pergunta, nesta conversa.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ObterSugestaoEscrita", traceparent)
+    )]
     async fn obter_sugestao_escrita(
         &self,
-        _req: Request<q::ObterSugestaoEscritaRequest>,
+        req: Request<q::ObterSugestaoEscritaRequest>,
     ) -> Result<Response<q::ObterSugestaoEscritaResponse>, Status> {
-        Err(Status::unimplemented("sugestão de escrita indisponível"))
+        let corpo = self
+            .encaminhar_tenant_com_fluxos(
+                &req,
+                &self.deps.pg,
+                "PrepararSugestaoEscrita",
+                serde_json::json!({ "atendimento_id": req.get_ref().atendimento_id }),
+            )
+            .await?;
+        let logico = |chave: &str| corpo.get(chave).and_then(|v| v.as_bool()).unwrap_or(false);
+        Ok(Response::new(q::ObterSugestaoEscritaResponse {
+            disponivel: logico("disponivel"),
+            ligada: logico("ligada"),
+            origem: texto_do(&corpo, "origem"),
+            pausa_ms: inteiro_do(&corpo, "pausa_ms"),
+            min_caracteres: inteiro_do(&corpo, "min_caracteres"),
+            max_caracteres: inteiro_do(&corpo, "max_caracteres"),
+        }))
     }
 
+    /// Plano 46 — a escolha é de quem digita. Sem auditoria, de propósito: é
+    /// gosto pessoal, não regra da empresa.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "DefinirSugestaoEscrita", traceparent)
+    )]
     async fn definir_sugestao_escrita(
         &self,
-        _req: Request<q::DefinirSugestaoEscritaRequest>,
+        req: Request<q::DefinirSugestaoEscritaRequest>,
     ) -> Result<Response<q::DefinirSugestaoEscritaResponse>, Status> {
-        Err(Status::unimplemented("sugestão de escrita indisponível"))
+        let (atendimento_id, ligada) = (req.get_ref().atendimento_id, req.get_ref().ligada);
+        self.encaminhar_tenant_com_fluxos(
+            &req,
+            &self.deps.pg,
+            "DefinirSugestaoEscrita",
+            serde_json::json!({ "atendimento_id": atendimento_id, "ligada": ligada }),
+        )
+        .await?;
+        Ok(Response::new(q::DefinirSugestaoEscritaResponse { ligada }))
     }
 
+    /// Plano 46 — melhora o texto digitado. O texto não vai a span, log nem
+    /// auditoria: só o tamanho e o resultado. Falha da IA e limite voltam como
+    /// situação, não como erro: o app só some com a sugestão.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "SugerirEscrita",
+            traceparent,
+            tenant_id = tracing::field::Empty,
+            atendimento_id = req.get_ref().atendimento_id,
+            caracteres = req.get_ref().texto.chars().count(),
+            situacao = tracing::field::Empty,
+            do_cache = tracing::field::Empty
+        )
+    )]
     async fn sugerir_escrita(
         &self,
-        _req: Request<q::SugerirEscritaRequest>,
+        req: Request<q::SugerirEscritaRequest>,
     ) -> Result<Response<q::SugerirEscritaResponse>, Status> {
-        Err(Status::unimplemented("sugestão de escrita indisponível"))
+        use application::sugestao_escrita::{Desfecho, Preparo, RespostaDaIa};
+
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        let tenant_id = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("sessão sem tenant válido"))?;
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(tenant_id));
+        // Só o id da conversa vai ao `data_postgres`, nunca o texto.
+        let corpo = self
+            .encaminhar_tenant_com_fluxos(
+                &req,
+                &self.deps.pg,
+                "PrepararSugestaoEscrita",
+                serde_json::json!({ "atendimento_id": req.get_ref().atendimento_id }),
+            )
+            .await?;
+        let preparo: Preparo = serde_json::from_value(corpo)
+            .map_err(|e| Status::internal(format!("preparo da sugestão ilegível: {e}")))?;
+
+        let traceparent = traceparent_do_metadata(&req);
+        let desfecho = self
+            .sugestao_escrita
+            .sugerir(
+                &crate::sugestao_escrita::RedatorIa {
+                    ia: self.ia.as_ref(),
+                    traceparent: &traceparent,
+                },
+                &crate::sugestao_escrita::LimiteRpc {
+                    deps: &self.deps,
+                    traceparent: &traceparent,
+                },
+                tenant_id,
+                claims.sub.parse::<i32>().unwrap_or(0),
+                &preparo,
+                &req.get_ref().texto,
+            )
+            .await;
+        let situacao = desfecho.situacao();
+        span.record("situacao", situacao);
+        span.record("do_cache", desfecho.do_cache());
+        observability::usage_metrics::registrar_sugestao_escrita(situacao);
+
+        let sugestao = match desfecho {
+            Desfecho::TamanhoInvalido => {
+                return Err(Status::invalid_argument(
+                    "texto fora do tamanho aceito para sugestão",
+                ))
+            }
+            Desfecho::Respondida {
+                resposta: RespostaDaIa::Sugerida(texto),
+                ..
+            } => texto.to_string(),
+            _ => String::new(),
+        };
+        Ok(Response::new(q::SugerirEscritaResponse {
+            situacao: situacao.to_string(),
+            sugestao,
+        }))
     }
 
     /// Paridade MCP — atualização parcial da configuração avançada do tenant.
@@ -15118,6 +15227,9 @@ mod tests {
             "QuitarMinhaAssinatura" => facade.quitar_minha_assinatura(Request::new(QuitarMinhaAssinaturaRequest::default())).await,
             "DefinirRespostaBotInstancia" => facade.definir_resposta_bot_instancia(Request::new(DefinirRespostaBotInstanciaRequest { id: 1, habilitado: false })).await,
             "DefinirBotDaConversa" => facade.definir_bot_da_conversa(Request::new(DefinirBotDaConversaRequest { atendimento_id: 1, habilitado: true })).await,
+            "ObterSugestaoEscrita" => facade.obter_sugestao_escrita(Request::new(q::ObterSugestaoEscritaRequest::default())).await,
+            "DefinirSugestaoEscrita" => facade.definir_sugestao_escrita(Request::new(q::DefinirSugestaoEscritaRequest::default())).await,
+            "SugerirEscrita" => facade.sugerir_escrita(Request::new(q::SugerirEscritaRequest::default())).await,
             "MarcarAtendimentoLido" => facade.marcar_atendimento_lido(Request::new(MarcarAtendimentoLidoRequest { atendimento_id: 1 })).await,
             "AjustarEscoposMcpGrant" => facade.ajustar_escopos_mcp_grant(Request::new(AjustarEscoposMcpGrantRequest { grant_id: String::new(), scopes: vec![] })).await,
             "RegistrarFeedbackTeste" => facade.registrar_feedback_teste(Request::new(RegistrarFeedbackTesteRequest::default())).await,
@@ -15424,6 +15536,156 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// Plano 46 — o pedido na borda: só o id da conversa vai ao
+    /// `data_postgres`, o mesmo texto chama a IA uma vez, bloqueada nunca
+    /// chama, e quem só lê não pede.
+    #[tokio::test]
+    async fn sugerir_escrita_confere_antes_de_chamar_a_ia() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29660 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let disponivel = Arc::new(AtomicBool::new(true));
+        let d = disponivel.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers")
+            .route("GetUserFlowPermissions", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "permissions": [3] })) })
+            })
+            .route("PrepararSugestaoEscrita", move |env| {
+                let disponivel = d.load(Ordering::SeqCst);
+                Box::pin(async move {
+                    let recebido = String::from_utf8_lossy(&env.payload).to_string();
+                    assert!(!recebido.contains("adesivo"), "o texto saiu da borda");
+                    assert_eq!(env.flow_permissions, vec![3]);
+                    resposta(
+                        env,
+                        serde_json::json!({
+                            "disponivel": disponivel, "ligada": disponivel, "origem": "empresa",
+                            "llm_class": "ChatGoogleGenerativeAI", "modelo": "gemini",
+                            "instrucao": "", "pausa_ms": 1000,
+                            "min_caracteres": 15, "max_caracteres": 1000,
+                            "teto_usuario_minuto": 12, "teto_tenant_hora": 300,
+                            "teto_tenant_dia": 1000,
+                        }),
+                    )
+                })
+            });
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("GetCache", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({})) })
+            })
+            .route("SetCache", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({})) })
+            })
+            .route("RegisterRateLimitAttempt", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "attempts": 1 })) })
+            });
+        for servidor in [pg, rd] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let cliente = |i: u16| {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await.unwrap(),
+            redis: cliente(1).await.unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let mut ia = ia_client::MockIaEngineClient::new();
+        ia.expect_sugerir_escrita().times(1).returning(|_, _| {
+            Ok(ia_client::client::SugerirEscritaOutput {
+                sugestao: "Os adesivos ficam prontos amanhã.".into(),
+                mudou: true,
+                descartada: false,
+            })
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia),
+            application::pagamento::RegistroProvedores::default(),
+        );
+
+        let tenant = Uuid::new_v4().to_string();
+        let agora = chrono::Utc::now().timestamp();
+        let pedido = |escopo: &str, texto: &str| {
+            let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+                sub: "1".to_string(),
+                tenant_id: tenant.clone(),
+                scopes: vec![escopo.to_string()],
+                is_superuser: false,
+                jti: "jti-sugestao".to_string(),
+                iat: agora as usize,
+                exp: (agora + 300) as usize,
+            })
+            .unwrap();
+            let mut req = Request::new(q::SugerirEscritaRequest {
+                atendimento_id: 7,
+                texto: texto.to_string(),
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let texto = "os adesivo fica pronto amanha";
+
+        for _ in 0..2 {
+            let r = facade
+                .sugerir_escrita(pedido("atendimentos:write", texto))
+                .await
+                .expect("sugestão")
+                .into_inner();
+            assert_eq!(r.situacao, "sugerida");
+            assert_eq!(r.sugestao, "Os adesivos ficam prontos amanhã.");
+        }
+
+        let erro = facade
+            .sugerir_escrita(pedido("atendimentos:write", "ok"))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::InvalidArgument);
+        let erro = facade
+            .sugerir_escrita(pedido("atendimentos:read", texto))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+
+        // Bloqueada depois de já haver sugestão em cache: não devolve nada.
+        disponivel.store(false, Ordering::SeqCst);
+        let r = facade
+            .sugerir_escrita(pedido("atendimentos:write", texto))
+            .await
+            .expect("situação")
+            .into_inner();
+        assert_eq!(
+            (r.situacao.as_str(), r.sugestao.as_str()),
+            ("desligada", "")
+        );
     }
 
     /// C2 (plano 44) — "anexar o cartão" no cadastro: o retrato vem do cache

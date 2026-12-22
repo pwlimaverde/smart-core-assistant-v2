@@ -97,6 +97,7 @@ dependencies = [
  "domain_clientes",
  "error_core",
  "jsonwebtoken",
+ "moka",
  "observability",
  "rand_core 0.6.4",
  "serde",
