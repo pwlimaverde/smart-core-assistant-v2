@@ -10,6 +10,7 @@ import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
+import '../datasources/contatos_datasources.dart' show NumeroJaCadastrado;
 
 ContatosError _traduzir(Object exception, String operacao) {
   final kind = classificarFalhaGrpc(exception);
