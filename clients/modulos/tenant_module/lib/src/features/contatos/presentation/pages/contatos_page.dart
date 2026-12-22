@@ -6,6 +6,7 @@ import 'package:operacional_module/operacional_module.dart'
 
 import '../../../../shared/permissoes.dart';
 import '../../../../shared/exclusao.dart';
+import '../../../../shared/vincular_contato_a_cliente.dart';
 import '../../../../shared/widgets/tenant_drawer.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/agenda.dart';
@@ -438,9 +439,12 @@ class _LinhaContato extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xs),
-                if (item.cargo.isNotEmpty)
+                if (item.cargo.isNotEmpty || item.empresa.isNotEmpty)
                   Text(
-                    item.cargo,
+                    [
+                      item.cargo,
+                      item.empresa,
+                    ].where((p) => p.isNotEmpty).join(' · '),
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -518,6 +522,17 @@ class _LinhaContato extends StatelessWidget {
               ),
             )
           else ...[
+            // F2 (plano 47) — a empresa do contato, sem abrir o cadastro.
+            IconButton(
+              key: ValueKey('vincular-cliente-${item.id}'),
+              icon: const Icon(Icons.add_business_outlined),
+              tooltip: 'Vincular a cliente',
+              onPressed: () async {
+                if (await vincularContatoACliente(context, item.id)) {
+                  await controller.carregar();
+                }
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Editar',

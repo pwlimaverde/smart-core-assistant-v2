@@ -87,8 +87,8 @@ final class ChatController extends BaseController<ChatViewModel> {
   ///
   /// O evento não traz `atendimento_id` e o controller não sabe quem é o
   /// contato da conversa; quem desenha o cabeçalho compara e recarrega.
-  Stream<int> get fotoDoContatoAtualizada => _fotosAtualizadas.stream;
-  final _fotosAtualizadas = StreamController<int>.broadcast();
+  Stream<int> get contatoAtualizado => _contatosAtualizados.stream;
+  final _contatosAtualizados = StreamController<int>.broadcast();
 
   /// O provedor mantém "digitando" por poucos segundos; renovar a cada tecla
   /// seria uma chamada por caractere, e renovar de menos faz o aviso piscar.
@@ -366,14 +366,16 @@ final class ChatController extends BaseController<ChatViewModel> {
       return;
     }
     // P6 — foto nova muda o avatar, não a conversa: sem recarga do thread.
-    if (evento.tipo == 'contato.foto_atualizada') {
+    // F2 (plano 47) — o cadastro (nome, empresa) também.
+    if (evento.tipo == 'contato.foto_atualizada' ||
+        evento.tipo == 'contato.atualizado') {
       final contatoId = switch (evento.payload['contato_id']) {
         final num n => n.toInt(),
         final String s => int.tryParse(s),
         _ => null,
       };
-      if (contatoId != null && !_fotosAtualizadas.isClosed) {
-        _fotosAtualizadas.add(contatoId);
+      if (contatoId != null && !_contatosAtualizados.isClosed) {
+        _contatosAtualizados.add(contatoId);
       }
       return;
     }
@@ -606,7 +608,7 @@ final class ChatController extends BaseController<ChatViewModel> {
     _limpezaDaPresenca?.cancel();
     _realtime.encerrar();
     camposAtualizados.dispose();
-    _fotosAtualizadas.close();
+    _contatosAtualizados.close();
     return super.close();
   }
 }

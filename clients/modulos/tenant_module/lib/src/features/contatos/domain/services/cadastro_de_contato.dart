@@ -15,6 +15,7 @@ final class CadastroDeContato {
   final AtualizarContatoUsecase atualizar;
   final SalvarEmailUsecase salvarEmail;
   final RemoverEmailUsecase removerEmail;
+  final AlterarEmpresaUsecase alterarEmpresa;
 
   const CadastroDeContato({
     required this.listar,
@@ -22,6 +23,7 @@ final class CadastroDeContato {
     required this.atualizar,
     required this.salvarEmail,
     required this.removerEmail,
+    required this.alterarEmpresa,
   });
 
   /// O contato como está no servidor agora.

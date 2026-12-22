@@ -22,6 +22,9 @@ export 'src/shared/completar_cliente_pelo_cnpj.dart'
 // F1 (plano 47): a ficha do atendimento abre o cadastro completo do contato.
 export 'src/shared/abrir_cadastro_do_contato.dart'
     show abrirCadastroDoContatoPorId, podeAlterarContatos;
+// F2 (plano 47): a ficha liga o contato a uma empresa com o mesmo seletor.
+export 'src/shared/vincular_contato_a_cliente.dart'
+    show vincularContatoACliente, tornarEmpresaPrincipal;
 // B2: o treinamento mora noutro módulo, que não conhece a sessão; o app lhe
 // entrega esta pergunta pronta.
 export 'src/shared/permissoes.dart'

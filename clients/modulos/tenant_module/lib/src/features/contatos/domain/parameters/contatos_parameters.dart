@@ -114,6 +114,21 @@ final class RemoverEmailParameters extends Parameters {
   });
 }
 
+/// F2 (plano 47) — o que fazer com a empresa ligada ao contato.
+enum AcaoNaEmpresa { ligar, desligar, tornarPrincipal }
+
+final class AlterarEmpresaParameters extends Parameters {
+  final int contatoId;
+  final int clienteId;
+  final AcaoNaEmpresa acao;
+
+  const AlterarEmpresaParameters({
+    required this.contatoId,
+    required this.clienteId,
+    required this.acao,
+  });
+}
+
 final class DefinirContatoAtivoParameters extends Parameters {
   final int id;
   final bool ativo;

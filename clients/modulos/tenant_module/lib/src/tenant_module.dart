@@ -450,6 +450,14 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    // F2 (plano 47) — as empresas do contato.
+    i.lazySingleton<AlterarEmpresaUsecase>(
+      () => AlterarEmpresaUsecase(
+        repository: AlterarEmpresaRepository(
+          datasource: AlterarEmpresaDatasource(client: _adminClient()),
+        ),
+      ),
+    );
     i.lazySingleton<CadastroDeContato>(
       () => CadastroDeContato(
         listar: inject<ListarContatosUsecase>(),
@@ -457,6 +465,7 @@ final class TenantModule extends AppModule {
         atualizar: inject<AtualizarContatoUsecase>(),
         salvarEmail: inject<SalvarEmailUsecase>(),
         removerEmail: inject<RemoverEmailUsecase>(),
+        alterarEmpresa: inject<AlterarEmpresaUsecase>(),
       ),
     );
     i.lazySingleton<DefinirContatoAtivoUsecase>(

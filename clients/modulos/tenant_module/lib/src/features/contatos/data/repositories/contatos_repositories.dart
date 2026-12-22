@@ -101,6 +101,20 @@ final class RemoverEmailRepository
       _traduzir(e, 'remover e-mail do contato');
 }
 
+final class AlterarEmpresaRepository
+    extends
+        RepositoryBase<
+          List<EmpresaDeContato>,
+          AlterarEmpresaParameters,
+          ContatosError
+        > {
+  const AlterarEmpresaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, AlterarEmpresaParameters p) =>
+      _traduzir(e, 'alterar empresa do contato');
+}
+
 final class DefinirContatoAtivoRepository
     extends RepositoryBase<Unit, DefinirContatoAtivoParameters, ContatosError> {
   const DefinirContatoAtivoRepository({required super.datasource});

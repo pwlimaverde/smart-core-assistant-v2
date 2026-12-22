@@ -25,6 +25,9 @@ void main() {
     registerFallbackValue(proto.AdicionarEmailDoContatoRequest());
     registerFallbackValue(proto.AtualizarEmailDoContatoRequest());
     registerFallbackValue(proto.RemoverEmailDoContatoRequest());
+    registerFallbackValue(proto.DefinirEmpresaPrincipalRequest());
+    registerFallbackValue(proto.VincularMyContatoClienteRequest());
+    registerFallbackValue(proto.ListarClientesDoContatoRequest());
   });
 
   setUp(() {
@@ -44,6 +47,7 @@ void main() {
     String observacoes = '',
     List<EmailDeContato> emails = const [],
     List<NumeroDeContato> numeros = const [],
+    List<EmpresaDeContato> empresas = const [],
   }) => Contato(
     id: id,
     telefone: telefone,
@@ -57,6 +61,7 @@ void main() {
     observacoes: observacoes,
     emails: emails,
     numeros: numeros,
+    empresas: empresas,
   );
 
   CadastroDeContato cadastro() => CadastroDeContato(
@@ -83,6 +88,11 @@ void main() {
     removerEmail: RemoverEmailUsecase(
       repository: RemoverEmailRepository(
         datasource: RemoverEmailDatasource(client: client),
+      ),
+    ),
+    alterarEmpresa: AlterarEmpresaUsecase(
+      repository: AlterarEmpresaRepository(
+        datasource: AlterarEmpresaDatasource(client: client),
       ),
     ),
   );
@@ -314,6 +324,91 @@ void main() {
     expect(find.byKey(const ValueKey('adicionar-email')), findsNothing);
     expect(find.byKey(const ValueKey('menu-email-1')), findsNothing);
     expect(tester.widget<TextField>(campo('nome')).readOnly, isTrue);
+  });
+
+  group('empresas (plano 47, F2)', () {
+    const duas = [
+      EmpresaDeContato(clienteId: 5, nome: 'Gráfica Exemplo', principal: true),
+      EmpresaDeContato(clienteId: 6, nome: 'Papelaria Lua'),
+    ];
+    proto.EmpresasDoContatoResponse lista(List<(int, String)> itens) =>
+        proto.EmpresasDoContatoResponse(
+          empresas: [
+            for (final (id, nome) in itens)
+              proto.EmpresaDoContato(clienteId: id, nome: nome),
+          ],
+        );
+
+    testWidgets('tornar principal troca a ordem e avisa quem abriu', (
+      tester,
+    ) async {
+      when(() => client.definirEmpresaPrincipal(any())).thenAnswer(
+        (_) =>
+            respostaGrpc(lista([(6, 'Papelaria Lua'), (5, 'Gráfica Exemplo')])),
+      );
+      final mudou = await montar(tester, editando: contato(empresas: duas));
+
+      await tester.tap(find.byKey(const ValueKey('menu-empresa-6')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tornar principal'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(
+                () => client.definirEmpresaPrincipal(captureAny()),
+              ).captured.single
+              as proto.DefinirEmpresaPrincipalRequest;
+      expect(enviado.clienteId, 6);
+      // Sem marca na resposta, a primeira da lista é a principal.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('empresa-6')),
+          matching: find.text('principal'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(mudou(), isTrue);
+    });
+
+    testWidgets('desvincular manda vincular = false e relê a lista', (
+      tester,
+    ) async {
+      when(
+        () => client.vincularMyContatoCliente(any()),
+      ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+      when(
+        () => client.listarClientesDoContato(any()),
+      ).thenAnswer((_) => respostaGrpc(lista([(6, 'Papelaria Lua')])));
+      await montar(tester, editando: contato(empresas: duas));
+
+      await tester.tap(find.byKey(const ValueKey('menu-empresa-5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Desvincular'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(
+                () => client.vincularMyContatoCliente(captureAny()),
+              ).captured.single
+              as proto.VincularMyContatoClienteRequest;
+      expect(enviado.clienteId, 5);
+      expect(enviado.vincular, isFalse);
+      expect(find.byKey(const ValueKey('empresa-5')), findsNothing);
+      expect(find.byKey(const ValueKey('empresa-6')), findsOneWidget);
+    });
+
+    testWidgets('só leitura não oferece mudança', (tester) async {
+      await montar(
+        tester,
+        editando: contato(empresas: duas),
+        somenteLeitura: true,
+      );
+      expect(find.text('Gráfica Exemplo'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vincular-empresa')), findsNothing);
+      expect(find.byKey(const ValueKey('menu-empresa-5')), findsNothing);
+    });
   });
 
   group('e-mails', () {

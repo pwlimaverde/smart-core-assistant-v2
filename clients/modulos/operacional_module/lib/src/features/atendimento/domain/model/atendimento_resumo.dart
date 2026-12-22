@@ -32,6 +32,9 @@ final class AtendimentoResumo {
   final String contatoTelefone;
   final String contatoFotoUrl;
 
+  /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
+  final String contatoEmpresa;
+
   /// P16 — a IA respondeu abaixo da confiança automática e ninguém conferiu.
   final bool revisaoPendente;
 
@@ -53,6 +56,14 @@ final class AtendimentoResumo {
       ? contatoTelefone
       : 'Contato #$contatoId';
 
+  /// A linha abaixo do nome: a empresa; sem ela, o telefone, quando ele já não
+  /// é o próprio título.
+  String get detalheDoContato => contatoEmpresa.isNotEmpty
+      ? contatoEmpresa
+      : contatoNome.isNotEmpty
+      ? contatoTelefone
+      : '';
+
   const AtendimentoResumo({
     required this.id,
     required this.contatoId,
@@ -71,6 +82,7 @@ final class AtendimentoResumo {
     this.contatoNome = '',
     this.contatoTelefone = '',
     this.contatoFotoUrl = '',
+    this.contatoEmpresa = '',
     this.revisaoPendente = false,
     this.ultimaMensagem = '',
     this.ultimaMensagemTipo = '',
@@ -107,6 +119,7 @@ final class AtendimentoResumo {
     contatoNome: contatoNome,
     contatoTelefone: contatoTelefone,
     contatoFotoUrl: contatoFotoUrl ?? this.contatoFotoUrl,
+    contatoEmpresa: contatoEmpresa,
     revisaoPendente: revisaoPendente,
     ultimaMensagem: ultimaMensagem,
     ultimaMensagemTipo: ultimaMensagemTipo,

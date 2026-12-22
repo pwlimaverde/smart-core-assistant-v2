@@ -52,10 +52,10 @@ class AtendimentoCardContent extends StatelessWidget {
                       color: colors.fgStrong,
                     ),
                   ),
-                  // Sem nome, o telefone já é o título: repetir seria ruído.
-                  if (a.contatoNome.isNotEmpty && a.contatoTelefone.isNotEmpty)
+                  // A empresa; sem ela, o telefone (D9 do plano 47).
+                  if (a.detalheDoContato.isNotEmpty)
                     Text(
-                      a.contatoTelefone,
+                      a.detalheDoContato,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

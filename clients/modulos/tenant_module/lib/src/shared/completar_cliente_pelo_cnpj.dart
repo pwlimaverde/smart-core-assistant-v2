@@ -2,9 +2,8 @@ import 'package:dependencies_module/dependencies_module.dart';
 import 'package:operacional_module/operacional_module.dart';
 
 import '../features/clientes/domain/model/cliente.dart';
-import '../features/clientes/domain/usecases/clientes_usecases.dart';
-import '../features/clientes/presentation/controllers/clientes_controllers.dart';
 import '../features/clientes/presentation/widgets/dialogo_cliente.dart';
+import 'vincular_contato_a_cliente.dart';
 
 /// C4 (plano 44) — "Completar pelo CNPJ" da ficha do atendimento.
 ///
@@ -15,14 +14,7 @@ Future<bool> completarClientePeloCnpj(
   BuildContext context,
   ClienteDaConversa c,
 ) async {
-  final controller = ClientesController(
-    listar: inject<ListarClientesUsecase>(),
-    salvar: inject<SalvarClienteUsecase>(),
-    definirAtivo: inject<DefinirClienteAtivoUsecase>(),
-    contatos: inject<ListarContatosDoClienteUsecase>(),
-    vincular: inject<VincularContatoUsecase>(),
-    consultarCnpj: inject<ConsultarCnpjUsecase>(),
-  );
+  final controller = novoClientesController();
   try {
     return await abrirEdicaoComBuscaDeCnpj(
       context,

@@ -135,6 +135,31 @@ final class RemoverEmailUsecase
       _inesperado('remover e-mail do contato', e, s);
 }
 
+final class AlterarEmpresaUsecase
+    extends
+        UsecaseBaseCallData<
+          List<EmpresaDeContato>,
+          List<EmpresaDeContato>,
+          AlterarEmpresaParameters,
+          ContatosError
+        > {
+  const AlterarEmpresaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<EmpresaDeContato>,
+    List<EmpresaDeContato>,
+    AlterarEmpresaParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('alterar empresa do contato', e, s);
+}
+
 final class DefinirContatoAtivoUsecase
     extends
         UsecaseBaseCallData<

@@ -918,6 +918,9 @@ void main() {
                 nomeContato: 'Ana Exemplo',
                 telefone: '5511988880001',
                 cargo: 'Compras',
+                empresas: [
+                  proto.EmpresaDoContato(clienteId: 5, nome: 'Gráfica Exemplo'),
+                ],
                 observacoes: 'texto que não aparece na lista',
                 ativo: true,
                 ultimaInteracao: agora,
@@ -939,10 +942,23 @@ void main() {
       await montar(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('Compras'), findsOneWidget);
+      expect(find.text('Compras · Gráfica Exemplo'), findsOneWidget);
+      expect(find.byTooltip('Vincular a cliente'), findsOneWidget);
       expect(find.text('5511988880001 +2'), findsOneWidget);
       expect(find.byKey(const ValueKey('tem-observacao-1')), findsOneWidget);
       expect(find.textContaining('texto que não aparece'), findsNothing);
+    });
+
+    testWidgets('sem clientes:write a linha não oferece vincular', (
+      tester,
+    ) async {
+      registrar(escopos: ['clientes:read']);
+      responde([pb(nome: 'Ana', telefone: '5511988880001')]);
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Vincular a cliente'), findsNothing);
+      expect(find.byTooltip('Ver cadastro'), findsOneWidget);
     });
 
     testWidgets('busca sem resultado diz que foi o filtro', (tester) async {
