@@ -27,13 +27,16 @@ impl RequestContext {
         self.user_scopes.iter().any(|p| p == "*" || p == permission)
     }
 
+    /// Administradores enxergam todos os fluxos, com ou sem `flow_permissions`.
+    /// É o que as consultas que filtram por fluxo no SQL usam.
+    pub fn ve_todos_os_fluxos(&self) -> bool {
+        self.has_permission("kanban:admin") || self.has_permission("tenant:admin")
+    }
+
     /// Retorna true se o usuário pode acessar o fluxo Kanban informado.
     /// Administradores com escopo "kanban:admin" têm acesso irrestrito.
     pub fn has_flow_permission(&self, flow_id: i32) -> bool {
-        if self.has_permission("kanban:admin") || self.has_permission("tenant:admin") {
-            return true;
-        }
-        self.flow_permissions.contains(&flow_id)
+        self.ve_todos_os_fluxos() || self.flow_permissions.contains(&flow_id)
     }
 
     /// Exige que o usuário possua **ao menos um** dos `escopos` informados.

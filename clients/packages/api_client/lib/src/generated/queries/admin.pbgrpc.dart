@@ -398,6 +398,23 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// Encaminhamento de mídia para outros atendimentos em aberto.
+  $grpc.ResponseFuture<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento(
+    $0.ListarDestinosEncaminhamentoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarDestinosEncaminhamento, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.EncaminharMidiaResponse> encaminharMidia(
+    $0.EncaminharMidiaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$encaminharMidia, request, options: options);
+  }
+
   /// P3 — presenca do atendente na conversa (efemera).
   $grpc.ResponseFuture<$0.EnviarPresencaResponse> enviarPresenca(
     $0.EnviarPresencaRequest request, {
@@ -1638,6 +1655,17 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/ListarMidiasAtendimento',
       ($0.ListarMidiasAtendimentoRequest value) => value.writeToBuffer(),
       $0.ListarMidiasAtendimentoResponse.fromBuffer);
+  static final _$listarDestinosEncaminhamento = $grpc.ClientMethod<
+          $0.ListarDestinosEncaminhamentoRequest,
+          $0.ListarDestinosEncaminhamentoResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarDestinosEncaminhamento',
+      ($0.ListarDestinosEncaminhamentoRequest value) => value.writeToBuffer(),
+      $0.ListarDestinosEncaminhamentoResponse.fromBuffer);
+  static final _$encaminharMidia =
+      $grpc.ClientMethod<$0.EncaminharMidiaRequest, $0.EncaminharMidiaResponse>(
+          '/smartcore.contracts.queries.AdminService/EncaminharMidia',
+          ($0.EncaminharMidiaRequest value) => value.writeToBuffer(),
+          $0.EncaminharMidiaResponse.fromBuffer);
   static final _$enviarPresenca =
       $grpc.ClientMethod<$0.EnviarPresencaRequest, $0.EnviarPresencaResponse>(
           '/smartcore.contracts.queries.AdminService/EnviarPresenca',
@@ -2689,6 +2717,25 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.ListarMidiasAtendimentoRequest.fromBuffer(value),
         ($0.ListarMidiasAtendimentoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarDestinosEncaminhamentoRequest,
+            $0.ListarDestinosEncaminhamentoResponse>(
+        'ListarDestinosEncaminhamento',
+        listarDestinosEncaminhamento_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarDestinosEncaminhamentoRequest.fromBuffer(value),
+        ($0.ListarDestinosEncaminhamentoResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.EncaminharMidiaRequest,
+            $0.EncaminharMidiaResponse>(
+        'EncaminharMidia',
+        encaminharMidia_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.EncaminharMidiaRequest.fromBuffer(value),
+        ($0.EncaminharMidiaResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.EnviarPresencaRequest,
             $0.EnviarPresencaResponse>(
         'EnviarPresenca',
@@ -4206,6 +4253,27 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.ListarMidiasAtendimentoResponse> listarMidiasAtendimento(
       $grpc.ServiceCall call, $0.ListarMidiasAtendimentoRequest request);
+
+  $async.Future<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento_Pre(
+          $grpc.ServiceCall $call,
+          $async.Future<$0.ListarDestinosEncaminhamentoRequest>
+              $request) async {
+    return listarDestinosEncaminhamento($call, await $request);
+  }
+
+  $async.Future<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento($grpc.ServiceCall call,
+          $0.ListarDestinosEncaminhamentoRequest request);
+
+  $async.Future<$0.EncaminharMidiaResponse> encaminharMidia_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.EncaminharMidiaRequest> $request) async {
+    return encaminharMidia($call, await $request);
+  }
+
+  $async.Future<$0.EncaminharMidiaResponse> encaminharMidia(
+      $grpc.ServiceCall call, $0.EncaminharMidiaRequest request);
 
   $async.Future<$0.EnviarPresencaResponse> enviarPresenca_Pre(
       $grpc.ServiceCall $call,

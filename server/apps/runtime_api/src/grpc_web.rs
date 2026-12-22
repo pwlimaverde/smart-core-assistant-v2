@@ -90,9 +90,12 @@ use contracts::grpc::queries::{
     DeleteCoreSettingRequest,
     DeleteCoreSettingResponse,
     DesativarEtiquetaRequest,
+    DestinoDeEncaminhamento,
     DetalheAtendimentoResponse,
     DetalheDaConexaoRequest,
     DetalheDaConexaoResponse,
+    EncaminharMidiaRequest,
+    EncaminharMidiaResponse,
     EntidadeDaConversa,
     EnviarMidiaAtendimentoRequest,
     EnviarMidiaAtendimentoResponse,
@@ -200,6 +203,8 @@ use contracts::grpc::queries::{
     ListVouchersResponse,
     ListarAtendimentosDoContatoRequest,
     ListarAtendimentosDoContatoResponse,
+    ListarDestinosEncaminhamentoRequest,
+    ListarDestinosEncaminhamentoResponse,
     ListarMidiasAtendimentoRequest,
     ListarMidiasAtendimentoResponse,
     ListarTimelineRequest,
@@ -279,6 +284,7 @@ use contracts::grpc::queries::{
     RegistrarFeedbackTesteResponse,
     RemoverMyTreinamentoRequest,
     RemoverNotaRequest,
+    ResultadoDoEncaminhamento,
     RevokeInviteRequest,
     RevokeInviteResponse,
     RevokeMcpGrantRequest,
@@ -1347,6 +1353,65 @@ fn chave_de_upload_do_atendimento(chave: &str, atendimento_id: i32) -> bool {
         .is_some_and(|resto| Uuid::parse_str(resto).is_ok())
 }
 
+/// Resultados por destino, do JSON do `data_postgres` para o contrato.
+fn resultados_do_encaminhamento(corpo: &serde_json::Value) -> Vec<ResultadoDoEncaminhamento> {
+    let numero = |v: &serde_json::Value, campo: &str| {
+        v.get(campo).and_then(|x| x.as_i64()).unwrap_or_default() as i32
+    };
+    corpo
+        .get("resultados")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .map(|r| ResultadoDoEncaminhamento {
+            atendimento_id: numero(r, "atendimento_id"),
+            aceito: r.get("aceito").and_then(|v| v.as_bool()).unwrap_or(false),
+            message_id: numero(r, "message_id"),
+            motivo: texto_do(r, "motivo"),
+        })
+        .collect()
+}
+
+/// Envelope interno do encaminhamento, sem identidade de usuário.
+fn envelope_do_encaminhamento(
+    tenant_uuid: Uuid,
+    traceparent: &str,
+    metodo: &str,
+    payload: &serde_json::Value,
+) -> Envelope {
+    Envelope {
+        tenant_id: tenant_uuid.to_string(),
+        schema_version: 1,
+        message_id: Uuid::now_v7().to_string(),
+        traceparent: traceparent.to_string(),
+        occurred_at: chrono::Utc::now().timestamp_millis(),
+        kind: MessageKind::Request as i32,
+        method: metodo.to_string(),
+        payload: serde_json::to_vec(payload).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// Pede uma cópia ao `data_storage`. `false` = este destino fica de fora; os
+/// demais seguem. O texto do erro não vai a log: pode carregar a chave.
+async fn copiar_no_storage(storage: &transport::MuxClient, pedido: Envelope) -> bool {
+    match storage
+        .call(pedido, std::time::Duration::from_secs(30))
+        .await
+    {
+        Ok(resp) if resp.kind != MessageKind::Error as i32 => true,
+        Ok(resp) => {
+            let codigo = resp.error.map(|e| e.code).unwrap_or_default();
+            tracing::warn!(error_code = %codigo, "cópia da mídia recusada pelo storage");
+            false
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "cópia da mídia não respondeu");
+            false
+        }
+    }
+}
+
 /// Erros do `IssueReleaseDownloadTicket` → `Status` que a tela do instalador
 /// distingue: canal inválido, downloads não configurados e release inexistente.
 fn status_do_erro_de_release(err: Option<contracts::ErrorEnvelope>) -> Status {
@@ -2057,6 +2122,144 @@ impl AdminFacade {
     pub fn com_ia_jev(mut self, ia_jev: Option<Arc<dyn ia_client::IaEngineClient>>) -> Self {
         self.ia_jev = ia_jev;
         self
+    }
+
+    /// Chamada ao `data_postgres` com a identidade e os fluxos do usuário.
+    async fn chamar_pg_do_encaminhamento(
+        &self,
+        claims: &application::jwt::Claims,
+        tenant_uuid: Uuid,
+        traceparent: &str,
+        metodo: &str,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, Status> {
+        let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
+        let flow_permissions = if claims.is_superuser {
+            Vec::new()
+        } else {
+            resolver_flow_permissions_web(&self.deps, &claims.tenant_id, auth_user_id, traceparent)
+                .await
+        };
+        let mut env = envelope_do_encaminhamento(tenant_uuid, traceparent, metodo, &payload);
+        env.auth_user_id = auth_user_id;
+        env.auth_scopes = claims.scopes.clone();
+        env.auth_is_superuser = claims.is_superuser;
+        env.flow_permissions = flow_permissions;
+        let resp = self
+            .deps
+            .pg
+            .call(env, std::time::Duration::from_secs(10))
+            .await
+            .map_err(|e| {
+                tracing::warn!(erro = %e, metodo, "data_postgres não respondeu");
+                Status::unavailable("não foi possível concluir agora; tente de novo")
+            })?;
+        if resp.kind == MessageKind::Error as i32 {
+            return Err(status_do_erro_interno(resp.error));
+        }
+        serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))
+    }
+
+    /// Preparar, conferir, copiar e gravar — ver `encaminhar_midia`.
+    async fn executar_encaminhamento(
+        &self,
+        claims: &application::jwt::Claims,
+        tenant_uuid: Uuid,
+        traceparent: &str,
+        pedido: EncaminharMidiaRequest,
+    ) -> Result<Vec<ResultadoDoEncaminhamento>, Status> {
+        let Some(storage) = self.deps.storage.as_ref() else {
+            return Err(Status::unavailable("errors.midia.storage_indisponivel"));
+        };
+        let mut corpo_do_pedido = serde_json::json!({
+            "mensagem_id": pedido.mensagem_id,
+            "atendimento_ids": pedido.atendimento_ids,
+            "legenda": pedido.legenda,
+            "action_id": pedido.action_id,
+        });
+        let preparado = self
+            .chamar_pg_do_encaminhamento(
+                claims,
+                tenant_uuid,
+                traceparent,
+                "PrepararEncaminhamento",
+                corpo_do_pedido.clone(),
+            )
+            .await?;
+        let copias: Vec<(i64, String)> = preparado
+            .get("copias")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                Some((
+                    c.get("atendimento_id")?.as_i64()?,
+                    c.get("chave")?.as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        // Pedido já aplicado, ou nenhum destino pode receber: nada a copiar.
+        if copias.is_empty() {
+            return Ok(resultados_do_encaminhamento(&preparado));
+        }
+
+        let chave_origem = texto_do(&preparado, "chave_origem");
+        let conferida = conferir_midia_no_storage(
+            storage,
+            envelope_do_encaminhamento(
+                tenant_uuid,
+                traceparent,
+                "InspecionarMidia",
+                &serde_json::json!({
+                    "file_name": chave_origem,
+                    "mimetype": texto_do(&preparado, "mimetype"),
+                }),
+            ),
+        )
+        .await
+        .map_err(|status| match status.code() {
+            // Aqui o arquivo já existia: "upload não concluído" confundiria.
+            tonic::Code::FailedPrecondition => {
+                Status::failed_precondition("O arquivo não está mais disponível")
+            }
+            _ => status,
+        })?;
+        tracing::Span::current().record("categoria", conferida.categoria.as_str());
+
+        let copiados: Vec<i64> =
+            futures_util::future::join_all(copias.into_iter().map(|(id, chave)| {
+                let pedido = envelope_do_encaminhamento(
+                    tenant_uuid,
+                    traceparent,
+                    "CopiarObjeto",
+                    &serde_json::json!({
+                        "origem": chave_origem,
+                        "destino": chave,
+                        "bytes": conferida.bytes,
+                    }),
+                );
+                async move { copiar_no_storage(storage, pedido).await.then_some(id) }
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+
+        // Mesmo sem nenhuma cópia a gravação é chamada: é ela que devolve o
+        // motivo de cada destino, sem gravar nada.
+        corpo_do_pedido["categoria"] = conferida.categoria.into();
+        corpo_do_pedido["bytes"] = conferida.bytes.into();
+        corpo_do_pedido["copiados"] = copiados.into();
+        let gravado = self
+            .chamar_pg_do_encaminhamento(
+                claims,
+                tenant_uuid,
+                traceparent,
+                "EncaminharMidia",
+                corpo_do_pedido,
+            )
+            .await?;
+        Ok(resultados_do_encaminhamento(&gravado))
     }
 
     /// P6 — fotos dos cartões do quadro.
@@ -9892,6 +10095,9 @@ impl AdminService for AdminFacade {
                                 .get("analise_midia")
                                 .and_then(|v| v.as_str())
                                 .map(|s| s.to_string()),
+                            encaminhada: item
+                                .get("encaminhamento_id")
+                                .is_some_and(|v| !v.is_null()),
                         });
                     }
                 }
@@ -10175,6 +10381,130 @@ impl AdminService for AdminFacade {
                 .get("message_id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or_default() as i32,
+        }))
+    }
+
+    /// Atendimentos em aberto que podem receber a mídia, com busca por nome ou
+    /// número. O texto da busca é dado pessoal: não entra no span.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ListarDestinosEncaminhamento",
+            mensagem_id = tracing::field::Empty,
+            traceparent
+        )
+    )]
+    async fn listar_destinos_encaminhamento(
+        &self,
+        req: Request<ListarDestinosEncaminhamentoRequest>,
+    ) -> Result<Response<ListarDestinosEncaminhamentoResponse>, Status> {
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo(
+            &claims,
+            &["atendimentos:write"],
+            "ListarDestinosEncaminhamento",
+        )?;
+        let traceparent = traceparent_do_metadata(&req);
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let inner = req.into_inner();
+        tracing::Span::current().record("mensagem_id", inner.mensagem_id);
+
+        let corpo = self
+            .chamar_pg_do_encaminhamento(
+                &claims,
+                tenant_uuid,
+                &traceparent,
+                "ListarDestinosEncaminhamento",
+                serde_json::json!({
+                    "mensagem_id": inner.mensagem_id,
+                    "busca": inner.busca,
+                    "limit": inner.limit,
+                }),
+            )
+            .await?;
+        let mut itens = corpo
+            .get("destinos")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        self.preparar_fotos_do_quadro(tenant_uuid, &traceparent, &mut itens)
+            .await;
+
+        let destinos = itens
+            .iter()
+            .map(|item| DestinoDeEncaminhamento {
+                atendimento_id: item
+                    .get("atendimento_id")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or_default() as i32,
+                contato_nome: texto_do(item, "contato_nome"),
+                contato_telefone: texto_do(item, "contato_telefone"),
+                contato_foto_url: texto_do(item, "contato_foto_url"),
+                status: texto_do(item, "status"),
+                atendente_nome: texto_do(item, "atendente_nome"),
+                data_ultima_mensagem: millis_do_item(item, "data_ultima_mensagem")
+                    .unwrap_or_default(),
+            })
+            .collect();
+        Ok(Response::new(ListarDestinosEncaminhamentoResponse {
+            destinos,
+        }))
+    }
+
+    /// Encaminha a mídia de uma mensagem para até 5 atendimentos em aberto.
+    ///
+    /// A borda só orquestra: o `data_postgres` valida e diz o que copiar, o
+    /// `data_storage` confere o arquivo uma vez e faz as cópias, e o
+    /// `data_postgres` grava os aceitos numa transação. Repetir o mesmo
+    /// `action_id` devolve o mesmo resultado.
+    ///
+    /// Se a gravação falhar, as cópias não são apagadas: um tempo esgotado pode
+    /// esconder uma gravação que deu certo. A repetição reusa as mesmas chaves e
+    /// o que sobrar sai pela expiração do bucket.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "EncaminharMidia",
+            tenant_id = tracing::field::Empty,
+            mensagem_id = tracing::field::Empty,
+            categoria = tracing::field::Empty,
+            destinos = tracing::field::Empty,
+            aceitos = tracing::field::Empty,
+            error_code = tracing::field::Empty,
+            traceparent
+        )
+    )]
+    async fn encaminhar_midia(
+        &self,
+        req: Request<EncaminharMidiaRequest>,
+    ) -> Result<Response<EncaminharMidiaResponse>, Status> {
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo(&claims, &["atendimentos:write"], "EncaminharMidia")?;
+        let traceparent = traceparent_do_metadata(&req);
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let inner = req.into_inner();
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(&tenant_uuid));
+        span.record("mensagem_id", inner.mensagem_id);
+        span.record("destinos", inner.atendimento_ids.len());
+
+        let resultado = self
+            .executar_encaminhamento(&claims, tenant_uuid, &traceparent, inner)
+            .await;
+        match &resultado {
+            Ok(r) => {
+                span.record("aceitos", r.iter().filter(|r| r.aceito).count());
+            }
+            Err(status) => {
+                span.record("error_code", tracing::field::debug(status.code()));
+            }
+        }
+        Ok(Response::new(EncaminharMidiaResponse {
+            resultados: resultado?,
         }))
     }
 
@@ -13930,6 +14260,8 @@ mod tests {
             "ExportTenantsCsv" => facade.export_tenants_csv(Request::new(ExportTenantsCsvRequest::default())).await,
             "ListAtendimentos" => facade.list_atendimentos(Request::new(ListAtendimentosRequest::default())).await,
             "GetThread" => facade.get_thread(Request::new(GetThreadRequest::default())).await,
+            "EncaminharMidia" => facade.encaminhar_midia(Request::new(EncaminharMidiaRequest::default())).await,
+            "ListarDestinosEncaminhamento" => facade.listar_destinos_encaminhamento(Request::new(ListarDestinosEncaminhamentoRequest::default())).await,
             "MoveAtendimentoEtapa" => facade.move_atendimento_etapa(Request::new(MoveAtendimentoEtapaRequest::default())).await,
             "SendOutboundMessage" => facade.send_outbound_message(Request::new(SendOutboundMessageRequest::default())).await,
             "StreamAtendimentos" => facade.stream_atendimentos(Request::new(StreamAtendimentosRequest::default())).await.map(|_| ()),
@@ -14927,6 +15259,193 @@ mod tests {
         assert_eq!(alheia.code(), tonic::Code::InvalidArgument);
 
         assert_eq!(gravados.lock().unwrap().len(), 1, "só a aprovada grava");
+    }
+
+    /// Orquestração do encaminhamento: confere uma vez, copia por destino, a
+    /// falha de uma cópia não derruba as outras, e origem expirada não copia.
+    #[tokio::test]
+    async fn encaminhar_midia_copia_por_destino_e_grava_so_o_que_copiou() {
+        use std::sync::Mutex;
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29620 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let corpo_de = |env: &Envelope| -> serde_json::Value {
+            serde_json::from_slice(&env.payload).unwrap_or_default()
+        };
+
+        let gravados = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let g = gravados.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers")
+            .route("PrepararEncaminhamento", move |env| {
+                Box::pin(async move {
+                    // A mensagem 8 é a de arquivo que sumiu do bucket.
+                    let origem = if corpo_de(&env)["mensagem_id"] == 8 {
+                        "media/t/1/image/sumiu"
+                    } else {
+                        "media/t/1/image/viva"
+                    };
+                    resposta(
+                        env,
+                        serde_json::json!({
+                            "aplicado": false,
+                            "chave_origem": origem,
+                            "mimetype": "image/png",
+                            "copias": [
+                                { "atendimento_id": 1, "chave": "outbound/1/a" },
+                                { "atendimento_id": 2, "chave": "outbound/2/b" },
+                            ],
+                            "resultados": [],
+                        }),
+                    )
+                })
+            })
+            .route("EncaminharMidia", move |env| {
+                g.lock().unwrap().push(corpo_de(&env));
+                Box::pin(async move {
+                    resposta(
+                        env,
+                        serde_json::json!({ "resultados": [
+                            { "atendimento_id": 1, "aceito": true, "message_id": 71, "motivo": "" },
+                            { "atendimento_id": 2, "aceito": false, "message_id": 0,
+                              "motivo": "Não foi possível copiar o arquivo" },
+                        ] }),
+                    )
+                })
+            });
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        let copias = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let c = copias.clone();
+        let falha = |env: Envelope, erro: error_core::AppError| Envelope {
+            kind: MessageKind::Error as i32,
+            error: Some(erro.to_error_envelope("", "data_storage")),
+            ..env
+        };
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers")
+            .route("InspecionarMidia", move |env| {
+                Box::pin(async move {
+                    if corpo_de(&env)["file_name"] == "media/t/1/image/sumiu" {
+                        return falha(env, error_core::AppError::Validation("ausente".into()));
+                    }
+                    resposta(
+                        env,
+                        serde_json::json!({ "ok": true, "categoria": "image", "bytes": 2048 }),
+                    )
+                })
+            })
+            .route("CopiarObjeto", move |env| {
+                let pedido = corpo_de(&env);
+                let falhar = pedido["destino"] == "outbound/2/b";
+                c.lock().unwrap().push(pedido);
+                Box::pin(async move {
+                    if falhar {
+                        return falha(env, error_core::AppError::Storage("queda".into()));
+                    }
+                    resposta(env, serde_json::json!({ "ok": true }))
+                })
+            });
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let pedido = |mensagem_id: i32, escopo: &str, superusuario: bool| {
+            let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+                sub: "1".to_string(),
+                tenant_id: Uuid::new_v4().to_string(),
+                scopes: vec![escopo.to_string()],
+                is_superuser: superusuario,
+                jti: "jti-encaminhar".to_string(),
+                iat: agora as usize,
+                exp: (agora + 300) as usize,
+            })
+            .unwrap();
+            let mut req = Request::new(EncaminharMidiaRequest {
+                mensagem_id,
+                atendimento_ids: vec![1, 2],
+                legenda: "oi".to_string(),
+                action_id: Uuid::now_v7().to_string(),
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+
+        // Só leitura não encaminha.
+        let negado = facade
+            .encaminhar_midia(pedido(7, "atendimentos:read", false))
+            .await
+            .unwrap_err();
+        assert_eq!(negado.code(), tonic::Code::PermissionDenied);
+
+        // Uma cópia falha: a outra segue e as duas voltam com resultado.
+        let resultados = facade
+            .encaminhar_midia(pedido(7, "atendimentos:write", true))
+            .await
+            .expect("encaminhamento")
+            .into_inner()
+            .resultados;
+        assert_eq!(resultados.len(), 2);
+        assert_eq!(resultados[0].message_id, 71);
+        assert!(!resultados[1].aceito && !resultados[1].motivo.is_empty());
+        assert_eq!(copias.lock().unwrap().len(), 2);
+        {
+            let recebidos = gravados.lock().unwrap();
+            assert_eq!(recebidos.len(), 1);
+            assert_eq!(recebidos[0]["copiados"], serde_json::json!([1]));
+            assert_eq!(recebidos[0]["categoria"], "image");
+            assert_eq!(recebidos[0]["bytes"], 2048);
+        }
+
+        // Arquivo que sumiu do bucket: motivo claro, nada copiado nem gravado.
+        let expirada = facade
+            .encaminhar_midia(pedido(8, "atendimentos:write", true))
+            .await
+            .unwrap_err();
+        assert_eq!(expirada.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(expirada.message(), "O arquivo não está mais disponível");
+        assert_eq!(copias.lock().unwrap().len(), 2);
+        assert_eq!(gravados.lock().unwrap().len(), 1);
     }
 }
 

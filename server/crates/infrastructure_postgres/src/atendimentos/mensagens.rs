@@ -72,6 +72,10 @@ pub struct Mensagem {
     #[sqlx(default)]
     #[serde(default)]
     pub arquivo_miniatura: Option<String>,
+    /// Lote do encaminhamento; `None` = mensagem que não foi encaminhada.
+    #[sqlx(default)]
+    #[serde(default)]
+    pub encaminhamento_id: Option<Uuid>,
 }
 
 /// P2a — o que o pipeline de mídia grava numa mensagem já persistida.
@@ -441,7 +445,8 @@ impl MensagemRepository for PostgresMensagemRepository {
                          resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                          arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                          quoted_preview, status_envio, data_entregue, data_lida,
-                         mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura"#,
+                         mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura,
+                         encaminhamento_id"#,
         )
         .bind(ctx.tenant_id)
         .bind(nova.atendimento_id)
@@ -475,7 +480,8 @@ impl MensagemRepository for PostgresMensagemRepository {
                       resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                       arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                       quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
+                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura,
+                         encaminhamento_id
                FROM oraculo_mensagem
                WHERE tenant_id = $1 AND message_id_whatsapp = $2
                ORDER BY id DESC
@@ -511,7 +517,8 @@ impl MensagemRepository for PostgresMensagemRepository {
                           resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                           arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                           quoted_preview, status_envio, data_entregue, data_lida,
-                          mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
+                          mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura,
+                         encaminhamento_id
                      FROM oraculo_mensagem
                     WHERE tenant_id = $1 AND atendimento_id = $2
                     ORDER BY timestamp DESC, id DESC
@@ -1096,7 +1103,8 @@ pub async fn listar_anteriores_a(
                       resposta_bot, intent_detectado, entidades_extraidas, confianca_resposta,
                       arquivo_midia, analise_midia, resumo_midia, gerado_por_ia, mensagem_citada_id,
                       quoted_preview, status_envio, data_entregue, data_lida,
-                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura
+                      mimetype_midia, nome_arquivo_midia, tamanho_midia, midia_purgada_em, arquivo_miniatura,
+                         encaminhamento_id
                  FROM oraculo_mensagem
                 WHERE tenant_id = $1 AND atendimento_id = $2 AND id < $3
                 ORDER BY timestamp DESC, id DESC
