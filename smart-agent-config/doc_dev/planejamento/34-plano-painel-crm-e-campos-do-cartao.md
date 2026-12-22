@@ -228,15 +228,22 @@ C1/C2 e C3/C4 são independentes entre si e podem correr em paralelo.
 
 - [ ] A IA extrai um campo declarado na conversa e ele aparece na ficha com
       origem `IA` e a confiança.
-- [ ] A IA **para** de perguntar um campo depois que ele foi preenchido.
-- [ ] Valor corrigido por humano não é sobrescrito na mensagem seguinte.
-- [ ] Valor apagado por humano não é repreenchido.
-- [ ] Campo com `extrair_automaticamente = false` nunca chega ao prompt.
+- [x] A IA **para** de perguntar um campo depois que ele foi preenchido.
+  *Conferido em 22/12: campo com valor vai para `coletados` e sai de `pendentes`; teste `resolver_campos_atendimento_retorna_coletados_e_pendentes`.*
+- [x] Valor corrigido por humano não é sobrescrito na mensagem seguinte.
+  *Conferido em 22/12: cláusula `WHERE` de `upsert_da_ia` (`atendimentos/campos.rs`): não toca em `MANUAL`, em campo editado por pessoa nem em `null`.*
+- [x] Valor apagado por humano não é repreenchido.
+  *Conferido em 22/12: cláusula `WHERE` de `upsert_da_ia` (`atendimentos/campos.rs`): não toca em `MANUAL`, em campo editado por pessoa nem em `null`.*
+- [x] Campo com `extrair_automaticamente = false` nunca chega ao prompt.
+  *Conferido em 22/12: `resolver_campos_atendimento` só põe em `pendentes` o campo com `extrair_automaticamente`.*
 - [ ] Nenhum valor de campo em log ou auditoria — provado por teste.
-- [ ] Atendimento criado a partir de um contato cai numa coluna do quadro, com
+- [x] Atendimento criado a partir de um contato cai numa coluna do quadro, com
       o bot desligado e atribuído a quem criou.
-- [ ] Contato já em conversa aberta reaproveita o atendimento, não duplica.
-- [ ] Contato pode ser cadastrado, editado e vinculado a um cliente.
+  *Conferido em 22/12: `criar_manual` exige etapa, grava `bot_pode_atender = FALSE` e atribui a quem criou quando é atendente.*
+- [x] Contato já em conversa aberta reaproveita o atendimento, não duplica.
+  *Conferido em 22/12: teste `painel_nao_abre_segundo_atendimento_para_o_mesmo_contato`.*
+- [x] Contato pode ser cadastrado, editado e vinculado a um cliente.
+  *Conferido em 22/12: testes "editar contato envia todos os campos ao servidor" e "vincular e desvincular registram o sentido da ação".*
 - [ ] Sensores `rust-rapido` e `flutter-analise-testes` verdes.
 
 ## Fora de escopo

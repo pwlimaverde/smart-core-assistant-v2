@@ -1,6 +1,6 @@
 # 44 — Plano: contatos e clientes (lista branca, agenda do celular, arquivo de contatos, cadastro por CNPJ)
 
-> **Status:** plano (revisão 2) em 2026-12-16 — nada implementado. Revisão 2: pergunta de sincronização no pareamento, botão "Sincronizar contatos" que atualiza só o nome dos existentes, e importação de arquivo `.vcf`/`.csv`.
+> **Status:** plano (revisão 2) em 2026-12-16 — implementado na `dev` em 2026-12-22 (B3 e C4 por último); só a C5 aguarda decisão do dono. Revisão 2: pergunta de sincronização no pareamento, botão "Sincronizar contatos" que atualiza só o nome dos existentes, e importação de arquivo `.vcf`/`.csv`.
 > **Canonizado:** a fonte da verdade é `.context/plans/contatos-lista-branca-agenda-cnpj.md` (plano completo e info_aux na pasta `.context/plans/contatos-lista-branca-agenda-cnpj/`); este arquivo é cópia de referência.
 
 ---

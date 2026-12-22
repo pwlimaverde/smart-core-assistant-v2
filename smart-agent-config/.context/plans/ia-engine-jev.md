@@ -38,7 +38,7 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "ai-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
@@ -51,10 +51,12 @@ phases:
     prevc: "C"
     agent: "documentation-writer"
     status: "pending"
-lastUpdated: "2026-09-28T21:13:10.372Z"
+lastUpdated: "2026-12-22T13:30:00.000Z"
 ---
 
 # ia_engine_jev — decisões da IA pelo Jev, geração pela LLM
+
+> **Conferência de 22/12/2026:** execução concluída segundo `.context/workflow/docs/final-review-ia-engine-jev.md`. A troca definitiva e a remoção do motor antigo foram adiadas por decisão, por isso V e C seguem abertas.
 
 > **Branch:** `feature/ia-engine-jev` (a partir da `dev`).
 > **Chave:** `TYPESAFE_API_KEY` nas CoreSettings (configuração geral, cifrada), editada na

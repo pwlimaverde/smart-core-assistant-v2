@@ -1,6 +1,6 @@
 # 45 — Plano: encaminhamento de mídia para atendimentos em aberto
 
-> **Status:** plano aprovado para execução (autorização do dono no pedido) em 2026-12-22 — nada implementado.
+> **Status:** plano aprovado para execução (autorização do dono no pedido) em 2026-12-22 — implementado: F1 a F6 na `dev` desde 2026-12-22 (`05dd08bf`, v0.2.5-beta.44); aguarda teste do dono e ida a produção.
 > **Canonizado:** a fonte da verdade é `.context/plans/encaminhamento-de-midia.md` (plano completo e info_aux na pasta `.context/plans/encaminhamento-de-midia/`); este arquivo é cópia de referência.
 
 ---

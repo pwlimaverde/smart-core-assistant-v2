@@ -134,11 +134,16 @@ mostrar o que o backend se recusou a registrar.
 
 ### DoD
 
-- [ ] Um `tenant:admin` vê, em uma tela, tudo que os agentes fizeram no negócio.
-- [ ] Um `staff` vê a atividade **dos próprios** agentes e de nenhum outro.
-- [ ] O filtro "só agentes" é **um** controle, não uma busca por texto.
-- [ ] Teste de widget: lista vazia diz que nenhum agente agiu ainda, sem parecer erro.
+- [x] Um `tenant:admin` vê, em uma tela, tudo que os agentes fizeram no negócio.
+  *Conferido em 22/12: teste `admin_ve_o_tenant_inteiro_e_escolhe_a_origem`.*
+- [x] Um `staff` vê a atividade **dos próprios** agentes e de nenhum outro.
+  *Conferido em 22/12: teste `quem_nao_e_admin_ve_so_os_proprios_agentes`.*
+- [x] O filtro "só agentes" é **um** controle, não uma busca por texto.
+  *Conferido em 22/12: teste ""Só agentes" é um controle só, e desligá-lo pede tudo".*
+- [x] Teste de widget: lista vazia diz que nenhum agente agiu ainda, sem parecer erro.
+  *Conferido em 22/12: teste "sem nada no período, diz isso — sem parecer erro".*
 - [ ] Nenhuma entrada exibe PII — teste sobre uma fixture que tenta injetá-la.
+  *Em 22/12: aberto: não encontrei teste com fixture que tente injetar dado pessoal.*
 
 ---
 
@@ -204,11 +209,13 @@ falhar.
 
 ### DoD
 
-- [ ] Um `manager` vê e usa a tela de fluxos.
+- [x] Um `manager` vê e usa a tela de fluxos.
+  *Conferido em 22/12: testes `manager_agora_edita_fluxo` e "manager altera fluxos com kanban:admin".*
 - [ ] Um `viewer` vê as telas de leitura e **nenhum** botão que escreve.
 - [ ] Nenhuma tela do menu falha ao abrir para o papel que a vê.
-- [ ] O guard global (`tenantAuthRedirectTarget`) concorda com o menu: nada
+- [x] O guard global (`tenantAuthRedirectTarget`) concorda com o menu: nada
       visível leva a um redirect.
+  *Conferido em 22/12: testes "viewer abre as telas de leitura e não altera nenhuma" e "manager com kanban:admin abre fluxos e as colunas".*
 - [ ] Teste de widget por papel, com os quatro conjuntos de escopo da tabela.
 
 ---
@@ -253,6 +260,7 @@ limitação.
 
 - [ ] Alguém que usa o painel reconhece a tela como sendo do mesmo produto.
 - [ ] O CSP continua `default-src 'none'; script-src 'none'`.
+  *Em 22/12: aberto: o CSP mudou de propósito (`style-src` e `form-action` foram incluídos em `oauth/mod.rs`); `default-src` continua `none`.*
 - [ ] Os testes de escape do `html.rs` continuam passando sem alteração.
 - [ ] Legível em 360 px de largura.
 
@@ -284,9 +292,12 @@ da revogação, pelo mesmo motivo.
 
 ### DoD
 
-- [ ] Reduzir escopo não exige tocar no cliente de IA.
-- [ ] A tela diz que a mudança vale na renovação seguinte, com o número real.
-- [ ] Ampliar escopo passa pela tela de consentimento — nunca em silêncio.
+- [x] Reduzir escopo não exige tocar no cliente de IA.
+  *Conferido em 22/12: testes `ajustar_escopos_reduz_e_devolve_o_que_ficou` e "manda o que deve ficar e devolve a janela do servidor".*
+- [x] A tela diz que a mudança vale na renovação seguinte, com o número real.
+  *Conferido em 22/12: `integracoes_page.dart` mostra o número de minutos devolvido pelo servidor.*
+- [x] Ampliar escopo passa pela tela de consentimento — nunca em silêncio.
+  *Conferido em 22/12: testes `ajustar_escopos_recusa_ampliar_e_lista_vazia` e "ampliar recusado pelo servidor diz para reconectar".*
 
 ---
 
@@ -318,8 +329,10 @@ tarefa; interromper quem tem outra não o torna mais descoberto, só mais irrita
 ### DoD
 
 - [ ] Um usuário que nunca ouviu falar de MCP chega à tela sem ser instruído.
-- [ ] O cartão do painel, dispensado, não volta.
-- [ ] Quem já tem agente conectado nunca vê o cartão.
+- [x] O cartão do painel, dispensado, não volta.
+  *Conferido em 22/12: teste "sem agente conectado, convida; dispensado, não volta".*
+- [x] Quem já tem agente conectado nunca vê o cartão.
+  *Conferido em 22/12: teste "quem já tem agente conectado não vê o convite".*
 
 ---
 

@@ -1,7 +1,7 @@
 # Plano final: ferramentas coordenadas pelo roteador e Jev
 
 > Data: 2026-12-06
-> Status: aprovado para implementação, pendente de confirmação do dono
+> Status: em uso na `dev`; marcações conferidas em 2026-12-22
 > Fluxo explicado com exemplo: [41-fluxo-coordenacao-roteador-exemplo-feature.md](./41-fluxo-coordenacao-roteador-exemplo-feature.md)
 > Slug para a canonização dotcontext (na abertura da F0): `roteamento-skills-ferramentas-externas`
 
@@ -182,22 +182,35 @@ Flutter.
 
 ### Criar `smart-agent-config/.claude/hooks/validar_skills.py`
 Só biblioteca padrão; reutiliza `_frontmatter`, `DIR_SKILLS` e `ARQ_CONFIG` do `roteador.py`. Verifica:
-- [ ] todo `.context/skills/*/SKILL.md` tem `name` e `description`;
-- [ ] a descrição é de uma linha, não começa com `>` nem com `|` e não está vazia;
+- [x] todo `.context/skills/*/SKILL.md` tem `name` e `description`;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_sem_descricao_reprovada`.*
+- [x] a descrição é de uma linha, não começa com `>` nem com `|` e não está vazia;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_descricao_em_bloco_reprovada`.*
 - [ ] a descrição das skills elegíveis tem no máximo 400 caracteres (cai para 280 na F8);
-- [ ] `skillSlug` ou `name` (formato simples) é igual ao nome da pasta;
-- [ ] todo slug citado em `pares_concorrentes`, `skill_para_especialista`, `skills_manuais` e `fase_para_skill` existe;
-- [ ] todo especialista do mapa existe em `.context/agents/*.md` (`type: agent`) ou é `general-purpose`;
-- [ ] não existem `.claude/skills` nem `.agents/skills`;
-- [ ] imprime o payload do Jev (soma das descrições elegíveis) e falha acima de `--teto-payload` (padrão 2.700).
+  *Em 22/12: aberto: duas descrições passam de 400 (plan-restructuring 722, test-rust 530); o script avisa e trunca, não reprova.*
+- [x] `skillSlug` ou `name` (formato simples) é igual ao nome da pasta;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_slug_diferente_da_pasta_reprovado`.*
+- [x] todo slug citado em `pares_concorrentes`, `skill_para_especialista`, `skills_manuais` e `fase_para_skill` existe;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_slug_inexistente_em_manuais_e_fase_reprovado`.*
+- [x] todo especialista do mapa existe em `.context/agents/*.md` (`type: agent`) ou é `general-purpose`;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_especialista_inexistente_reprovado`.*
+- [x] não existem `.claude/skills` nem `.agents/skills`;
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); `test_copia_da_biblioteca_reprovada`.*
+- [x] imprime o payload do Jev (soma das descrições elegíveis) e falha acima de `--teto-payload` (padrão 2.700).
+  *Conferido em 22/12: `validar_skills.py`; roda na CI (job `agent-config`); hoje 2.661 de 2.700.*
 
 ### Criar `smart-agent-config/.claude/hooks/test_validar_skills.py`
 unittest com uma biblioteca falsa em diretório temporário e `mock.patch` nos caminhos. Casos:
-- [ ] descrição multilinha é reprovada;
-- [ ] slug inexistente em par é reprovado;
-- [ ] `.claude/skills` presente é reprovado;
-- [ ] biblioteca válida passa;
-- [ ] o teto de payload é aplicado.
+- [x] descrição multilinha é reprovada;
+  *Conferido em 22/12: `test_descricao_em_bloco_reprovada`.*
+- [x] slug inexistente em par é reprovado;
+  *Conferido em 22/12: `test_slug_inexistente_em_par_reprovado`.*
+- [x] `.claude/skills` presente é reprovado;
+  *Conferido em 22/12: `test_copia_da_biblioteca_reprovada`.*
+- [x] biblioteca válida passa;
+  *Conferido em 22/12: `test_biblioteca_valida_passa`.*
+- [x] o teto de payload é aplicado.
+  *Conferido em 22/12: `test_teto_de_payload`.*
 
 ### Alterar `smart-agent-config/.claude/hooks/gerar_stubs_skills.py`
 Novo modo `--check`: compara o que geraria com `.claude/commands/` e sai com 1 se houver diferença ou stub órfão, sem escrever nada.
@@ -257,14 +270,22 @@ Chave nova `limiares.troca_especialista_continuacao: 0.8`.
 
 ### Criar `.claude/hooks/test_decidir_roteador.py`
 Testes puros, sem Jev:
-- [ ] "problema no prod" não ativa `pr-review`;
-- [ ] "revisa o PR 42" ativa `pr-review`;
-- [ ] "refatorar o handler" ativa `refactoring`;
-- [ ] Jev devolve `general-purpose` com `bug-investigation` → `Bug Fixer`;
-- [ ] especialista específico do Jev com confiança ≥ 0,5 é mantido;
-- [ ] continuação herda o especialista;
-- [ ] continuação com troca de confiança ≥ 0,8 troca o especialista;
-- [ ] a regra de autonomia contém o caminho da `code-review`.
+- [x] "problema no prod" não ativa `pr-review`;
+  *Conferido em 22/12: `test_pr_nao_casa_com_prod_nem_problema`.*
+- [x] "revisa o PR 42" ativa `pr-review`;
+  *Conferido em 22/12: `test_pr_como_palavra_ativa_pr_review`.*
+- [x] "refatorar o handler" ativa `refactoring`;
+  *Conferido em 22/12: `test_prefixo_longo_no_inicio_da_palavra`.*
+- [x] Jev devolve `general-purpose` com `bug-investigation` → `Bug Fixer`;
+  *Conferido em 22/12: `test_general_purpose_segue_a_skill`.*
+- [x] especialista específico do Jev com confiança ≥ 0,5 é mantido;
+  *Conferido em 22/12: `test_jev_especifico_e_mantido`.*
+- [x] continuação herda o especialista;
+  *Conferido em 22/12: `test_continuacao_herda`.*
+- [x] continuação com troca de confiança ≥ 0,8 troca o especialista;
+  *Conferido em 22/12: `test_continuacao_troca_com_confianca_alta`.*
+- [x] a regra de autonomia contém o caminho da `code-review`.
+  *Conferido em 22/12: `test_regra_autonomia_cita_o_caminho_da_code_review`.*
 
 ### Validação
 - Job `agent-config` verde.

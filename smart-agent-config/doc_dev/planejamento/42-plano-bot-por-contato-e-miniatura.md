@@ -1,6 +1,6 @@
 # 42 — Plano: IA por contato na lista de contatos, com ativar/desativar todos e miniatura de imagem
 
-> **Status:** plano revisado (revisão 2) em 2026-12-11 — nada implementado.
+> **Status:** plano revisado (revisão 2) em 2026-12-11 — implementado: F0 a F6 na `dev` desde 2026-12-12 (`562d8d6d`); aguarda ida a produção.
 > **Origem:** plano F0–F5 entregue ao dono na conversa + pedido do dono:
 > "Tem que ter a opção de desativar todos ou ativar todos também".
 > **Canonizado em 2026-12-11:** a fonte da verdade é

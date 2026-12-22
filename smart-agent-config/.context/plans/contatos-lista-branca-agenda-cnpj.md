@@ -36,30 +36,30 @@ phases:
     name: "Review"
     prevc: "R"
     agent: "security-auditor"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
     agent: "documentation-writer"
     status: "pending"
-lastUpdated: "2026-12-16T12:00:00.000Z"
+lastUpdated: "2026-12-22T13:30:00.000Z"
 ---
 
 # Contatos e clientes: lista branca, agenda do celular e CNPJ
 
-> **Estado:** planejamento concluído (P), revisão 2 em 2026-12-16 (pergunta no pareamento, botão de sincronizar com atualização de nome, importação de arquivo); nada implementado. Workflow não avançado.
+> **Estado (2026-12-22):** tudo na `dev`, menos a C5, que depende de decisão do dono. Merges: A1 `e604027c`, A2 `3d349b6d`, C0 `3233cd15`, D1 `f27aec49`, D2 `acef66bb`, B1 `9a40f6ab`, B2 `2df5f725`, B3 `b3d3eb2f`, C1 `8a71b3d7`, C2 `cf3d75ce`, C3 `9cbdcbc7`; C4 pela branch `feature/completar-cnpj-na-ficha`. Falta: teste do dono com um aparelho real e a ida a produção.
 > **Cópia de referência:** `doc_dev/planejamento/44-plano-contatos-lista-branca-agenda-cnpj.md`.
 
 ## Artefatos

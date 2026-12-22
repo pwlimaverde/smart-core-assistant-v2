@@ -26,24 +26,24 @@ phases:
     name: "Planning"
     prevc: "P"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-r"
     name: "Review"
     prevc: "R"
     agent: "ai-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [rust-rapido, flutter-analise-testes, ia-engine-testes]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -52,6 +52,8 @@ phases:
 ---
 
 # Painel CRM e campos do cartão
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Este plano é só o delta.** Dos três pedidos que o originaram, **dois já
 > estavam planejados**: a conversa em painel ao lado do quadro é **N9 E12** e o
@@ -139,15 +141,25 @@ a E13 constrói uma barra de confiança que nunca aparece.
 ## Definition of Done
 
 - [ ] A IA extrai um campo declarado na conversa; ele aparece na ficha com origem `IA` e confiança.
-- [ ] A IA **para** de perguntar um campo depois que ele foi preenchido.
-- [ ] Valor corrigido por humano não é sobrescrito; valor apagado não é repreenchido.
-- [ ] Campo com `extrair_automaticamente = false` nunca chega ao prompt.
-- [ ] Valor de tipo inválido é descartado, nunca coagido a texto.
+  *Em 22/12: aberto: extração, origem e exibição existem no código; falta a prova com conversa real.*
+- [x] A IA **para** de perguntar um campo depois que ele foi preenchido.
+  *Conferido em 22/12: campo com valor vai para `coletados` e sai de `pendentes`; teste `resolver_campos_atendimento_retorna_coletados_e_pendentes`.*
+- [x] Valor corrigido por humano não é sobrescrito; valor apagado não é repreenchido.
+  *Conferido em 22/12: cláusula `WHERE` de `upsert_da_ia` (`atendimentos/campos.rs`): não toca em `MANUAL`, em campo editado por pessoa nem em `null`.*
+- [x] Campo com `extrair_automaticamente = false` nunca chega ao prompt.
+  *Conferido em 22/12: `resolver_campos_atendimento` só põe em `pendentes` o campo com `extrair_automaticamente`.*
+- [x] Valor de tipo inválido é descartado, nunca coagido a texto.
+  *Conferido em 22/12: `valor_para_o_tipo` devolve nada quando o valor não casa; testes `cpf_e_cnpj_so_entram_validos` e `lista_exige_opcao_do_catalogo`.*
 - [ ] Nenhum valor de campo em log ou auditoria — provado por teste.
-- [ ] Atendimento criado a partir de um contato cai numa coluna do quadro, com o bot desligado e atribuído a quem criou.
-- [ ] Contato já em conversa aberta reaproveita o atendimento, não duplica.
-- [ ] Disparo ativo é auditado com autor e respeita o teto diário.
-- [ ] Contato pode ser cadastrado, editado e vinculado a um cliente.
+  *Em 22/12: aberto: a auditoria da coleta tem teste (`rodada_de_coleta_soma_e_audita_so_os_slugs`); não há teste que cubra o log.*
+- [x] Atendimento criado a partir de um contato cai numa coluna do quadro, com o bot desligado e atribuído a quem criou.
+  *Conferido em 22/12: `criar_manual` exige etapa, grava `bot_pode_atender = FALSE` e atribui a quem criou quando é atendente.*
+- [x] Contato já em conversa aberta reaproveita o atendimento, não duplica.
+  *Conferido em 22/12: teste `painel_nao_abre_segundo_atendimento_para_o_mesmo_contato`.*
+- [x] Disparo ativo é auditado com autor e respeita o teto diário.
+  *Conferido em 22/12: auditoria `atendimento.iniciado_manualmente` e `TETO_DIARIO_CONVERSAS_MANUAIS` (50).*
+- [x] Contato pode ser cadastrado, editado e vinculado a um cliente.
+  *Conferido em 22/12: testes "editar contato envia todos os campos ao servidor" e "vincular e desvincular registram o sentido da ação".*
 - [ ] Sensores `rust-rapido`, `flutter-analise-testes` e `ia-engine-testes` verdes.
 
 ## Fora de escopo
