@@ -555,6 +555,7 @@ pub trait AtendimentoStore: Send + Sync {
     /// pessoa, devolve a que existe em vez de criar a segunda — a tela abre
     /// aquela. Criar um segundo cartão duplicaria a fila e faria o operador
     /// responder em dois lugares sobre o mesmo assunto.
+    #[allow(clippy::too_many_arguments)]
     async fn iniciar_atendimento_manual(
         &self,
         ctx: &RequestContext,
