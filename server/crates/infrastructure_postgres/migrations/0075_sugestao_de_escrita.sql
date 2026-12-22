@@ -51,7 +51,7 @@ INSERT INTO settings_manager_coresettings (key, value, description) VALUES
     ('SUGESTAO_ESCRITA_MIN_CARACTERES', '15',
      'Tamanho mínimo do texto para pedir sugestão.'),
     ('SUGESTAO_ESCRITA_MAX_CARACTERES', '1000',
-     'Tamanho máximo do texto para pedir sugestão (até 4000).'),
+     'Tamanho máximo do texto para pedir sugestão (até 2000).'),
     ('SUGESTAO_ESCRITA_TETO_USUARIO_MINUTO', '12',
      'Pedidos à IA por atendente por minuto. 0 impede todos.'),
     ('SUGESTAO_ESCRITA_TETO_TENANT_HORA', '300',

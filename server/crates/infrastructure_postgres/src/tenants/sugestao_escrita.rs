@@ -104,7 +104,9 @@ impl ConfigSugestaoEscrita {
             model: model.to_string(),
             pausa_ms: inteiro("SUGESTAO_ESCRITA_PAUSA_MS", 1_000, 500, 5_000),
             min_caracteres: inteiro("SUGESTAO_ESCRITA_MIN_CARACTERES", 15, 1, 500),
-            max_caracteres: inteiro("SUGESTAO_ESCRITA_MAX_CARACTERES", 1_000, 50, 4_000),
+            // 2.000: acima disso a resposta não cabe no teto de tokens do
+            // `ia_engine` e toda sugestão seria descartada.
+            max_caracteres: inteiro("SUGESTAO_ESCRITA_MAX_CARACTERES", 1_000, 50, 2_000),
             teto_usuario_minuto: teto("SUGESTAO_ESCRITA_TETO_USUARIO_MINUTO", 12),
             teto_tenant_hora: teto("SUGESTAO_ESCRITA_TETO_TENANT_HORA", 300),
             teto_tenant_dia: teto("SUGESTAO_ESCRITA_TETO_TENANT_DIA", 1_000),
@@ -202,7 +204,7 @@ mod testes {
             ]),
         );
         assert_eq!(c.pausa_ms, 500);
-        assert_eq!(c.max_caracteres, 4_000);
+        assert_eq!(c.max_caracteres, 2_000);
         assert_eq!(c.min_caracteres, 15);
         assert_eq!(c.teto_usuario_minuto, 12);
         assert_eq!(c.teto_tenant_dia, 0, "zero impede todos os pedidos");
