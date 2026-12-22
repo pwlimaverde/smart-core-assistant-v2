@@ -20637,6 +20637,8 @@ class UpdateMyContatoRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearId() => $_clearField(1);
 
+  /// `optional` (plano 47, F0): campo ausente e "nao mexe", vazio e "apaga".
+  /// Sem isso, a tela que nao conhece um campo o apagava ao salvar.
   @$pb.TagNumber(2)
   $core.String get nomeContato => $_getSZ(1);
   @$pb.TagNumber(2)

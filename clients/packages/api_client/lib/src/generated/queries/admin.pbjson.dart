@@ -5254,21 +5254,54 @@ const UpdateMyContatoRequest$json = {
   '1': 'UpdateMyContatoRequest',
   '2': [
     {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
-    {'1': 'nome_contato', '3': 2, '4': 1, '5': 9, '10': 'nomeContato'},
-    {'1': 'email', '3': 3, '4': 1, '5': 9, '10': 'email'},
-    {'1': 'cargo', '3': 5, '4': 1, '5': 9, '10': 'cargo'},
-    {'1': 'segmento', '3': 6, '4': 1, '5': 9, '10': 'segmento'},
-    {'1': 'observacoes', '3': 7, '4': 1, '5': 9, '10': 'observacoes'},
+    {
+      '1': 'nome_contato',
+      '3': 2,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'nomeContato',
+      '17': true
+    },
+    {'1': 'email', '3': 3, '4': 1, '5': 9, '9': 1, '10': 'email', '17': true},
+    {'1': 'cargo', '3': 5, '4': 1, '5': 9, '9': 2, '10': 'cargo', '17': true},
+    {
+      '1': 'segmento',
+      '3': 6,
+      '4': 1,
+      '5': 9,
+      '9': 3,
+      '10': 'segmento',
+      '17': true
+    },
+    {
+      '1': 'observacoes',
+      '3': 7,
+      '4': 1,
+      '5': 9,
+      '9': 4,
+      '10': 'observacoes',
+      '17': true
+    },
     {'1': 'telefone', '3': 4, '4': 1, '5': 9, '10': 'telefone'},
+  ],
+  '8': [
+    {'1': '_nome_contato'},
+    {'1': '_email'},
+    {'1': '_cargo'},
+    {'1': '_segmento'},
+    {'1': '_observacoes'},
   ],
 };
 
 /// Descriptor for `UpdateMyContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List updateMyContatoRequestDescriptor = $convert.base64Decode(
-    'ChZVcGRhdGVNeUNvbnRhdG9SZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBIhCgxub21lX2NvbnRhdG'
-    '8YAiABKAlSC25vbWVDb250YXRvEhQKBWVtYWlsGAMgASgJUgVlbWFpbBIUCgVjYXJnbxgFIAEo'
-    'CVIFY2FyZ28SGgoIc2VnbWVudG8YBiABKAlSCHNlZ21lbnRvEiAKC29ic2VydmFjb2VzGAcgAS'
-    'gJUgtvYnNlcnZhY29lcxIaCgh0ZWxlZm9uZRgEIAEoCVIIdGVsZWZvbmU=');
+    'ChZVcGRhdGVNeUNvbnRhdG9SZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBImCgxub21lX2NvbnRhdG'
+    '8YAiABKAlIAFILbm9tZUNvbnRhdG+IAQESGQoFZW1haWwYAyABKAlIAVIFZW1haWyIAQESGQoF'
+    'Y2FyZ28YBSABKAlIAlIFY2FyZ2+IAQESHwoIc2VnbWVudG8YBiABKAlIA1IIc2VnbWVudG+IAQ'
+    'ESJQoLb2JzZXJ2YWNvZXMYByABKAlIBFILb2JzZXJ2YWNvZXOIAQESGgoIdGVsZWZvbmUYBCAB'
+    'KAlSCHRlbGVmb25lQg8KDV9ub21lX2NvbnRhdG9CCAoGX2VtYWlsQggKBl9jYXJnb0ILCglfc2'
+    'VnbWVudG9CDgoMX29ic2VydmFjb2Vz');
 
 @$core.Deprecated('Use definirMyContatoAtivoRequestDescriptor instead')
 const DefinirMyContatoAtivoRequest$json = {

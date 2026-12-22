@@ -1061,6 +1061,11 @@ void main() {
               as proto.UpdateMyContatoRequest;
       expect(enviado.telefone, isEmpty);
       expect(enviado.nomeContato, 'Maria Silva');
+      // F0 (plano 47): o que a tela não conhece não viaja, senão o servidor
+      // entende como "apagar".
+      expect(enviado.hasCargo(), isFalse);
+      expect(enviado.hasSegmento(), isFalse);
+      expect(enviado.hasObservacoes(), isFalse);
     });
   });
 }

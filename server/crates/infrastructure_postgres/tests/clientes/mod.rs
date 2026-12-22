@@ -1840,6 +1840,63 @@ async fn test_backfill_do_contato_da_lista_branca() {
     tx.rollback().await.unwrap();
 }
 
+/// F0 (plano 47) — editar só o nome não toca cargo, segmento nem observações;
+/// campo em branco de propósito limpa só aquele campo.
+#[tokio::test]
+async fn test_edicao_do_contato_nao_apaga_o_que_nao_veio() {
+    use infrastructure_postgres::clientes::contatos::EdicaoContato;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F0 Edição").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let id = repo
+        .salvar(&mut tx, &ctx, "5511988880001", Some("Ana"))
+        .await
+        .unwrap()
+        .id;
+
+    let ficha = EdicaoContato {
+        cargo: Some("Compras".into()),
+        segmento: Some("Gráfica".into()),
+        observacoes: Some("Prefere e-mail".into()),
+        ..Default::default()
+    };
+    assert!(repo.atualizar(&mut tx, &ctx, id, ficha).await.unwrap());
+
+    let pela_lista = EdicaoContato {
+        nome_contato: Some("Ana Exemplo".into()),
+        ..Default::default()
+    };
+    assert!(repo.atualizar(&mut tx, &ctx, id, pela_lista).await.unwrap());
+    let c = repo
+        .buscar_por_id(&mut tx, &ctx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(c.nome_contato.as_deref(), Some("Ana Exemplo"));
+    assert_eq!(c.cargo.as_deref(), Some("Compras"));
+    assert_eq!(c.segmento.as_deref(), Some("Gráfica"));
+    assert_eq!(c.observacoes.as_deref(), Some("Prefere e-mail"));
+
+    let limpar = EdicaoContato {
+        observacoes: Some(String::new()),
+        ..Default::default()
+    };
+    assert!(repo.atualizar(&mut tx, &ctx, id, limpar).await.unwrap());
+    let c = repo
+        .buscar_por_id(&mut tx, &ctx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(c.observacoes.as_deref(), Some(""));
+    assert_eq!(c.cargo.as_deref(), Some("Compras"));
+
+    tx.rollback().await.unwrap();
+}
+
 /// D1 (plano 44) — o motor de importação contra o banco real: cada linha da
 /// tabela B-D3, dois passos com `esperado`, opção de não renomear clientes,
 /// lote vazio, teto em cliques sucessivos, histórico de nome, desfazer
