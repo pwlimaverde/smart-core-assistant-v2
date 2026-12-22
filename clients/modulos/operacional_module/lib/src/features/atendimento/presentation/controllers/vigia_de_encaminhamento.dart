@@ -6,7 +6,7 @@ import '../../domain/model/mensagem_thread.dart';
 import '../../domain/streams/atendimento_evento_stream.dart';
 import 'assinatura_realtime.dart';
 
-/// Acompanha por alguns minutos a entrega das mídias encaminhadas.
+/// Acompanha por alguns minutos a entrega das mensagens encaminhadas.
 ///
 /// As mensagens saem em conversas que não estão na tela: sem isto, uma falha
 /// do provedor só apareceria a quem abrisse cada destino. Tem assinatura
@@ -22,7 +22,10 @@ final class VigiaDeEncaminhamento {
     required AtendimentoEventoStream eventos,
     required List<ResultadoDoEncaminhamento> aceitos,
     required this._aoFalhar,
-  }) : _pendentes = {for (final r in aceitos) r.mensagemId: r.atendimentoId} {
+  }) : _pendentes = {
+         for (final r in aceitos)
+           for (final id in r.mensagemIds) id: r.atendimentoId,
+       } {
     _realtime = AssinaturaRealtime(
       fonte: eventos,
       aoReceber: _aoReceber,
@@ -32,9 +35,13 @@ final class VigiaDeEncaminhamento {
 
   static const duracao = Duration(minutes: 3);
 
+  /// Os envios saem espaçados (até 7 s cada): cada mensagem a mais estende a
+  /// espera.
+  static const porMensagem = Duration(seconds: 10);
+
   void iniciar() {
     if (_pendentes.isEmpty) return;
-    _fim = Timer(duracao, encerrar);
+    _fim = Timer(duracao + porMensagem * (_pendentes.length - 1), encerrar);
     _realtime.abrir();
   }
 
@@ -56,6 +63,8 @@ final class VigiaDeEncaminhamento {
     // Qualquer outro estado já é o desfecho que interessa: saiu ou falhou.
     final atendimentoId = _pendentes.remove(id.toInt());
     if (atendimentoId != null && entrega == StatusEntrega.falhou) {
+      // Um aviso por conversa, mesmo que várias mensagens dela falhem.
+      _pendentes.removeWhere((_, destino) => destino == atendimentoId);
       _aoFalhar(atendimentoId);
     }
     if (_pendentes.isEmpty) encerrar();

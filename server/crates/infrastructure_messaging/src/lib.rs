@@ -156,6 +156,8 @@ pub trait MessageSender: Send + Sync {
         token: &SecretString,
         to: &str,
         text: &str,
+        // Mostra "Encaminhada" ao destinatário, no provedor que souber fazer.
+        encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError>;
     async fn send_media(
         &self,

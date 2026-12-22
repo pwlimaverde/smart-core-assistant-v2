@@ -34,7 +34,7 @@ import '../widgets/avatar_do_contato.dart';
 import '../../domain/model/documentos_da_conversa.dart';
 import '../widgets/chat_connection_badge.dart';
 import '../widgets/chat_message_bubble.dart';
-import '../widgets/dialogo_encaminhar_midia.dart';
+import '../widgets/dialogo_encaminhar.dart';
 import '../widgets/painel_ficha.dart';
 import '../escrita_no_quadro.dart';
 
@@ -43,6 +43,12 @@ const larguraDaConversa = 460.0;
 
 /// Largura do painel de informações (`--ws-info-w`).
 const larguraDasInformacoes = 320.0;
+
+/// Liga o `Esc` do quadro à escolha de mensagens da conversa aberta.
+final class SelecaoDaConversa {
+  /// Cancela a escolha em curso; nulo quando não há nenhuma.
+  VoidCallback? cancelar;
+}
 
 /// A conversa de um atendimento, **sem moldura de tela**.
 ///
@@ -76,6 +82,10 @@ class PainelDeConversa extends StatefulWidget {
   /// próprio estado e começa fechado.
   final ValueNotifier<bool>? detalhesAbertos;
 
+  /// Onde o painel deixa como cancelar a escolha de mensagens; ver
+  /// [SelecaoDaConversa]. Falta fora do quadro.
+  final SelecaoDaConversa? selecao;
+
   /// Recolhe a conversa para a mini-barra do quadro (modo "Kanban" da v1).
   final VoidCallback? aoMinimizar;
 
@@ -105,6 +115,7 @@ class PainelDeConversa extends StatefulWidget {
     required this.atendimentoId,
     this.aoFechar,
     this.detalhesAbertos,
+    this.selecao,
     this.aoMinimizar,
     this.aoExpandir,
     this.noQuadro,
@@ -129,6 +140,13 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   late final ValueNotifier<bool> _detalhesProprios = ValueNotifier(false);
   ValueNotifier<bool> get _detalhes =>
       widget.detalhesAbertos ?? _detalhesProprios;
+
+  /// Escolhendo mensagens para encaminhar.
+  bool _selecionando = false;
+
+  /// Mensagens escolhidas para encaminhar, por id. Guarda a mensagem, e não só
+  /// o id: uma recarga pode tirar da lista o histórico antigo já escolhido.
+  final _escolhidas = <int, MensagemThread>{};
 
   /// A aba do compositor: mensagem ao contato ou nota interna.
   bool _modoNota = false;
@@ -279,6 +297,10 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     _controller.close();
     _ficha.close();
     _detalhesProprios.dispose();
+    // O painel seguinte pode já ter registrado o dele.
+    if (widget.selecao?.cancelar == _cancelarSelecao) {
+      widget.selecao?.cancelar = null;
+    }
     _inputController.dispose();
     _rolagem.dispose();
     // P2b — solta o microfone e o recurso nativo; gravação em curso é
@@ -313,24 +335,39 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                 message: error.message,
                 onRetry: () => _controller.abrir(widget.atendimentoId),
               ),
-              SuccessState(:final data) => _ChatBody(
-                viewModel: data,
-                inputController: _inputController,
-                onEnviar: _enviar,
-                rolagem: _rolagem,
-                aoPararDeRolar: _marcarSeNoFim,
-                aoCitar: _controller.citar,
-                aoEncaminhar: _podeEncaminhar ? _encaminhar : null,
-                aoMidiaExpirada: _aoMidiaExpirada,
-                aoCancelarCitacao: _controller.cancelarCitacao,
-                aoDigitar: _controller.avisarQueEstaDigitando,
-                aoAnexar: _anexar,
-                aoGravar: _alternarGravacao,
-                aoColarComAtalho: _colarImagemDoAtalho,
-                aoColarImagem: _colarImagem,
-                gravando: _gravando,
-                modoNota: _modoNota,
-                aoTrocarModo: (nota) => setState(() => _modoNota = nota),
+              // Voltar com mensagens escolhidas cancela a escolha, sem sair da
+              // conversa.
+              SuccessState(:final data) => PopScope(
+                canPop: !_selecionando,
+                onPopInvokedWithResult: (saiu, _) {
+                  if (!saiu && _selecionando) _cancelarSelecao();
+                },
+                child: _ChatBody(
+                  viewModel: data,
+                  inputController: _inputController,
+                  onEnviar: _enviar,
+                  rolagem: _rolagem,
+                  aoPararDeRolar: _marcarSeNoFim,
+                  aoCitar: _controller.citar,
+                  aoEncaminhar: _podeEncaminhar
+                      ? (mensagem) => unawaited(_encaminhar([mensagem]))
+                      : null,
+                  aoSelecionar: _podeEncaminhar ? _alternarEscolha : null,
+                  escolhidas: _selecionando ? _escolhidas.keys.toSet() : null,
+                  aoCancelarSelecao: _cancelarSelecao,
+                  aoEncaminharEscolhidas: () =>
+                      unawaited(_encaminharEscolhidas()),
+                  aoMidiaExpirada: _aoMidiaExpirada,
+                  aoCancelarCitacao: _controller.cancelarCitacao,
+                  aoDigitar: _controller.avisarQueEstaDigitando,
+                  aoAnexar: _anexar,
+                  aoGravar: _alternarGravacao,
+                  aoColarComAtalho: _colarImagemDoAtalho,
+                  aoColarImagem: _colarImagem,
+                  gravando: _gravando,
+                  modoNota: _modoNota,
+                  aoTrocarModo: (nota) => setState(() => _modoNota = nota),
+                ),
               ),
             };
           },
@@ -572,10 +609,51 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   /// abre e apenas não oferece a ação.
   bool get _podeEncaminhar =>
       quadroPodeEscrever() &&
-      GetIt.instance.isRegistered<EncaminharMidiaUsecase>() &&
+      GetIt.instance.isRegistered<EncaminharMensagensUsecase>() &&
       GetIt.instance.isRegistered<ListarDestinosEncaminhamentoUsecase>();
 
-  Future<void> _encaminhar(MensagemThread mensagem) async {
+  void _cancelarSelecao() {
+    widget.selecao?.cancelar = null;
+    setState(() {
+      _selecionando = false;
+      _escolhidas.clear();
+    });
+  }
+
+  /// Marca ou desmarca [mensagem]; a primeira abre o modo de seleção.
+  void _alternarEscolha(MensagemThread mensagem) {
+    // O compositor sai da tela na seleção: a gravação ficaria sem controle.
+    if (_gravando) {
+      _avisar('Termine a gravação do áudio antes de selecionar mensagens.');
+      return;
+    }
+    if (_escolhidas.remove(mensagem.id) == null) {
+      if (_escolhidas.length >= maximoDeMensagens) {
+        _avisar('Selecione no máximo $maximoDeMensagens mensagens por vez.');
+        return;
+      }
+      _escolhidas[mensagem.id] = mensagem;
+    }
+    widget.selecao?.cancelar = _cancelarSelecao;
+    setState(() => _selecionando = true);
+  }
+
+  Future<void> _encaminharEscolhidas() async {
+    if (_escolhidas.isEmpty) return;
+    // Na ordem da conversa, não na da marcação.
+    final mensagens = _escolhidas.values.toList()
+      ..sort((a, b) {
+        final porHora = a.timestamp.compareTo(b.timestamp);
+        return porHora != 0 ? porHora : a.id.compareTo(b.id);
+      });
+    final algumAceito = await _encaminhar(mensagens);
+    // Desistiu sem enviar nada: a escolha continua.
+    if (mounted && algumAceito) _cancelarSelecao();
+  }
+
+  /// Abre o diálogo de destinos. Devolve `true` se algum destino aceitou.
+  Future<bool> _encaminhar(List<MensagemThread> mensagens) async {
+    final umaMidia = mensagens.length == 1 && mensagens.single.midia != null;
     // Guardados antes: a entrega é acompanhada mesmo depois de esta conversa
     // ser fechada.
     final messenger = ScaffoldMessenger.of(context);
@@ -587,8 +665,10 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
       if (!messenger.mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: const Text(
-            'Não foi possível entregar a mídia a um atendimento.',
+          content: Text(
+            umaMidia
+                ? 'Não foi possível entregar a mídia a um atendimento.'
+                : 'Uma mensagem encaminhada não foi entregue.',
           ),
           showCloseIcon: true,
           action: SnackBarAction(
@@ -612,7 +692,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     }
 
     final controller = EncaminhamentoController(
-      mensagemId: mensagem.id,
+      mensagemIds: [for (final m in mensagens) m.id],
       listarUsecase: inject(),
       encaminharUsecase: inject(),
       aoAceitar: (List<ResultadoDoEncaminhamento> aceitos) =>
@@ -622,19 +702,23 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
             aoFalhar: avisarFalha,
           ).iniciar(),
     );
-    final concluido = await mostrarDialogoEncaminharMidia(
+    final concluido = await mostrarDialogoEncaminhar(
       context,
-      mensagem: mensagem,
+      mensagens: mensagens,
       controller: controller,
     );
     final total = controller.state.aceitos;
     unawaited(controller.close());
-    if (concluido != true) return;
-    _avisar(
-      total == 1
-          ? 'Encaminhando para 1 atendimento'
-          : 'Encaminhando para $total atendimentos',
-    );
+    if (concluido == true) {
+      final oque = mensagens.length == 1
+          ? ''
+          : ' ${mensagens.length} mensagens';
+      _avisar(
+        'Encaminhando$oque para $total '
+        '${total == 1 ? 'atendimento' : 'atendimentos'}',
+      );
+    }
+    return total > 0;
   }
 
   void _avisar(String texto) {
@@ -1211,6 +1295,14 @@ class _ChatBody extends StatelessWidget {
   /// `null` esconde a ação (só leitura).
   final void Function(MensagemThread)? aoEncaminhar;
 
+  /// Marca ou desmarca a mensagem para encaminhar; `null` esconde a ação.
+  final void Function(MensagemThread)? aoSelecionar;
+
+  /// Ids marcados; `null` = fora do modo de seleção.
+  final Set<int>? escolhidas;
+  final VoidCallback aoCancelarSelecao;
+  final VoidCallback aoEncaminharEscolhidas;
+
   /// P2a — o anexo de uma bolha não carregou.
   final void Function(MensagemThread) aoMidiaExpirada;
   final VoidCallback aoCancelarCitacao;
@@ -1233,6 +1325,10 @@ class _ChatBody extends StatelessWidget {
     required this.aoPararDeRolar,
     required this.aoCitar,
     required this.aoEncaminhar,
+    required this.aoSelecionar,
+    required this.escolhidas,
+    required this.aoCancelarSelecao,
+    required this.aoEncaminharEscolhidas,
     required this.aoMidiaExpirada,
     required this.aoCancelarCitacao,
     required this.aoDigitar,
@@ -1336,19 +1432,28 @@ class _ChatBody extends StatelessWidget {
                           children: [
                             if (mudouODia(anterior, mensagem))
                               _SeparadorDeDia(dia: mensagem.timestamp),
-                            ChatMessageBubble(
+                            _LinhaSelecionavel(
                               mensagem: mensagem,
-                              aoCitar: () => aoCitar(mensagem),
-                              aoEncaminhar: aoEncaminhar == null
-                                  ? null
-                                  : () => aoEncaminhar!(mensagem),
-                              aoMidiaExpirada: () => aoMidiaExpirada(mensagem),
-                              // O separador de dia sempre quebra o bloco:
-                              // `mesmoBloco` exige o mesmo dia.
-                              posicao: posicaoNoGrupo(
-                                anterior,
-                                mensagem,
-                                proxima,
+                              escolhidas: escolhidas,
+                              aoAlternar: aoSelecionar,
+                              child: ChatMessageBubble(
+                                mensagem: mensagem,
+                                aoCitar: () => aoCitar(mensagem),
+                                aoEncaminhar: aoEncaminhar == null
+                                    ? null
+                                    : () => aoEncaminhar!(mensagem),
+                                aoSelecionar: aoSelecionar == null
+                                    ? null
+                                    : () => aoSelecionar!(mensagem),
+                                aoMidiaExpirada: () =>
+                                    aoMidiaExpirada(mensagem),
+                                // O separador de dia sempre quebra o bloco:
+                                // `mesmoBloco` exige o mesmo dia.
+                                posicao: posicaoNoGrupo(
+                                  anterior,
+                                  mensagem,
+                                  proxima,
+                                ),
                               ),
                             ),
                           ],
@@ -1358,7 +1463,7 @@ class _ChatBody extends StatelessWidget {
                   ),
           ),
         ),
-        if (viewModel.citando case final citada?)
+        if (viewModel.citando case final citada? when escolhidas == null)
           _BarraDeCitacao(mensagem: citada, aoCancelar: aoCancelarCitacao),
         // P16 — quem só lê vê a conversa inteira, sem a caixa de envio que o
         // servidor recusaria.
@@ -1369,6 +1474,12 @@ class _ChatBody extends StatelessWidget {
               'Você tem acesso só de leitura a esta conversa.',
               textAlign: TextAlign.center,
             ),
+          )
+        else if (escolhidas case final marcadas?)
+          _BarraDeSelecao(
+            quantas: marcadas.length,
+            aoCancelar: aoCancelarSelecao,
+            aoEncaminhar: aoEncaminharEscolhidas,
           )
         else
           _Compositor(
@@ -1384,6 +1495,109 @@ class _ChatBody extends StatelessWidget {
             aoTrocarModo: aoTrocarModo,
           ),
       ],
+    );
+  }
+}
+
+/// A bolha com a caixa de marcar à esquerda, no modo de seleção.
+///
+/// Ali o clique em qualquer ponto da linha marca, e a bolha não responde: tocar
+/// num áudio ou abrir uma imagem sem querer atrapalharia a escolha. A estrutura
+/// é a mesma fora do modo, para a bolha não perder o estado ao entrar nele.
+class _LinhaSelecionavel extends StatelessWidget {
+  final MensagemThread mensagem;
+
+  /// `null` = fora do modo de seleção.
+  final Set<int>? escolhidas;
+  final void Function(MensagemThread)? aoAlternar;
+  final Widget child;
+
+  const _LinhaSelecionavel({
+    required this.mensagem,
+    required this.escolhidas,
+    required this.aoAlternar,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ativo = escolhidas != null;
+    final marcada = escolhidas?.contains(mensagem.id) ?? false;
+    final alternar = ativo && mensagem.podeEncaminhar && aoAlternar != null
+        ? () => aoAlternar!(mensagem)
+        : null;
+    return GestureDetector(
+      behavior: ativo ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
+      onTap: alternar,
+      child: ColoredBox(
+        color: marcada ? context.colors.accentSoft : Colors.transparent,
+        child: Row(
+          children: [
+            if (ativo)
+              Checkbox(
+                key: ValueKey('escolher-${mensagem.id}'),
+                value: marcada,
+                semanticLabel: 'Selecionar mensagem',
+                onChanged: alternar == null ? null : (_) => alternar(),
+              ),
+            Expanded(
+              key: const ValueKey('bolha'),
+              child: IgnorePointer(
+                ignoring: ativo,
+                child: Opacity(
+                  // O que não pode ser encaminhado (figurinha, arquivo que
+                  // expirou) fica apagado.
+                  opacity: ativo && alternar == null ? 0.5 : 1,
+                  child: child,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// No lugar do compositor enquanto se escolhem mensagens.
+class _BarraDeSelecao extends StatelessWidget {
+  final int quantas;
+  final VoidCallback aoCancelar;
+  final VoidCallback aoEncaminhar;
+
+  const _BarraDeSelecao({
+    required this.quantas,
+    required this.aoCancelar,
+    required this.aoEncaminhar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Cancelar seleção',
+            onPressed: aoCancelar,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              quantas == 1 ? '1 selecionada' : '$quantas selecionadas',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          PrimaryButton(
+            label: 'Encaminhar',
+            icon: Icons.shortcut,
+            expand: false,
+            onPressed: quantas == 0 ? null : aoEncaminhar,
+          ),
+        ],
+      ),
     );
   }
 }

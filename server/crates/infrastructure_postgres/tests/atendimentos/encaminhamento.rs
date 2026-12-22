@@ -1,4 +1,4 @@
-//! Encaminhamento de mídia contra o banco: destinos, cota, teto, horários,
+//! Encaminhamento de mensagens contra o banco: destinos, cota, teto, horários,
 //! idempotência e busca.
 
 use crate::common::{
@@ -8,8 +8,8 @@ use infrastructure_postgres::{
     atendimentos::{
         atendimentos::{AtendimentoRepository, PostgresAtendimentoRepository},
         encaminhamento::{
-            gravar, listar_destinos, preparar, Copiado, Gravacao, Pedido, Politica, Preparacao,
-            Recusa, ResultadoDoDestino,
+            gravar, listar_destinos, preparar, Conferido, Gravacao, MidiaConferida, Pedido,
+            Politica, Preparacao, Recusa, ResultadoDoDestino,
         },
         mensagens::{MensagemRepository, NovaMensagem, PostgresMensagemRepository},
     },
@@ -128,19 +128,45 @@ async fn abrir_varios(
 
 fn pedido(cenario: &Cenario, destinos: &[i32]) -> Pedido {
     Pedido {
-        mensagem_id: cenario.mensagem_id,
+        mensagem_ids: vec![cenario.mensagem_id],
         atendimento_ids: destinos.to_vec(),
-        legenda: "segue a foto".into(),
+        legenda: Some("segue a foto".into()),
         action_id: Uuid::now_v7(),
     }
 }
 
-fn copiado(ids: &[i32]) -> Copiado {
-    Copiado {
-        categoria: "image".into(),
-        bytes: BYTES,
+fn copiado(c: &Cenario, ids: &[i32]) -> Conferido {
+    Conferido {
+        midias: vec![MidiaConferida {
+            mensagem_id: c.mensagem_id,
+            categoria: "image".into(),
+            bytes: BYTES,
+        }],
         atendimento_ids: ids.to_vec(),
     }
+}
+
+/// Texto do contato ou do atendente, com o horário em segundos atrás.
+async fn escrever(
+    tx: &mut Transaction<'_, Postgres>,
+    c: &Cenario,
+    tipo: &str,
+    texto: &str,
+    remetente: &str,
+    segundos_atras: i64,
+) -> i32 {
+    PostgresMensagemRepository
+        .criar(
+            tx,
+            &c.ctx,
+            NovaMensagem {
+                timestamp: Some(chrono::Utc::now() - chrono::Duration::seconds(segundos_atras)),
+                ..NovaMensagem::nova(c.origem, tipo, texto, remetente)
+            },
+        )
+        .await
+        .unwrap()
+        .id
 }
 
 fn resultados(g: Gravacao) -> Vec<ResultadoDoDestino> {
@@ -160,22 +186,31 @@ async fn cinco_destinos_geram_cinco_mensagens_com_horarios_crescentes() {
     let politica = Politica::default();
 
     let Preparacao::Pronto {
-        chave_origem,
+        midias,
         copias,
+        aceitos,
         recusados,
-        ..
     } = preparar(&mut tx, &c.ctx, &p, &politica).await.unwrap()
     else {
         panic!("deveria estar pronto");
     };
-    assert_eq!(chave_origem, "media/t/1/image/hash");
+    assert_eq!(midias.len(), 1);
+    assert_eq!(midias[0].chave, "media/t/1/image/hash");
+    assert_eq!(aceitos, destinos);
     assert_eq!(copias.len(), 5);
     assert!(recusados.is_empty());
 
     let r = resultados(
-        gravar(&mut tx, &c.ctx, &p, &copiado(&destinos), &politica, "tp")
-            .await
-            .unwrap(),
+        gravar(
+            &mut tx,
+            &c.ctx,
+            &p,
+            &copiado(&c, &destinos),
+            &politica,
+            "tp",
+        )
+        .await
+        .unwrap(),
     );
     assert_eq!(r.len(), 5);
     assert!(r.iter().all(|x| x.aceito && x.message_id > 0));
@@ -238,7 +273,7 @@ async fn cinco_destinos_geram_cinco_mensagens_com_horarios_crescentes() {
             &mut tx,
             &c.ctx,
             &outro,
-            &copiado(&destinos[..1]),
+            &copiado(&c, &destinos[..1]),
             &politica,
             "tp",
         )
@@ -301,7 +336,7 @@ async fn destino_que_nao_pode_receber_volta_com_motivo_e_os_demais_seguem() {
             &mut tx,
             &c.ctx,
             &p,
-            &copiado(&p.atendimento_ids),
+            &copiado(&c, &p.atendimento_ids),
             &Politica::default(),
             "tp",
         )
@@ -315,7 +350,7 @@ async fn destino_que_nao_pode_receber_volta_com_motivo_e_os_demais_seguem() {
             "Você não tem acesso a este atendimento",
             "Você não tem acesso a este atendimento",
             "O atendimento já foi encerrado",
-            "A mídia já está neste atendimento",
+            "A mensagem já está neste atendimento",
             "",
         ]
     );
@@ -327,7 +362,7 @@ async fn destino_que_nao_pode_receber_volta_com_motivo_e_os_demais_seguem() {
         &mut tx,
         &c.ctx,
         &sem_copia,
-        &copiado(&[]),
+        &copiado(&c, &[]),
         &Politica::default(),
         "tp",
     )
@@ -471,7 +506,7 @@ async fn cota_e_teto_estourados_recusam_antes_de_copiar() {
         preparar(&mut tx, &c.ctx, &pedido(&c, &destinos), &politica)
             .await
             .unwrap(),
-        Preparacao::Recusado(Recusa::LimitePorHora)
+        Preparacao::Recusado(Recusa::EnviosDemais { envios: 3, teto: 2 })
     ));
     let dois = pedido(&c, &destinos[..2]);
     resultados(
@@ -479,7 +514,7 @@ async fn cota_e_teto_estourados_recusam_antes_de_copiar() {
             &mut tx,
             &c.ctx,
             &dois,
-            &copiado(&destinos[..2]),
+            &copiado(&c, &destinos[..2]),
             &politica,
             "tp",
         )
@@ -492,7 +527,7 @@ async fn cota_e_teto_estourados_recusam_antes_de_copiar() {
             &mut tx,
             &c.ctx,
             &pedido(&c, &destinos[2..]),
-            &copiado(&destinos[2..]),
+            &copiado(&c, &destinos[2..]),
             &politica,
             "tp",
         )
@@ -533,6 +568,201 @@ async fn cota_e_teto_estourados_recusam_antes_de_copiar() {
     tx.rollback().await.unwrap();
 }
 
+/// Seleção de texto, foto e texto: cada destino recebe as três na ordem da
+/// conversa, mesmo marcadas fora dela, e um atendimento por vez.
+#[tokio::test]
+async fn selecao_sai_na_ordem_da_conversa_e_inteira_por_destino() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let c = montar(&mut tx).await;
+    sqlx::query(
+        "UPDATE oraculo_mensagem SET conteudo = 'olha a foto', \
+         timestamp = NOW() - INTERVAL '30 seconds' WHERE id = $1",
+    )
+    .bind(c.mensagem_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Gravada por último, mas a mais antiga da conversa.
+    let resposta = escrever(&mut tx, &c, "texto", "vou verificar", "atendente", 10).await;
+    let pergunta = escrever(&mut tx, &c, "texto", "bom dia", "5511999990000", 60).await;
+    let destinos = abrir_varios(&mut tx, &c.ctx, 2).await;
+    let p = Pedido {
+        mensagem_ids: vec![resposta, c.mensagem_id, pergunta],
+        legenda: None,
+        ..pedido(&c, &destinos)
+    };
+    let politica = Politica::default();
+
+    let Preparacao::Pronto { midias, copias, .. } =
+        preparar(&mut tx, &c.ctx, &p, &politica).await.unwrap()
+    else {
+        panic!("deveria estar pronto");
+    };
+    assert_eq!((midias.len(), copias.len()), (1, 2), "só a foto é copiada");
+
+    let r = resultados(
+        gravar(
+            &mut tx,
+            &c.ctx,
+            &p,
+            &copiado(&c, &destinos),
+            &politica,
+            "tp",
+        )
+        .await
+        .unwrap(),
+    );
+    assert!(r.iter().all(|x| x.aceito && x.message_ids.len() == 3));
+    assert_eq!(r[0].message_id, r[0].message_ids[0]);
+
+    let eventos: Vec<(chrono::DateTime<chrono::Utc>, Vec<u8>)> = sqlx::query_as(
+        "SELECT disponivel_em, payload FROM outbox \
+          WHERE tenant_id = $1 AND disponivel_em IS NOT NULL ORDER BY disponivel_em",
+    )
+    .bind(c.ctx.tenant_id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    for par in eventos.windows(2) {
+        let ms = (par[1].0 - par[0].0).num_milliseconds();
+        assert!((3_000..=7_000).contains(&ms), "intervalo de {ms} ms");
+    }
+    let eventos: Vec<serde_json::Value> = eventos
+        .iter()
+        .map(|(_, payload)| serde_json::from_slice(payload).unwrap())
+        .collect();
+    let ids: Vec<i32> = eventos
+        .iter()
+        .map(|e| e["message_id"].as_str().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [r[0].message_ids.clone(), r[1].message_ids.clone()].concat()
+    );
+
+    let [bom_dia, foto, retorno] = &eventos[..3] else {
+        panic!("três eventos por destino");
+    };
+    assert_eq!(bom_dia["content"], "bom dia");
+    assert!(bom_dia.get("midia").is_none(), "texto vai como texto");
+    assert_eq!(bom_dia["encaminhada"], true, "o texto veio do contato");
+    assert_eq!(foto["midia"]["legenda"], "olha a foto", "legenda original");
+    assert_eq!(foto["midia"]["encaminhada"], true);
+    assert_eq!(retorno["content"], "vou verificar");
+    assert!(
+        retorno.get("encaminhada").is_none(),
+        "texto próprio sai sem selo"
+    );
+
+    // Na conversa do destino as três levam o lote e a origem.
+    let gravadas: Vec<(String, Option<Uuid>, Option<i32>)> = sqlx::query_as(
+        "SELECT conteudo, encaminhamento_id, encaminhada_de_id FROM oraculo_mensagem \
+          WHERE atendimento_id = $1 ORDER BY timestamp, id",
+    )
+    .bind(destinos[0])
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let esperado = [
+        ("bom dia", pergunta),
+        ("olha a foto", c.mensagem_id),
+        ("vou verificar", resposta),
+    ]
+    .map(|(texto, origem)| (texto.to_string(), Some(p.action_id), Some(origem)));
+    assert_eq!(gravadas, esperado);
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn selecao_que_nao_pode_ir_inteira_e_recusada() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let c = montar(&mut tx).await;
+    let destinos = abrir_varios(&mut tx, &c.ctx, 2).await;
+    let politica = Politica::default();
+    let texto = escrever(&mut tx, &c, "texto", "oi", "atendente", 5).await;
+    let contato = escrever(&mut tx, &c, "contato", "Fulano", "5511999990000", 4).await;
+    let com = |ids: Vec<i32>| Pedido {
+        mensagem_ids: ids,
+        legenda: None,
+        ..pedido(&c, &destinos)
+    };
+    let recusa = |p: Preparacao| match p {
+        Preparacao::Recusado(r) => r,
+        outro => panic!("deveria recusar: {outro:?}"),
+    };
+
+    let p = com(vec![texto, contato]);
+    assert_eq!(
+        recusa(preparar(&mut tx, &c.ctx, &p, &politica).await.unwrap()),
+        Recusa::TipoNaoAceitoNaSelecao
+    );
+
+    // Mensagem de outra conversa não entra na mesma seleção.
+    let alheia = PostgresMensagemRepository
+        .criar(
+            &mut tx,
+            &c.ctx,
+            NovaMensagem::nova(destinos[0], "texto", "outra", "atendente"),
+        )
+        .await
+        .unwrap()
+        .id;
+    let p = com(vec![texto, alheia]);
+    assert_eq!(
+        recusa(preparar(&mut tx, &c.ctx, &p, &politica).await.unwrap()),
+        Recusa::ConversasDiferentes
+    );
+    // Id que não existe derruba o pedido em vez de sumir da seleção.
+    assert!(matches!(
+        preparar(&mut tx, &c.ctx, &com(vec![texto, i32::MAX]), &politica).await,
+        Err(DbError::NotFound)
+    ));
+
+    // O teto conta mensagens vezes destinos.
+    let apertada = Politica {
+        teto_por_hora: 3,
+        ..politica
+    };
+    let p = com(vec![texto, c.mensagem_id]);
+    assert_eq!(
+        recusa(preparar(&mut tx, &c.ctx, &p, &apertada).await.unwrap()),
+        Recusa::EnviosDemais { envios: 4, teto: 3 }
+    );
+
+    // Texto não tem legenda para trocar: a rota de uma mídia o recusa.
+    let p = Pedido {
+        legenda: Some(String::new()),
+        ..com(vec![texto])
+    };
+    assert_eq!(
+        recusa(preparar(&mut tx, &c.ctx, &p, &politica).await.unwrap()),
+        Recusa::TipoNaoAceito
+    );
+
+    // Mídia sem conferência não é gravada, nem o texto que a acompanha.
+    let p = com(vec![texto, c.mensagem_id]);
+    let sem_conferencia = Conferido {
+        midias: vec![],
+        atendimento_ids: destinos.clone(),
+    };
+    assert!(matches!(
+        gravar(&mut tx, &c.ctx, &p, &sem_conferencia, &politica, "tp")
+            .await
+            .unwrap(),
+        Gravacao::Recusado(Recusa::ArquivoExpirado)
+    ));
+    let gravadas: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM oraculo_mensagem WHERE encaminhamento_id = $1")
+            .bind(p.action_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(gravadas, 0);
+    tx.rollback().await.unwrap();
+}
+
 /// Clique duplo: o mesmo `action_id` em duas conexões ao mesmo tempo grava um
 /// lote só, e as duas respostas são iguais.
 #[tokio::test]
@@ -544,7 +774,7 @@ async fn mesmo_action_id_em_paralelo_cria_um_lote_so() {
     tx.commit().await.unwrap();
 
     let p = pedido(&c, &destinos);
-    let copia = copiado(&destinos);
+    let copia = copiado(&c, &destinos);
     let politica = Politica::default();
     let enviar = || {
         let (ctx, p, copia) = (c.ctx.clone(), p.clone(), copia.clone());

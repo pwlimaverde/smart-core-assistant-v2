@@ -398,7 +398,7 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
-  /// Encaminhamento de mídia para outros atendimentos em aberto.
+  /// Encaminhamento de mensagens para outros atendimentos em aberto.
   $grpc.ResponseFuture<$0.ListarDestinosEncaminhamentoResponse>
       listarDestinosEncaminhamento(
     $0.ListarDestinosEncaminhamentoRequest request, {
@@ -413,6 +413,13 @@ class AdminServiceClient extends $grpc.Client {
     $grpc.CallOptions? options,
   }) {
     return $createUnaryCall(_$encaminharMidia, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.EncaminharMensagensResponse> encaminharMensagens(
+    $0.EncaminharMensagensRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$encaminharMensagens, request, options: options);
   }
 
   /// P3 — presenca do atendente na conversa (efemera).
@@ -1666,6 +1673,11 @@ class AdminServiceClient extends $grpc.Client {
           '/smartcore.contracts.queries.AdminService/EncaminharMidia',
           ($0.EncaminharMidiaRequest value) => value.writeToBuffer(),
           $0.EncaminharMidiaResponse.fromBuffer);
+  static final _$encaminharMensagens = $grpc.ClientMethod<
+          $0.EncaminharMensagensRequest, $0.EncaminharMensagensResponse>(
+      '/smartcore.contracts.queries.AdminService/EncaminharMensagens',
+      ($0.EncaminharMensagensRequest value) => value.writeToBuffer(),
+      $0.EncaminharMensagensResponse.fromBuffer);
   static final _$enviarPresenca =
       $grpc.ClientMethod<$0.EnviarPresencaRequest, $0.EnviarPresencaResponse>(
           '/smartcore.contracts.queries.AdminService/EnviarPresenca',
@@ -2736,6 +2748,15 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.EncaminharMidiaRequest.fromBuffer(value),
         ($0.EncaminharMidiaResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.EncaminharMensagensRequest,
+            $0.EncaminharMensagensResponse>(
+        'EncaminharMensagens',
+        encaminharMensagens_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.EncaminharMensagensRequest.fromBuffer(value),
+        ($0.EncaminharMensagensResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.EnviarPresencaRequest,
             $0.EnviarPresencaResponse>(
         'EnviarPresenca',
@@ -4274,6 +4295,15 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.EncaminharMidiaResponse> encaminharMidia(
       $grpc.ServiceCall call, $0.EncaminharMidiaRequest request);
+
+  $async.Future<$0.EncaminharMensagensResponse> encaminharMensagens_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.EncaminharMensagensRequest> $request) async {
+    return encaminharMensagens($call, await $request);
+  }
+
+  $async.Future<$0.EncaminharMensagensResponse> encaminharMensagens(
+      $grpc.ServiceCall call, $0.EncaminharMensagensRequest request);
 
   $async.Future<$0.EnviarPresencaResponse> enviarPresenca_Pre(
       $grpc.ServiceCall $call,

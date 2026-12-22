@@ -62,15 +62,17 @@ Webhook → worker decifra via Evolution Go → ia_engine (gRPC) gera resumo_mid
    → presente: leitura local sem tocar servidor
 ```
 
-### Encaminhamento de mídia
+### Encaminhamento de mensagens
 ```
-App → runtime_api.EncaminharMidia(mensagem, até 5 atendimentos, legenda, action_id)
-  1. data_postgres.PrepararEncaminhamento: valida origem, destinos, cota e teto por hora
-  2. data_storage.InspecionarMidia (uma vez) e CopiarObjeto (um objeto por destino)
-  3. data_postgres.EncaminharMidia: grava os aceitos numa transação, um evento por mensagem
+App → runtime_api.EncaminharMensagens(1 a 30 mensagens da conversa, até 5 atendimentos, action_id)
+      runtime_api.EncaminharMidia(uma mídia, com a legenda escolhida)   # mesmo caminho
+  1. data_postgres.PrepararEncaminhamento: valida origens, destinos, cota e teto por hora
+  2. data_storage.InspecionarMidia (uma por arquivo) e CopiarObjeto (um objeto por arquivo e destino)
+  3. data_postgres.EncaminharMensagens: grava os aceitos numa transação, um evento por mensagem
 outbox.disponivel_em (3 a 7 s entre envios) → relay na hora certa → worker → Evolution
 ```
-- O arquivo não desce nem sobe; o app informa a mensagem de origem e nunca vê a chave.
+- O arquivo não desce nem sobe; o app informa a mensagem de origem e nunca vê a chave. Texto não tem cópia.
+- Sai na ordem da conversa, um destino por vez; o destino recebe a seleção inteira ou nada.
 - O mesmo `action_id` devolve o mesmo resultado. Destino recusado volta com motivo e não impede os demais.
 - Ajuste por ambiente: `SMARTCORE_ENCAMINHAMENTO_TETO_HORA` (60), `_INTERVALO_MIN_MS` (3000) e `_INTERVALO_MAX_MS` (7000).
 

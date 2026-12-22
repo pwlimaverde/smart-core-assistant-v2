@@ -437,26 +437,37 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
   }
 
   @override
-  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
-    required int mensagemId,
+  Future<List<ResultadoDoEncaminhamento>> encaminharMensagens({
+    required List<int> mensagemIds,
     required List<int> atendimentoIds,
     required String actionId,
-    String legenda = '',
+    String? legenda,
   }) async {
-    final resp = await _client.encaminharMidia(
-      proto.EncaminharMidiaRequest(
-        mensagemId: mensagemId,
-        atendimentoIds: atendimentoIds,
-        legenda: legenda,
-        actionId: actionId,
-      ),
-    );
+    final resultados = legenda != null
+        ? (await _client.encaminharMidia(
+            proto.EncaminharMidiaRequest(
+              mensagemId: mensagemIds.single,
+              atendimentoIds: atendimentoIds,
+              legenda: legenda,
+              actionId: actionId,
+            ),
+          )).resultados
+        : (await _client.encaminharMensagens(
+            proto.EncaminharMensagensRequest(
+              mensagemIds: mensagemIds,
+              atendimentoIds: atendimentoIds,
+              actionId: actionId,
+            ),
+          )).resultados;
     return [
-      for (final r in resp.resultados)
+      for (final r in resultados)
         ResultadoDoEncaminhamento(
           atendimentoId: r.atendimentoId,
           aceito: r.aceito,
-          mensagemId: r.messageId,
+          // Servidor anterior ao encaminhamento múltiplo só manda `messageId`.
+          mensagemIds: r.messageIds.isNotEmpty
+              ? List.unmodifiable(r.messageIds)
+              : [if (r.messageId > 0) r.messageId],
           motivo: r.motivo,
         ),
     ];

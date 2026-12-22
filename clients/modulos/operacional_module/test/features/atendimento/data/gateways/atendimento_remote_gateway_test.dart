@@ -43,6 +43,7 @@ void main() {
     registerFallbackValue(proto.ObterContatoDoAtendimentoRequest());
     registerFallbackValue(proto.ListarDestinosEncaminhamentoRequest());
     registerFallbackValue(proto.EncaminharMidiaRequest());
+    registerFallbackValue(proto.EncaminharMensagensRequest());
   });
 
   setUp(() {
@@ -50,7 +51,7 @@ void main() {
     gateway = AtendimentoRemoteGateway(client: client);
   });
 
-  group('encaminhamento de mídia', () {
+  group('encaminhamento', () {
     test('lista os destinos com a busca e converte o protobuf', () async {
       when(() => client.listarDestinosEncaminhamento(any())).thenAnswer(
         (_) => respostaGrpc(
@@ -83,7 +84,7 @@ void main() {
       expect((req.mensagemId, req.busca), (9, 'mar'));
     });
 
-    test('manda o pedido inteiro e devolve o resultado por destino', () async {
+    test('com legenda usa a rota de uma mídia', () async {
       when(() => client.encaminharMidia(any())).thenAnswer(
         (_) => respostaGrpc(
           proto.EncaminharMidiaResponse(
@@ -101,19 +102,52 @@ void main() {
           ),
         ),
       );
-      final r = await gateway.encaminharMidia(
-        mensagemId: 9,
+      final r = await gateway.encaminharMensagens(
+        mensagemIds: [9],
         atendimentoIds: [1, 2],
         actionId: 'acao',
         legenda: 'oi',
       );
-      expect((r.first.aceito, r.first.mensagemId), (true, 71));
+      // Servidor antigo: só o `messageId`.
+      expect(r.first.aceito, isTrue);
+      expect(r.first.mensagemIds, [71]);
+      expect(r.last.mensagemIds, isEmpty);
       expect((r.last.aceito, r.last.motivo), (false, 'encerrado'));
       final req =
           verify(() => client.encaminharMidia(captureAny())).captured.single
               as proto.EncaminharMidiaRequest;
       expect(req.atendimentoIds, [1, 2]);
       expect((req.mensagemId, req.legenda, req.actionId), (9, 'oi', 'acao'));
+    });
+
+    test('sem legenda manda a seleção pela rota de várias', () async {
+      when(() => client.encaminharMensagens(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.EncaminharMensagensResponse(
+            resultados: [
+              proto.ResultadoDoEncaminhamento(
+                atendimentoId: 1,
+                aceito: true,
+                messageId: 71,
+                messageIds: [71, 72],
+              ),
+            ],
+          ),
+        ),
+      );
+      final r = await gateway.encaminharMensagens(
+        mensagemIds: [8, 9],
+        atendimentoIds: [1],
+        actionId: 'acao',
+      );
+      expect(r.single.mensagemIds, [71, 72]);
+      final req =
+          verify(() => client.encaminharMensagens(captureAny())).captured.single
+              as proto.EncaminharMensagensRequest;
+      expect(req.mensagemIds, [8, 9]);
+      expect(req.atendimentoIds, [1]);
+      expect(req.actionId, 'acao');
+      verifyNever(() => client.encaminharMidia(any()));
     });
   });
 

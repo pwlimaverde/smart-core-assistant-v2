@@ -430,11 +430,14 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   Object? erroDestinos;
   final List<String> buscasDeDestinos = [];
 
-  /// Resultado do encaminhamento; padrão: todos aceitos, mensagem = 100 + id.
-  Future<List<ResultadoDoEncaminhamento>> Function(EncaminharMidiaParameters p)?
+  /// Resultado do encaminhamento; padrão: todos aceitos, com as mensagens
+  /// 100 + id, 200 + id e assim por diante.
+  Future<List<ResultadoDoEncaminhamento>> Function(
+    EncaminharMensagensParameters p,
+  )?
   aoEncaminhar;
   Object? erroEncaminhar;
-  final List<EncaminharMidiaParameters> encaminhamentos = [];
+  final List<EncaminharMensagensParameters> encaminhamentos = [];
 
   @override
   Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
@@ -447,14 +450,14 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   }
 
   @override
-  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
-    required int mensagemId,
+  Future<List<ResultadoDoEncaminhamento>> encaminharMensagens({
+    required List<int> mensagemIds,
     required List<int> atendimentoIds,
     required String actionId,
-    String legenda = '',
+    String? legenda,
   }) async {
-    final pedido = EncaminharMidiaParameters(
-      mensagemId: mensagemId,
+    final pedido = EncaminharMensagensParameters(
+      mensagemIds: mensagemIds,
       atendimentoIds: atendimentoIds,
       actionId: actionId,
       legenda: legenda,
@@ -467,7 +470,9 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
         ResultadoDoEncaminhamento(
           atendimentoId: id,
           aceito: true,
-          mensagemId: 100 + id,
+          mensagemIds: [
+            for (var i = 1; i <= mensagemIds.length; i++) i * 100 + id,
+          ],
         ),
     ];
   }
@@ -607,7 +612,7 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   ExportarQuadroUsecase exportar,
   ListarMidiasUsecase midias,
   ListarDestinosEncaminhamentoUsecase destinos,
-  EncaminharMidiaUsecase encaminhar,
+  EncaminharMensagensUsecase encaminhar,
   MoveAtendimentoEtapaUsecase move,
   SendOutboundMessageUsecase send,
   ListFluxosUsecase fluxos,
@@ -687,9 +692,9 @@ usecasesSobre(FakeAtendimentoGateway gateway) => (
       datasource: ListarDestinosEncaminhamentoDatasource(gateway: gateway),
     ),
   ),
-  encaminhar: EncaminharMidiaUsecase(
-    repository: EncaminharMidiaRepository(
-      datasource: EncaminharMidiaDatasource(gateway: gateway),
+  encaminhar: EncaminharMensagensUsecase(
+    repository: EncaminharMensagensRepository(
+      datasource: EncaminharMensagensDatasource(gateway: gateway),
     ),
   ),
   midias: ListarMidiasUsecase(

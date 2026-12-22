@@ -1,4 +1,5 @@
 import 'features/atendimento/domain/model/contato_para_atendimento.dart';
+
 import 'package:core_module/core_module.dart' as core;
 import 'package:dependencies_module/dependencies_module.dart';
 
@@ -281,10 +282,10 @@ final class OperacionalModule extends AppModule {
         ),
       ),
     );
-    i.lazySingleton<EncaminharMidiaUsecase>(
-      () => EncaminharMidiaUsecase(
-        repository: EncaminharMidiaRepository(
-          datasource: EncaminharMidiaDatasource(
+    i.lazySingleton<EncaminharMensagensUsecase>(
+      () => EncaminharMensagensUsecase(
+        repository: EncaminharMensagensRepository(
+          datasource: EncaminharMensagensDatasource(
             gateway: inject<AtendimentoGateway>(),
           ),
         ),

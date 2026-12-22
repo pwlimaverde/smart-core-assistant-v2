@@ -539,13 +539,13 @@ final class LocalEngineGateway implements AtendimentoGateway {
   );
 
   @override
-  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
-    required int mensagemId,
+  Future<List<ResultadoDoEncaminhamento>> encaminharMensagens({
+    required List<int> mensagemIds,
     required List<int> atendimentoIds,
     required String actionId,
-    String legenda = '',
-  }) => _remoto.encaminharMidia(
-    mensagemId: mensagemId,
+    String? legenda,
+  }) => _remoto.encaminharMensagens(
+    mensagemIds: mensagemIds,
     atendimentoIds: atendimentoIds,
     actionId: actionId,
     legenda: legenda,

@@ -550,22 +550,22 @@ final class ListarDestinosEncaminhamentoUsecase
   }
 }
 
-/// Encaminha a mídia para os atendimentos marcados.
-final class EncaminharMidiaUsecase
+/// Encaminha as mensagens escolhidas para os atendimentos marcados.
+final class EncaminharMensagensUsecase
     extends
         UsecaseBaseCallData<
           List<ResultadoDoEncaminhamento>,
           List<ResultadoDoEncaminhamento>,
-          EncaminharMidiaParameters,
+          EncaminharMensagensParameters,
           EncaminhamentoError
         > {
-  const EncaminharMidiaUsecase({required super.repository});
+  const EncaminharMensagensUsecase({required super.repository});
 
   @override
   ProcessData<
     List<ResultadoDoEncaminhamento>,
     List<ResultadoDoEncaminhamento>,
-    EncaminharMidiaParameters,
+    EncaminharMensagensParameters,
     EncaminhamentoError
   >
   get process =>
@@ -573,7 +573,7 @@ final class EncaminharMidiaUsecase
 
   @override
   EncaminhamentoError onUnexpected(Object exception, StackTrace stackTrace) {
-    _logBug('encaminharMidia', exception, stackTrace);
+    _logBug('encaminharMensagens', exception, stackTrace);
     return const EncaminhamentoInesperado();
   }
 }

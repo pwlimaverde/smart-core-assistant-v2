@@ -508,22 +508,22 @@ final class ListarDestinosEncaminhamentoRepository
   }
 }
 
-final class EncaminharMidiaRepository
+final class EncaminharMensagensRepository
     extends
         RepositoryBase<
           List<ResultadoDoEncaminhamento>,
-          EncaminharMidiaParameters,
+          EncaminharMensagensParameters,
           EncaminhamentoError
         > {
-  const EncaminharMidiaRepository({required super.datasource});
+  const EncaminharMensagensRepository({required super.datasource});
 
   @override
   EncaminhamentoError mapError(
     Object e,
     StackTrace s,
-    EncaminharMidiaParameters p,
+    EncaminharMensagensParameters p,
   ) {
-    _log('encaminharMidia', e, s);
+    _log('encaminharMensagens', e, s);
     return _erroDoEncaminhamento(e);
   }
 }

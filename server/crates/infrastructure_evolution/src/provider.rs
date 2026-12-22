@@ -459,11 +459,16 @@ impl MessageSender for EvolutionProvider {
         instance_token: &SecretString,
         to_number: &str,
         text: &str,
+        encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError> {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "number": to_number,
             "text": text
         });
+        // Mesmo campo do `/send/media`, conferido no código da tag 0.7.3.
+        if encaminhada {
+            body["forwardingScore"] = serde_json::Value::from(1);
+        }
 
         let mut attempts = 0;
         let mut last_error = None;

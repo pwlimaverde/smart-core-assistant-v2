@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::encaminhamento::bloco_midia_da_mensagem;
+use super::encaminhamento::{bloco_midia_da_mensagem, METADADO_SELO};
 use crate::{errors::DbError, security::RequestContext};
 
 /// Valor de `oraculo_mensagem.remetente` para as mensagens do assistente virtual.
@@ -842,6 +842,14 @@ impl MensagemRepository for PostgresMensagemRepository {
         // Sem o bloco `midia` o anexo sairia como texto com o nome do arquivo.
         if let Some(midia) = bloco_midia_da_mensagem(&mensagem) {
             event_payload["midia"] = midia;
+        } else if mensagem
+            .metadados
+            .get(METADADO_SELO)
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            // Texto encaminhado: o selo vai fora do bloco `midia`.
+            event_payload["encaminhada"] = serde_json::Value::Bool(true);
         }
         let event_payload_bytes =
             serde_json::to_vec(&event_payload).map_err(|e| DbError::ConfigError(e.to_string()))?;

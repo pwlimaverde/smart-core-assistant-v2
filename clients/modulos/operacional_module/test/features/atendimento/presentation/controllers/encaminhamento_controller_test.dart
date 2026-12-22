@@ -26,7 +26,7 @@ void main() {
     var id = 0;
     final u = usecasesSobre(gateway);
     controller = EncaminhamentoController(
-      mensagemId: 9,
+      mensagemIds: const [9],
       listarUsecase: u.destinos,
       encaminharUsecase: u.encaminhar,
       aoAceitar: aceitos.addAll,
@@ -103,7 +103,7 @@ void main() {
       ]);
       expect(gateway.encaminhamentos, hasLength(1));
       expect(controller.state.concluido, isTrue);
-      expect(aceitos.single.mensagemId, 101);
+      expect(aceitos.single.mensagemIds, [101]);
     });
 
     test('falha mantém a escolha e a nova tentativa reusa o id', () async {
@@ -146,7 +146,7 @@ void main() {
         const ResultadoDoEncaminhamento(
           atendimentoId: 1,
           aceito: true,
-          mensagemId: 71,
+          mensagemIds: [71],
         ),
         const ResultadoDoEncaminhamento(
           atendimentoId: 2,
@@ -186,12 +186,12 @@ void main() {
             ResultadoDoEncaminhamento(
               atendimentoId: 1,
               aceito: true,
-              mensagemId: 71,
+              mensagemIds: [71],
             ),
             ResultadoDoEncaminhamento(
               atendimentoId: 2,
               aceito: true,
-              mensagemId: 72,
+              mensagemIds: [72],
             ),
           ],
           aoFalhar: falhas.add,
@@ -207,6 +207,42 @@ void main() {
       });
     });
 
+    test('várias falhas na mesma conversa dão um aviso só', () {
+      fakeAsync((relogio) {
+        final falhas = <int>[];
+        VigiaDeEncaminhamento(
+          eventos: usecasesSobre(gateway).eventos,
+          aceitos: const [
+            ResultadoDoEncaminhamento(
+              atendimentoId: 1,
+              aceito: true,
+              mensagemIds: [71, 72, 73],
+            ),
+            ResultadoDoEncaminhamento(
+              atendimentoId: 2,
+              aceito: true,
+              mensagemIds: [81],
+            ),
+          ],
+          aoFalhar: falhas.add,
+        ).iniciar();
+        relogio.flushMicrotasks();
+        gateway.eventos
+          ..add(status(71, 'sent'))
+          ..add(status(72, 'failed'))
+          ..add(status(73, 'failed'));
+        relogio.flushMicrotasks();
+        expect(falhas, [1]);
+        expect(gateway.eventos.hasListener, isTrue);
+
+        // A outra conversa ainda é acompanhada, pelo tempo do lote inteiro.
+        relogio.elapse(VigiaDeEncaminhamento.duracao);
+        expect(gateway.eventos.hasListener, isTrue);
+        relogio.elapse(VigiaDeEncaminhamento.porMensagem * 3);
+        expect(gateway.eventos.hasListener, isFalse);
+      });
+    });
+
     test('desiste depois de três minutos', () {
       fakeAsync((relogio) {
         VigiaDeEncaminhamento(
@@ -215,7 +251,7 @@ void main() {
             ResultadoDoEncaminhamento(
               atendimentoId: 1,
               aceito: true,
-              mensagemId: 71,
+              mensagemIds: [71],
             ),
           ],
           aoFalhar: (_) => fail('não houve falha'),
@@ -226,11 +262,12 @@ void main() {
     });
   });
 
-  test('só mídia viva e já gravada no servidor pode ser encaminhada', () {
+  test('só texto ou mídia viva, já no servidor, pode ser encaminhado', () {
     MensagemThread com({
       int id = 1,
       String tipo = 'imageMessage',
       String url = 'https://x/1',
+      String mimetype = 'image/png',
     }) => MensagemThread(
       id: id,
       atendimentoId: 1,
@@ -242,7 +279,7 @@ void main() {
       midia: MidiaMensagem(
         tipo: TipoMidia.imagem,
         urlAssinada: url,
-        mimetype: 'image/png',
+        mimetype: mimetype,
         nomeArquivo: 'a.png',
         tamanhoBytes: 1,
       ),
@@ -251,9 +288,26 @@ void main() {
     expect(com(id: -1).podeEncaminhar, isFalse);
     expect(com(url: '').podeEncaminhar, isFalse);
     expect(com(tipo: 'sticker').podeEncaminhar, isFalse);
-    expect(
-      mensagemDeTeste(id: 1, timestamp: DateTime(2026)).podeEncaminhar,
-      isFalse,
-    );
+    expect(com(mimetype: 'image/gif').podeEncaminhar, isFalse);
+    expect(com(mimetype: 'video/quicktime').podeEncaminhar, isFalse);
+    expect(com(mimetype: 'audio/ogg; codecs=opus').podeEncaminhar, isTrue);
+
+    MensagemThread texto(String tipo, String conteudo, {int id = 1}) =>
+        MensagemThread(
+          id: id,
+          atendimentoId: 1,
+          tipo: tipo,
+          conteudo: conteudo,
+          remetente: 'contato',
+          timestamp: DateTime(2026),
+          statusEnvio: 'sent',
+        );
+    expect(texto('texto', 'oi').podeEncaminhar, isTrue);
+    expect(texto('extendedTextMessage', 'oi').podeEncaminhar, isTrue);
+    expect(texto('texto', '  ').podeEncaminhar, isFalse);
+    expect(texto('texto', 'oi', id: -1).podeEncaminhar, isFalse);
+    expect(texto('enquete', 'oi').podeEncaminhar, isFalse);
+    // Mídia que expirou chega sem anexo.
+    expect(texto('imageMessage', 'foto.jpg').podeEncaminhar, isFalse);
   });
 }

@@ -10,7 +10,7 @@ import '../../domain/model/encaminhamento.dart';
 import '../../domain/parameters/encaminhamento_parameters.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
 
-/// Estado do diálogo "Encaminhar mídia".
+/// Estado do diálogo de encaminhar.
 @immutable
 final class EncaminhamentoEstado {
   /// Resultado da busca atual.
@@ -67,13 +67,14 @@ final class EncaminhamentoEstado {
   );
 }
 
-/// Busca de destinos, escolha e envio do encaminhamento de uma mídia.
+/// Busca de destinos, escolha e envio do encaminhamento.
 ///
 /// O texto da busca, os nomes e a legenda nunca vão para log.
 final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
-  final int _mensagemId;
+  /// Todas da mesma conversa, na ordem dela.
+  final List<int> _mensagemIds;
   final ListarDestinosEncaminhamentoUsecase _listar;
-  final EncaminharMidiaUsecase _encaminhar;
+  final EncaminharMensagensUsecase _encaminhar;
 
   /// Destinos aceitos, assim que o servidor responde — também no resultado
   /// parcial, em que o diálogo continua aberto.
@@ -81,9 +82,9 @@ final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
   final String Function() _novoId;
 
   EncaminhamentoController({
-    required this._mensagemId,
+    required this._mensagemIds,
     required ListarDestinosEncaminhamentoUsecase listarUsecase,
-    required EncaminharMidiaUsecase encaminharUsecase,
+    required EncaminharMensagensUsecase encaminharUsecase,
     this._aoAceitar,
     @visibleForTesting String Function()? novoId,
   }) : _listar = listarUsecase,
@@ -121,7 +122,7 @@ final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
     emit(state.copyWith(buscando: true, erroDaBusca: () => null));
     final resposta = await _listar(
       ListarDestinosEncaminhamentoParameters(
-        mensagemId: _mensagemId,
+        mensagemId: _mensagemIds.first,
         busca: _busca,
       ),
     );
@@ -150,11 +151,12 @@ final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
     emit(state.copyWith(marcados: marcados, erroDoEnvio: () => null));
   }
 
-  Future<void> encaminhar(String legenda) async {
+  /// [legenda] só com uma mídia; sem ela, cada mensagem leva a que já tem.
+  Future<void> encaminhar([String? legenda]) async {
     if (!state.podeEnviar) return;
     final ids = [for (final d in state.marcados) d.atendimentoId];
-    final texto = legenda.trim();
-    final pedido = '${ids.join(',')}|$texto';
+    final texto = legenda?.trim();
+    final pedido = '${ids.join(',')}|${texto ?? ''}';
     if (_actionId == null || _pedidoDoActionId != pedido) {
       _actionId = _novoId();
       _pedidoDoActionId = pedido;
@@ -162,8 +164,8 @@ final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
     emit(state.copyWith(enviando: true, erroDoEnvio: () => null));
 
     final resposta = await _encaminhar(
-      EncaminharMidiaParameters(
-        mensagemId: _mensagemId,
+      EncaminharMensagensParameters(
+        mensagemIds: _mensagemIds,
         atendimentoIds: ids,
         legenda: texto,
         actionId: _actionId!,
@@ -179,9 +181,11 @@ final class EncaminhamentoController extends Cubit<EncaminhamentoEstado> {
         // Reenviar os recusados é um pedido novo.
         _actionId = null;
         developer.log(
-          'mídia encaminhada',
+          'mensagens encaminhadas',
           name: 'operacional_module.encaminhamento',
-          error: 'aceitos=${aceitos.length} recusados=${recusados.length}',
+          error:
+              'mensagens=${_mensagemIds.length} aceitos=${aceitos.length} '
+              'recusados=${recusados.length}',
         );
         // Mesmo com o diálogo fechado: a entrega tem de ser acompanhada.
         if (aceitos.isNotEmpty) _aoAceitar?.call(aceitos);

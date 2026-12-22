@@ -320,18 +320,21 @@ final class ListarDestinosEncaminhamentoDatasource
   );
 }
 
-final class EncaminharMidiaDatasource
+final class EncaminharMensagensDatasource
     implements
-        Datasource<List<ResultadoDoEncaminhamento>, EncaminharMidiaParameters> {
+        Datasource<
+          List<ResultadoDoEncaminhamento>,
+          EncaminharMensagensParameters
+        > {
   final AtendimentoGateway _gateway;
 
-  const EncaminharMidiaDatasource({required this._gateway});
+  const EncaminharMensagensDatasource({required this._gateway});
 
   @override
   Future<List<ResultadoDoEncaminhamento>> call(
-    EncaminharMidiaParameters parameters,
-  ) => _gateway.encaminharMidia(
-    mensagemId: parameters.mensagemId,
+    EncaminharMensagensParameters parameters,
+  ) => _gateway.encaminharMensagens(
+    mensagemIds: parameters.mensagemIds,
     atendimentoIds: parameters.atendimentoIds,
     actionId: parameters.actionId,
     legenda: parameters.legenda,

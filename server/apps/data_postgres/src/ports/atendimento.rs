@@ -5,7 +5,7 @@
 use async_trait::async_trait;
 use infrastructure_postgres::atendimentos::atendimentos::Atendimento;
 use infrastructure_postgres::atendimentos::encaminhamento::{
-    Copiado, DestinoDeEncaminhamento, Gravacao, Pedido, Preparacao, Recusa,
+    Conferido, DestinoDeEncaminhamento, Gravacao, Pedido, Preparacao, Recusa,
 };
 use infrastructure_postgres::atendimentos::mensagens::{
     AnexoMidia, DestinoEnvioOutbound, Mensagem,
@@ -513,7 +513,7 @@ pub trait AtendimentoStore: Send + Sync {
         action_id: Option<Uuid>,
     ) -> Result<Mensagem, DbError>;
 
-    /// Atendimentos em aberto que podem receber a mídia da mensagem.
+    /// Atendimentos em aberto que podem receber a mensagem.
     async fn listar_destinos_encaminhamento(
         &self,
         ctx: &RequestContext,
@@ -535,7 +535,7 @@ pub trait AtendimentoStore: Send + Sync {
         &self,
         ctx: &RequestContext,
         pedido: Pedido,
-        copiado: Copiado,
+        conferido: Conferido,
         traceparent: &str,
     ) -> Result<Gravacao, DbError>;
 

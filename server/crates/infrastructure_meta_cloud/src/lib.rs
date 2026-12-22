@@ -241,6 +241,8 @@ impl MessageSender for MetaCloudProvider {
         token: &SecretString,
         to: &str,
         text: &str,
+        // A Cloud API não tem como marcar uma mensagem como encaminhada.
+        _encaminhada: bool,
     ) -> Result<SendMessageResult, MessagingProviderError> {
         let corpo = serde_json::json!({
             "messaging_product": "whatsapp",
@@ -584,6 +586,7 @@ mod tests {
                 &segredo("tok"),
                 "5588999990000@s.whatsapp.net",
                 "oi",
+                false,
             )
             .await
             .unwrap();

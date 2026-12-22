@@ -231,7 +231,7 @@ Branch única `feature/encaminhar-midia`, um commit por fatia, um merge na `dev`
 
 ## 9. Fora desta versão
 
-Várias mídias de uma vez; encaminhar texto, figurinha, contato ou localização; destinos sem atendimento aberto, grupos ou listas de transmissão; encaminhar pela galeria; conversão de GIF, WebM e 3GP; cancelar um lote em andamento; fila offline; selo de encaminhada nas mensagens **recebidas**; deduplicação de objetos no bucket; encaminhamento pela IA ou pelo MCP.
+Figurinha, contato ou localização; destinos sem atendimento aberto, grupos ou listas de transmissão; encaminhar pela galeria; conversão de GIF, WebM e 3GP; cancelar um lote em andamento; fila offline; selo de encaminhada nas mensagens **recebidas**; deduplicação de objetos no bucket; encaminhamento pela IA ou pelo MCP.
 
 ## 10. O que não foi verificado
 
@@ -239,6 +239,23 @@ Várias mídias de uma vez; encaminhar texto, figurinha, contato ou localizaçã
 - Como o WhatsApp rotula mídia própria encaminhada: não achei fonte oficial. A D12 é escolha de produto, não cópia comprovada.
 - Limites reais de envio do WhatsApp: não são públicos; 3 a 7 s e 60 por hora são valores conservadores nossos, ajustáveis.
 - Geração dos stubs Dart: este servidor tem `protoc`, mas não `dart`; a F3 precisa do `protoc_plugin` compatível com os stubs atuais (referência: commit `4fb297aa`), por container ou outra máquina.
+
+## 11. Complemento: várias mensagens (2026-12-22)
+
+Selecionar texto, imagem, áudio, vídeo e documento na conversa e encaminhar tudo de uma vez.
+
+| # | Decisão | Motivo |
+|---|---|---|
+| C1 | 1 a 30 mensagens da mesma conversa, até 5 destinos | Metade do teto de 60 envios por hora: uma seleção cheia ainda cabe em dois atendimentos |
+| C2 | Saem na ordem da conversa, um destino por vez | É como o WhatsApp entrega; a ordem da marcação não importa |
+| C3 | O destino recebe a seleção inteira ou nada | Conversa pela metade perde o sentido sem ninguém perceber |
+| C4 | Texto vai como texto; mídia leva a legenda que já tem | Igual ao WhatsApp. Trocar a legenda continua possível com uma mídia só |
+| C5 | Cada mensagem conta uma vez por destino no teto por hora e respeita o intervalo de 3 a 7 s | O risco de bloqueio do número vem do volume, não do número de cliques |
+| C6 | Rota nova `EncaminharMensagens`; `EncaminharMidia` continua | App antigo segue funcionando; as duas usam o mesmo caminho no servidor |
+
+- **App:** botão direito (ou toque longo) numa mensagem abre Responder, Encaminhar e Selecionar. Na seleção, clicar na linha marca; a barra no lugar do compositor mostra a contagem. `Esc`, o X ou voltar cancelam. O que não pode ser encaminhado aparece apagado.
+- **Idempotência:** a chave da cópia deriva de (`action_id`, mensagem, atendimento).
+- **Acompanhamento da entrega:** 3 minutos mais 10 s por mensagem adicional; um aviso por conversa, mesmo com várias falhas.
 
 ## Pedido literal do dono
 
