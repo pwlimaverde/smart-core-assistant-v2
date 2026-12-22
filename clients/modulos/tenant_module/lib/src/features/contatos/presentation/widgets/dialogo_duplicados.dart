@@ -35,7 +35,7 @@ class DialogoDuplicados extends StatefulWidget {
 }
 
 class _DialogoDuplicadosState extends State<DialogoDuplicados> {
-  List<SugestaoDeUniao>? _sugestoes;
+  List<DuplaSugerida>? _sugestoes;
   String? _erro;
   bool _ocupado = false;
 
@@ -60,7 +60,7 @@ class _DialogoDuplicadosState extends State<DialogoDuplicados> {
     });
   }
 
-  Future<void> _juntar(SugestaoDeUniao s) async {
+  Future<void> _juntar(DuplaSugerida s) async {
     final juntou = await abrirJuncao(
       context,
       widget.juncao,
@@ -73,7 +73,7 @@ class _DialogoDuplicadosState extends State<DialogoDuplicados> {
     if (mounted) await _carregar();
   }
 
-  Future<void> _naoSao(SugestaoDeUniao s) async {
+  Future<void> _naoSao(DuplaSugerida s) async {
     setState(() {
       _ocupado = true;
       _erro = null;
@@ -85,7 +85,7 @@ class _DialogoDuplicadosState extends State<DialogoDuplicados> {
       switch (res) {
         case Success():
           _sugestoes = [
-            for (final x in _sugestoes ?? const <SugestaoDeUniao>[])
+            for (final x in _sugestoes ?? const <DuplaSugerida>[])
               if (!identical(x, s)) x,
           ];
         case Failure(:final error):
@@ -138,7 +138,7 @@ class _DialogoDuplicadosState extends State<DialogoDuplicados> {
     );
   }
 
-  Widget _par(BuildContext context, SugestaoDeUniao s) {
+  Widget _par(BuildContext context, DuplaSugerida s) {
     final motivos = [for (final m in s.motivos) motivosDaSugestao[m] ?? m]
         .join(', ');
     return Column(

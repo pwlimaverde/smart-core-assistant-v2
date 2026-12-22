@@ -144,7 +144,7 @@ const nomesDosCamposDaUniao = {
 
 /// F5 (plano 47) — dois contatos que parecem ser a mesma pessoa.
 @immutable
-class SugestaoDeUniao {
+class DuplaSugerida {
   final PessoaDaUniao a;
   final PessoaDaUniao b;
 
@@ -152,7 +152,7 @@ class SugestaoDeUniao {
   final List<String> motivos;
   final bool forte;
 
-  const SugestaoDeUniao({
+  const DuplaSugerida({
     required this.a,
     required this.b,
     this.motivos = const [],

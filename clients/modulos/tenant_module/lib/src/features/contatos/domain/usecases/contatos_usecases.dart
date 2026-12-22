@@ -565,8 +565,8 @@ final class DesfazerUniaoUsecase
 final class ListarSugestoesUsecase
     extends
         UsecaseBaseCallData<
-          List<SugestaoDeUniao>,
-          List<SugestaoDeUniao>,
+          List<DuplaSugerida>,
+          List<DuplaSugerida>,
           ListarSugestoesParameters,
           ContatosError
         > {
@@ -574,8 +574,8 @@ final class ListarSugestoesUsecase
 
   @override
   ProcessData<
-    List<SugestaoDeUniao>,
-    List<SugestaoDeUniao>,
+    List<DuplaSugerida>,
+    List<DuplaSugerida>,
     ListarSugestoesParameters,
     ContatosError
   >

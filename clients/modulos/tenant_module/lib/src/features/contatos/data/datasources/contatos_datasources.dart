@@ -788,7 +788,7 @@ final class DesfazerUniaoDatasource
 
 /// F5c (plano 47).
 final class ListarSugestoesDatasource
-    implements Datasource<List<SugestaoDeUniao>, ListarSugestoesParameters> {
+    implements Datasource<List<DuplaSugerida>, ListarSugestoesParameters> {
   final proto.AdminServiceClient _client;
 
   const ListarSugestoesDatasource({required proto.AdminServiceClient client})
@@ -796,7 +796,7 @@ final class ListarSugestoesDatasource
     : _client = client;
 
   @override
-  Future<List<SugestaoDeUniao>> call(
+  Future<List<DuplaSugerida>> call(
     ListarSugestoesParameters parameters,
   ) async {
     final resp = await _client.listarSugestoesDeUniao(
@@ -804,7 +804,7 @@ final class ListarSugestoesDatasource
     );
     return [
       for (final s in resp.itens)
-        SugestaoDeUniao(
+        DuplaSugerida(
           a: _contatoDaUniao(s.a),
           b: _contatoDaUniao(s.b),
           motivos: s.motivos.toList(),

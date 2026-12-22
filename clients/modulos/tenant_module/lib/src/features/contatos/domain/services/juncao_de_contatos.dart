@@ -45,7 +45,7 @@ final class JuncaoDeContatos {
   ) => _desfazer(DesfazerUniaoParameters(uniaoId: uniaoId));
 
   /// F5c — os possíveis duplicados, os mais prováveis primeiro.
-  Future<ReturnSuccessOrError<List<SugestaoDeUniao>, ContatosError>>
+  Future<ReturnSuccessOrError<List<DuplaSugerida>, ContatosError>>
   sugestoes() => _sugerir(const ListarSugestoesParameters());
 
   /// F5c — "Não são a mesma pessoa".

@@ -344,7 +344,7 @@ final class DesfazerUniaoRepository
 final class ListarSugestoesRepository
     extends
         RepositoryBase<
-          List<SugestaoDeUniao>,
+          List<DuplaSugerida>,
           ListarSugestoesParameters,
           ContatosError
         > {
