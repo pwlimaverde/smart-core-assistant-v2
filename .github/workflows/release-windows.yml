@@ -380,8 +380,8 @@ jobs:
       #      2 encerrar (o Velopack reinicia na versão nova).
       # Sem login no runner, o RPC de versão não responde e quem dispara é a
       # consulta direta ao feed (reserva do vigia, a cada 6 tiques). O tique é
-      # de 5 s e a política é "imediato" (não há quem clique em "Reiniciar
-      # agora"); a faixa e o "Depois" são cobertos pelos testes de widget.
+      # de 5 s e a política é "imediato" (não há quem clique em "Atualizar
+      # agora"); o aviso, o "Depois" e o botão fixo são cobertos pelos testes de widget.
       - name: Auto-update com o app aberto (versão nova publicada depois de abrir)
         timeout-minutes: 15
         run: |

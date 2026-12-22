@@ -21,8 +21,8 @@ class SmartCoreTenantApp extends StatelessWidget {
   final List<AppModule> modules;
 
   /// Vigia da versão nova com o app aberto (só no desktop instalado pelo
-  /// Setup). Com ele, a faixa "Reiniciar agora / Depois" fica acima de todas
-  /// as telas; sem ele (Web, `flutter run`), nada muda.
+  /// Setup). Com ele, o aviso "Atualizar agora / Depois" e o botão fixo ficam
+  /// acima de todas as telas; sem ele (Web, `flutter run`), nada muda.
   final VigiaDeVersao? vigia;
 
   const SmartCoreTenantApp({super.key, required this.modules, this.vigia});

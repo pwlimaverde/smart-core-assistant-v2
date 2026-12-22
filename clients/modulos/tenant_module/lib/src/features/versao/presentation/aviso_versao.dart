@@ -23,7 +23,7 @@ final class AvisoVersao extends StatefulWidget {
 
   /// Versão carimbada pelo `release-windows.yml` (instalador do Velopack).
   /// Preenchida, a faixa não aparece: esse app se atualiza sozinho e tem a
-  /// própria faixa "Reiniciar agora"; o "Baixar" daqui é do tempo do zip.
+  /// próprio aviso "Atualizar agora"; o "Baixar" daqui é do tempo do zip.
   final String versao;
 
   const AvisoVersao({

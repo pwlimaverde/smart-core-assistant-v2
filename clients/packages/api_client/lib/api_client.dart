@@ -9,6 +9,7 @@ export 'src/errors/grpc_failure_kind.dart';
 export 'src/grpc_transport.dart';
 export 'src/exclusao.dart';
 export 'src/interceptors/auth_token_interceptor.dart';
+export 'src/operacoes_em_curso.dart';
 
 // Stubs gerados do auth.proto (mensagens + AuthServiceClient). Usam apenas
 // `service_api.dart`/`protobuf` — neutros.
