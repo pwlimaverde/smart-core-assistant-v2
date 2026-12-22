@@ -813,6 +813,27 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, atendimento_id = atendimento_id))]
+    async fn exigir_acesso_ao_atendimento(
+        &self,
+        ctx: &RequestContext,
+        atendimento_id: i32,
+    ) -> Result<(), DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let atendimento = PostgresAtendimentoRepository
+                .buscar_por_id(&mut tx, &ctx, atendimento_id)
+                .await?
+                .ok_or(DbError::NotFound)?;
+            if let Some(fluxo_id) = atendimento.fluxo_atendimento_id {
+                ctx.exigir_fluxo(fluxo_id)?;
+            }
+            Ok(((), tx))
+        })
+        .await
+    }
+
     #[tracing::instrument(
         skip_all,
         fields(tenant_id = %ctx.tenant_id, atendimento_id = atendimento_id, bytes = bytes)
