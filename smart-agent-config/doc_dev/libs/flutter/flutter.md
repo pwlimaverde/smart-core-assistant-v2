@@ -799,6 +799,23 @@ canal_janela_->SetMethodCallHandler(
 
 ---
 
+## Corretor ortográfico no Windows (plano 46)
+
+O Flutter só traz corretor nativo em Android e iOS. No Windows o app fornece o próprio serviço:
+
+- `SpellCheckConfiguration(spellCheckService: ...)` no `TextField`; o `TextField` completa o estilo
+  do sublinhado. Fora do Windows, passe `null`: o campo não muda.
+- `SuggestionSpan` usa posições UTF-16, as mesmas da API `ISpellChecker`: emoji não desloca nada.
+- No desktop o clique direito **não** move o cursor: guarde a posição do ponteiro num `Listener` e
+  use `renderEditable.getPositionForPoint`.
+- A verificação chega depois da tecla: só use os trechos se `spellCheckResults.spellCheckedText`
+  for o texto atual.
+- `userUpdateTextEditingValue` dispara `onChanged`; mudar `controller.value` não dispara.
+- Do lado C++: COM numa thread própria, resultado entregue à janela por `PostMessage`, porque
+  `MethodResult` só pode ser respondido na thread da plataforma. Exige `ole32.lib`.
+
+---
+
 ## Resumo de Boas Práticas
 
 1. **Widgets:** Use `StatelessWidget` como padrão; `StatefulWidget` apenas se houver estado local.

@@ -28,6 +28,7 @@ async fn main() -> anyhow::Result<()> {
     // Panic em task de background mata so a task: o processo segue vivo e a
     // funcionalidade some sem deixar rastro. O hook garante o registro estruturado.
     observability::instalar_hook_de_panic("runtime_api");
+    observability::usage_metrics::registrar_sugestao_teto_proximo(0);
     tracing::info!("Iniciando serviço runtime_api...");
 
     // 2. Inicializa chaves JWT — JWT_SECRET é obrigatória (doc 09 §4): sem fallback,
