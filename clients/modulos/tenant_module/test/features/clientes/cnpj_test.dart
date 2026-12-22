@@ -29,8 +29,9 @@ void main() {
   });
   setUp(() {
     client = _MockAdminClient();
-    when(() => client.listMyClientes(any()))
-        .thenAnswer((_) => respostaGrpc(proto.ListMyClientesResponse()));
+    when(
+      () => client.listMyClientes(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.ListMyClientesResponse()));
     when(() => client.createMyCliente(any())).thenAnswer(
       (_) => respostaGrpc(
         proto.MyClienteResponse(cliente: proto.MyCliente(id: 9)),
@@ -171,8 +172,9 @@ void main() {
 
   group('dados', () {
     test('a consulta chega ao domínio com cartão, fonte e data', () async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
 
       final res = await controller().consultarCnpj('00000000000191');
 
@@ -189,8 +191,9 @@ void main() {
     });
 
     test('fonte fora do ar vira "preencha manualmente"', () async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable('fora')));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable('fora')));
       final res = await controller().consultarCnpj('00000000000191');
       final erro = (res as Failure).error;
       expect(erro, isA<ConsultaCnpjIndisponivel>());
@@ -254,8 +257,9 @@ void main() {
     testWidgets('a busca preenche só os vazios e mostra o cartão', (
       tester,
     ) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00.000.000/0001-91');
       await tester.enterText(campo('Nome fantasia'), 'Meu nome');
@@ -279,8 +283,9 @@ void main() {
     });
 
     testWidgets('divergência marcada é substituída', (tester) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.enterText(campo('Nome fantasia'), 'Meu nome');
@@ -300,8 +305,9 @@ void main() {
     testWidgets('bloco marcado entra nas observações e anexa o cartão', (
       tester,
     ) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.pump();
@@ -320,8 +326,9 @@ void main() {
     });
 
     testWidgets('bloco desmarcado não é gravado', (tester) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.pump();
@@ -345,8 +352,9 @@ void main() {
     });
 
     testWidgets('situação não ativa avisa sem bloquear', (tester) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta(situacao: 'BAIXADA')));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta(situacao: 'BAIXADA')));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.pump();
@@ -362,8 +370,9 @@ void main() {
     testWidgets('fonte fora do ar mantém o formulário e o cadastro manual', (
       tester,
     ) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable('fora')));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable('fora')));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.enterText(campo('Nome fantasia'), 'Cadastro manual');
@@ -383,11 +392,67 @@ void main() {
       expect(pedido.anexarCartaoCnpj, isFalse);
     });
 
+    testWidgets('"Completar pelo CNPJ" abre buscando e preserva o cargo', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.updateMyCliente(any()),
+      ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+      final c = controller();
+      bool? salvou;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () async => salvou = await abrirEdicaoComBuscaDeCnpj(
+                ctx,
+                const Cliente(
+                  id: 9,
+                  ativo: true,
+                  contatos: 0,
+                  dados: DadosCliente(
+                    nomeFantasia: 'EMPRESA',
+                    tipo: 'pj',
+                    cnpj: '11222333000181',
+                    cargoResponsavel: 'Gerente',
+                  ),
+                ),
+                c,
+              ),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      verify(() => client.consultarCnpj(any())).called(1);
+
+      await tester.tap(find.text('Salvar'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(() => client.updateMyCliente(captureAny())).captured.single
+              as proto.UpdateMyClienteRequest;
+      expect(enviado.id, 9);
+      expect(enviado.anexarCartaoCnpj, isTrue);
+      expect(enviado.dados.cargoResponsavel, 'Gerente');
+      expect(enviado.dados.razaoSocial, 'EMPRESA PUBLICA SA');
+      expect(salvou, isTrue);
+    });
+
     testWidgets('trocar o CNPJ depois da busca descarta o cartão', (
       tester,
     ) async {
-      when(() => client.consultarCnpj(any()))
-          .thenAnswer((_) => respostaGrpc(resposta()));
+      when(
+        () => client.consultarCnpj(any()),
+      ).thenAnswer((_) => respostaGrpc(resposta()));
       await montar(tester);
       await tester.enterText(campo('CNPJ (opcional)'), '00000000000191');
       await tester.pump();

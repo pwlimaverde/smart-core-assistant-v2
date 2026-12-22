@@ -80,6 +80,9 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   /// Clientes que a busca por documento devolve.
   List<ClienteDaConversa> clientesDaBusca = const [];
 
+  /// O que `obterCliente` devolve; sem ele, um cliente só com nome.
+  ClienteDaConversa? clienteObtido;
+
   /// Últimos valores recebidos pelas escritas da ficha.
   String? notaRecebida;
 
@@ -248,7 +251,8 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   @override
   Future<ClienteDaConversa> obterCliente({required int clienteId}) async {
     acoesDoCadastro.add('obterCliente:$clienteId');
-    return ClienteDaConversa(id: clienteId, nomeFantasia: 'Cliente $clienteId');
+    return clienteObtido ??
+        ClienteDaConversa(id: clienteId, nomeFantasia: 'Cliente $clienteId');
   }
 
   /// Segura a criação do cliente até ser completado (testa duplo clique).

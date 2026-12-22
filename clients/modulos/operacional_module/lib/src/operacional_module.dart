@@ -9,6 +9,7 @@ import 'features/atendimento/data/streams/atendimento_evento_stream_impl.dart';
 import 'features/atendimento/domain/gateways/atendimento_gateway.dart';
 import 'features/atendimento/domain/streams/atendimento_evento_stream.dart';
 import 'features/atendimento/domain/usecases/atendimento_usecases.dart';
+import 'features/atendimento/presentation/completar_pelo_cnpj.dart';
 import 'features/atendimento/presentation/routes/kanban_route.dart';
 import 'features/atendimento/presentation/escrita_no_quadro.dart';
 
@@ -50,12 +51,17 @@ final class OperacionalModule extends AppModule {
   /// tudo (e o servidor recusa o que não pode).
   final bool Function()? podeEscrever;
 
+  /// C4 (plano 44) — abre o cadastro do cliente com a busca do CNPJ. Sem ele,
+  /// a ficha não oferece "Completar pelo CNPJ".
+  final AbrirCadastroPeloCnpj? completarPeloCnpj;
+
   OperacionalModule({
     this.drawerBuilder,
     this.avisoBuilder,
     this.buscarContatos,
     this.usuarioAtual,
     this.podeEscrever,
+    this.completarPeloCnpj,
   });
 
   @override
@@ -63,6 +69,10 @@ final class OperacionalModule extends AppModule {
     final pergunta = podeEscrever;
     if (pergunta != null) {
       i.lazySingleton<EscritaNoQuadro>(() => EscritaNoQuadro(pergunta));
+    }
+    final completar = completarPeloCnpj;
+    if (completar != null) {
+      i.lazySingleton<CompletarPeloCnpj>(() => CompletarPeloCnpj(completar));
     }
     // Fronteira de infraestrutura, uma por plataforma. O `AdminServiceClient`
     // (do GrpcTransport global) serve o Web hoje e o transporte de sync do

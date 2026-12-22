@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:api_client/api_client.dart' show GrpcError;
+import 'package:dependencies_module/dependencies_module.dart' show GetIt;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operacional_module/src/features/atendimento/data/datasources/atendimento_datasources.dart';
@@ -10,6 +11,7 @@ import 'package:operacional_module/src/features/atendimento/domain/model/contato
 import 'package:operacional_module/src/features/atendimento/domain/model/ficha.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/ficha_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/usecases/atendimento_usecases.dart';
+import 'package:operacional_module/src/features/atendimento/presentation/completar_pelo_cnpj.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/controllers/ficha_controller.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/widgets/painel_ficha.dart';
 import 'package:presentation_module/presentation_module.dart';
@@ -81,6 +83,11 @@ void main() {
         buscarClientes: BuscarClientesUsecase(
           repository: BuscarClientesRepository(
             datasource: BuscarClientesDatasource(gateway: gateway),
+          ),
+        ),
+        obterCliente: ObterClienteUsecase(
+          repository: ObterClienteRepository(
+            datasource: ObterClienteDatasource(gateway: gateway),
           ),
         ),
         salvarCliente: SalvarClienteUsecase(
@@ -883,8 +890,108 @@ void main() {
   // ─── P5: excluir anotação ────────────────────────────────────────────────
   // F3 — a IA do contato desligada cala o bot em todas as conversas dele; a
   // ficha avisa, senão o interruptor da conversa ligado não explica o silêncio.
+  group('completar pelo CNPJ (C4)', () {
+    const cnpj = '11222333000181';
+    late List<ClienteDaConversa> abertos;
+
+    setUp(() {
+      abertos = [];
+      GetIt.instance.registerSingleton(
+        CompletarPeloCnpj((_, cliente) async {
+          abertos.add(cliente);
+          return true;
+        }),
+      );
+      addTearDown(() => GetIt.instance.unregister<CompletarPeloCnpj>());
+    });
+
+    Future<int> abrirFicha(
+      WidgetTester tester,
+      ClienteDaConversa cliente, {
+      List<String> documentos = const [],
+    }) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = controllerSobre(
+        FakeAtendimentoGateway()..clienteObtido = cliente,
+      );
+      addTearDown(controller.close);
+      var mudancas = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PainelFicha(
+              controller: controller,
+              documentos: documentos,
+              aoMudarContato: () => mudancas++,
+              contato: const ContatoDaConversa(
+                contatoId: 1,
+                nome: 'Maria',
+                telefone: '5511999998888',
+                fotoUrl: '',
+                clienteId: 9,
+                clienteNome: 'Padaria Sol',
+              ),
+            ),
+          ),
+        ),
+      );
+      await controller.abrir(7);
+      await tester.pumpAndSettle();
+      final botao = find.text('Completar pelo CNPJ');
+      if (botao.evaluate().isEmpty) return -1;
+      await tester.tap(botao);
+      await tester.pumpAndSettle();
+      return mudancas;
+    }
+
+    testWidgets('usa o CNPJ do cadastro e leva o e-mail junto', (tester) async {
+      final mudancas = await abrirFicha(
+        tester,
+        const ClienteDaConversa(id: 9, cnpj: cnpj, email: 'a@sol.com'),
+      );
+
+      expect(abertos.single.cnpj, cnpj);
+      expect(abertos.single.email, 'a@sol.com');
+      expect(mudancas, 1);
+    });
+
+    testWidgets('sem CNPJ no cadastro, usa o que veio da conversa', (
+      tester,
+    ) async {
+      await abrirFicha(
+        tester,
+        const ClienteDaConversa(id: 9),
+        documentos: ['52998224725', cnpj],
+      );
+
+      expect(abertos.single.id, 9);
+      expect(abertos.single.cnpj, cnpj);
+    });
+
+    testWidgets('sem CNPJ nenhum ou em pessoa física, não oferece', (
+      tester,
+    ) async {
+      expect(await abrirFicha(tester, const ClienteDaConversa(id: 9)), -1);
+      await tester.pumpWidget(const SizedBox());
+      expect(
+        await abrirFicha(
+          tester,
+          const ClienteDaConversa(id: 9, tipo: 'pf'),
+          documentos: [cnpj],
+        ),
+        -1,
+      );
+      expect(abertos, isEmpty);
+    });
+  });
+
   group('aviso da IA do contato (F3)', () {
-    Future<void> montarCom(WidgetTester tester, ContatoDaConversa contato) async {
+    Future<void> montarCom(
+      WidgetTester tester,
+      ContatoDaConversa contato,
+    ) async {
       tester.view.physicalSize = const Size(900, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -913,11 +1020,11 @@ void main() {
         ),
       );
 
+      expect(find.byKey(const ValueKey('aviso-ia-do-contato')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('aviso-ia-do-contato')),
+        find.textContaining('desligada para este contato'),
         findsOneWidget,
       );
-      expect(find.textContaining('desligada para este contato'), findsOneWidget);
     });
 
     testWidgets('IA do contato ligada não mostra aviso', (tester) async {

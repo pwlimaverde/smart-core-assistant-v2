@@ -15,6 +15,11 @@ export 'src/features/atendimento/presentation/routes/kanban_route.dart';
 export 'src/features/atendimento/presentation/controllers/vigia_de_retomada.dart'
     show VigiaDeRetomada;
 export 'src/operacional_module.dart';
+// C4 (plano 44): o app do tenant fornece o cadastro com a busca do CNPJ.
+export 'src/features/atendimento/domain/model/contato_da_conversa.dart'
+    show ClienteDaConversa;
+export 'src/features/atendimento/presentation/completar_pelo_cnpj.dart'
+    show AbrirCadastroPeloCnpj, CompletarPeloCnpj;
 // C3: o app do tenant fornece a busca de clientes ao quadro; para isso precisa
 // enxergar o formato reduzido que o diálogo consome.
 export 'src/features/atendimento/domain/model/contato_para_atendimento.dart'

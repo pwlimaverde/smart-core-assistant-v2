@@ -105,6 +105,8 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
         usuarioAtual: usuarioDaSessao,
         // P16: quem só lê não vê enviar, mover nem atribuir.
         podeEscrever: sessaoPodeAtender,
+        // C4: a ficha completa o cliente com o formulário da tela Clientes.
+        completarPeloCnpj: completarClientePeloCnpj,
       ),
       TenantModule(),
       TreinamentoModule(

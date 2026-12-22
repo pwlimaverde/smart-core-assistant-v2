@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dependencies_module/dependencies_module.dart' show GetIt;
 import 'package:design_system_module/design_system_module.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,7 @@ import '../../domain/model/midia_mensagem.dart';
 import '../../domain/parameters/ficha_parameters.dart';
 import '../../domain/parameters/presenca_parameters.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
+import '../completar_pelo_cnpj.dart';
 import '../controllers/ficha_controller.dart';
 import '../escrita_no_quadro.dart';
 import 'atendimento_card_content.dart';
@@ -1957,6 +1960,106 @@ final class _SugestaoDeClienteState extends State<_SugestaoDeCliente> {
   }
 }
 
+/// C4 (plano 44) — "Completar pelo CNPJ", quando o cliente vinculado tem CNPJ
+/// ou a conversa trouxe um. Some para pessoa física e sem CNPJ válido.
+final class _BotaoCompletarPeloCnpj extends StatefulWidget {
+  final FichaController controller;
+  final CompletarPeloCnpj completar;
+  final int clienteId;
+  final List<String> documentos;
+  final VoidCallback? aoMudar;
+
+  const _BotaoCompletarPeloCnpj({
+    super.key,
+    required this.controller,
+    required this.completar,
+    required this.clienteId,
+    required this.documentos,
+    required this.aoMudar,
+  });
+
+  @override
+  State<_BotaoCompletarPeloCnpj> createState() =>
+      _BotaoCompletarPeloCnpjState();
+}
+
+final class _BotaoCompletarPeloCnpjState
+    extends State<_BotaoCompletarPeloCnpj> {
+  ClienteDaConversa? _cliente;
+  bool _ocupado = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_carregar());
+  }
+
+  Future<ClienteDaConversa?> _carregar() async {
+    final (cliente, _) = await widget.controller.obterCliente(widget.clienteId);
+    if (mounted && cliente != null) setState(() => _cliente = cliente);
+    return cliente;
+  }
+
+  /// O CNPJ do cadastro; sem ele, o primeiro que o cliente escreveu.
+  String? _cnpjDe(ClienteDaConversa cliente) {
+    if (cliente.tipo == 'pf') return null;
+    if (cliente.cnpj.isNotEmpty) {
+      return DocumentosDaConversa.cnpjValido(cliente.cnpj)
+          ? cliente.cnpj
+          : null;
+    }
+    return widget.documentos.where(DocumentosDaConversa.cnpjValido).firstOrNull;
+  }
+
+  Future<void> _abrir() async {
+    setState(() => _ocupado = true);
+    try {
+      // Relê: o cadastro pode ter mudado desde que a ficha abriu, e o
+      // formulário grava todos os campos.
+      final (cliente, erro) = await widget.controller.obterCliente(
+        widget.clienteId,
+      );
+      if (!mounted) return;
+      final cnpj = cliente == null ? null : _cnpjDe(cliente);
+      if (cliente == null || cnpj == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              erro?.message ?? 'Este cliente não tem mais um CNPJ válido.',
+            ),
+          ),
+        );
+        return;
+      }
+      final salvou = await widget.completar.abrir(
+        context,
+        cliente.comCnpj(cnpj),
+      );
+      if (!salvou) return;
+      if (mounted) await _carregar();
+      widget.aoMudar?.call();
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cliente = _cliente;
+    if (cliente == null || _cnpjDe(cliente) == null) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        icon: const Icon(Icons.manage_search, size: 16),
+        label: const Text('Completar pelo CNPJ'),
+        onPressed: _ocupado ? null : _abrir,
+      ),
+    );
+  }
+}
+
 /// Contato e cliente da conversa, editáveis sem sair do atendimento.
 final class _SecaoContatoECliente extends StatelessWidget {
   final FichaController controller;
@@ -2055,6 +2158,16 @@ final class _SecaoContatoECliente extends StatelessWidget {
                 label: const Text('Vincular a cliente'),
                 onPressed: () => _vincular(context, c),
               ),
+            ),
+          if (CompletarPeloCnpj.registrado case final completar?
+              when c.clienteId > 0 && quadroPodeEscrever())
+            _BotaoCompletarPeloCnpj(
+              key: ValueKey('completar-cnpj-${c.clienteId}'),
+              controller: controller,
+              completar: completar,
+              clienteId: c.clienteId,
+              documentos: documentos,
+              aoMudar: aoMudar,
             ),
           if (c.clienteId == 0 && documentos.isNotEmpty)
             _SugestaoDeCliente(
@@ -2345,6 +2458,7 @@ final class _SecaoContatoECliente extends StatelessWidget {
                       site: t('site'),
                       segmento: t('segmento'),
                       cargoResponsavel: t('cargo'),
+                      email: dados.email,
                       observacoes: t('observacoes'),
                       cep: t('cep'),
                       logradouro: t('logradouro'),
