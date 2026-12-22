@@ -9,6 +9,7 @@ import 'features/atendimento/data/streams/atendimento_evento_stream_impl.dart';
 import 'features/atendimento/domain/gateways/atendimento_gateway.dart';
 import 'features/atendimento/domain/streams/atendimento_evento_stream.dart';
 import 'features/atendimento/domain/usecases/atendimento_usecases.dart';
+import 'features/atendimento/presentation/completar_pelo_cnpj.dart';
 import 'features/atendimento/presentation/routes/kanban_route.dart';
 import 'features/atendimento/presentation/escrita_no_quadro.dart';
 
