@@ -204,6 +204,9 @@ UPDATE oraculo_atendimento a
   FROM oraculo_contato c
  WHERE c.id = a.contato_id AND c.tenant_id = a.tenant_id
    AND c.telefone ~ '^[0-9]{8,15}$';
+-- O "digitando" recebido traz só o número, e chega a cada poucos segundos.
+CREATE INDEX oraculo_atendimento_por_numero
+    ON oraculo_atendimento (tenant_id, telefone_conversa);
 
 -- Toda conversa nova nasce com número, por qualquer porta: quem não informa
 -- recebe o principal do contato.
