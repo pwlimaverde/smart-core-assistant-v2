@@ -1963,11 +1963,23 @@ async fn handler_admin_bulk_disconnect(mut state: AppState, env: Envelope) -> En
         );
     }
 
-    let tenant_id_opt = payload
+    // Sem tenant a operação vale para TODOS. Um id ilegível não pode cair nesse
+    // caso: quem digitou errado derrubaria o WhatsApp de todos os clientes.
+    let tenant_id_opt = match payload
         .get("tenant_id")
         .and_then(|v| v.as_str())
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .filter(|id| !id.is_nil());
+        .filter(|s| !s.is_empty())
+        .map(Uuid::parse_str)
+        .transpose()
+    {
+        Ok(id) => id.filter(|id| !id.is_nil()),
+        Err(_) => {
+            return erro(
+                error_core::AppError::Validation("tenant_id inválido".into()),
+                &env,
+            )
+        }
+    };
 
     let lista_res = if let Some(tenant_id) = tenant_id_opt {
         chamar_data_postgres(
@@ -4507,6 +4519,26 @@ mod tests {
             res_payload.get("message_id").unwrap().as_str().unwrap(),
             "media-123"
         );
+
+        pg_handle.abort();
+    }
+
+    /// Id ilegível é recusado: antes virava "sem tenant" e valia para todos.
+    #[tokio::test]
+    async fn bulk_disconnect_recusa_tenant_ilegivel() {
+        let (_server, state, pg_handle) = setup_test_env().await;
+        let env = Envelope {
+            kind: MessageKind::Request as i32,
+            method: "AdminBulkDisconnectInstances".to_string(),
+            auth_scopes: vec!["operacional:admin".to_string()],
+            payload: serde_json::to_vec(&serde_json::json!({ "tenant_id": "nao-e-uuid" })).unwrap(),
+            ..Default::default()
+        };
+
+        let res = handler_admin_bulk_disconnect(state, env).await;
+
+        assert_eq!(res.kind, MessageKind::Error as i32);
+        assert_eq!(res.error.unwrap().code, "VALIDATION_FAILED");
 
         pg_handle.abort();
     }

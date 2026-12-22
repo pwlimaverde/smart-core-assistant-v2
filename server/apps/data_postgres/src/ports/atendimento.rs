@@ -470,6 +470,16 @@ pub trait AtendimentoStore: Send + Sync {
         atendimento_id: i32,
     ) -> Result<infrastructure_postgres::atendimentos::mensagens::LeituraMarcada, DbError>;
 
+    /// O atendimento existe neste tenant e quem pede enxerga o fluxo dele?
+    ///
+    /// `NotFound` cobre também "é de outro tenant"; sem o fluxo, devolve
+    /// `PermissionDenied`.
+    async fn exigir_acesso_ao_atendimento(
+        &self,
+        ctx: &RequestContext,
+        atendimento_id: i32,
+    ) -> Result<(), DbError>;
+
     /// N9/E1 — autoriza um upload de mídia e devolve a **chave** do objeto.
     ///
     /// Responde às perguntas que só o banco sabe: o atendimento é deste tenant?

@@ -1276,7 +1276,10 @@ fn status_do_erro_interno(err: Option<contracts::ErrorEnvelope>) -> Status {
         "DB_RECORD_NOT_FOUND" => Status::not_found(err.message),
         "VALIDATION_FAILED" => Status::invalid_argument(err.message),
         "CONFLICT" | "DB_CONSTRAINT_VIOLATION" => Status::failed_precondition(err.message),
-        _ => Status::internal(format!("Erro no banco: {}", err.message)),
+        "RATE_LIMIT_EXCEEDED" => Status::resource_exhausted(err.message),
+        // O texto do serviço interno pode citar SQL ou endereço: fica no log de
+        // quem falhou (`error_core::registrar_no_rpc`), nunca na resposta.
+        _ => Status::internal("Erro no serviço interno"),
     }
 }
 
@@ -2641,7 +2644,7 @@ impl AdminFacade {
                 if err.category == contracts::ErrorCategory::Validation as i32 {
                     Status::invalid_argument(err.message)
                 } else {
-                    Status::internal(format!("Erro no banco: {}", err.message))
+                    status_do_erro_interno(Some(err))
                 },
             );
         }
@@ -2736,8 +2739,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -2821,8 +2823,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpsertCoreSettingResponse { success: true }))
             }
@@ -2871,8 +2872,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(DeleteCoreSettingResponse { success: true }))
             }
@@ -2922,8 +2922,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -3004,8 +3003,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdateTenantConfigResponse { success: true }))
             }
@@ -3063,8 +3061,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         if resp.kind == MessageKind::Error as i32 {
-            let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+            return Err(status_do_erro_interno(resp.error));
         }
         let val: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -3304,8 +3301,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3418,8 +3414,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3534,8 +3529,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3651,8 +3645,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdateTenantResponse { success: true }))
             }
@@ -3698,8 +3691,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetTenantActiveResponse { success: true }))
             }
@@ -3742,8 +3734,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3793,8 +3784,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3892,8 +3882,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3986,8 +3975,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdatePlanResponse { success: true }))
             }
@@ -4028,8 +4016,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -4132,8 +4119,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -4229,8 +4215,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -7678,8 +7663,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {e}")))?;
         if resp.kind == MessageKind::Error as i32 {
-            let msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {msg}")));
+            return Err(status_do_erro_interno(resp.error));
         }
         let corpo: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -8800,8 +8784,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -8894,8 +8877,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetFeatureFlagResponse { success: true }))
             }
@@ -8946,8 +8928,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetFeatureFlagOverrideResponse {
                     success: true,
@@ -9002,8 +8983,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9098,8 +9078,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9174,8 +9153,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9621,8 +9599,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {}", e)))?;
         if resp.kind == MessageKind::Error as i32 {
-            let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+            return Err(status_do_erro_interno(resp.error));
         }
         let destino: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -9738,8 +9715,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let mut val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9817,8 +9793,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let mut val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -10261,8 +10236,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {e}")))?;
         if resp.kind == MessageKind::Error as i32 {
-            let msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {msg}")));
+            return Err(status_do_erro_interno(resp.error));
         }
         let mut corpo: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -10476,7 +10450,7 @@ impl AdminService for AdminFacade {
                         .await;
                         return Err(Status::permission_denied("errors.auth.forbidden"));
                     }
-                    return Err(Status::internal(format!("Erro no banco: {}", err.message)));
+                    return Err(status_do_erro_interno(Some(err)));
                 }
 
                 let mut bus = self.bus.clone();
@@ -10750,7 +10724,7 @@ impl AdminService for AdminFacade {
                     if err.code.starts_with("VALIDATION") {
                         return Err(Status::invalid_argument(err.message));
                     }
-                    return Err(Status::internal(format!("Erro no banco: {}", err.message)));
+                    return Err(status_do_erro_interno(Some(err)));
                 }
 
                 let corpo: serde_json::Value =
@@ -10862,8 +10836,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -11083,8 +11056,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -13690,7 +13662,20 @@ mod tests {
             mk("DB_CONSTRAINT_VIOLATION"),
             tonic::Code::FailedPrecondition
         );
+        assert_eq!(mk("RATE_LIMIT_EXCEEDED"), tonic::Code::ResourceExhausted);
         assert_eq!(mk("QUALQUER_OUTRO"), tonic::Code::Internal);
+    }
+
+    /// Falha de infraestrutura não leva o texto do banco para o cliente.
+    #[test]
+    fn status_do_erro_interno_nao_vaza_o_texto_do_banco() {
+        let status = status_do_erro_interno(Some(contracts::ErrorEnvelope {
+            code: "DB_QUERY_FAILED".into(),
+            message: "column segredo does not exist".into(),
+            ..Default::default()
+        }));
+        assert_eq!(status.code(), tonic::Code::Internal);
+        assert!(!status.message().contains("segredo"));
     }
 
     #[test]

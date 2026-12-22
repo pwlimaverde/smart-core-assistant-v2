@@ -2157,11 +2157,18 @@ fn registrar_rotas_onboarding(server: Server, state: AppState) -> Server {
 async fn handler_get_thread(store: &dyn ports::AtendimentoStore, env: Envelope) -> Envelope {
     let payload_json: serde_json::Value =
         serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
-    let atendimento_id = payload_json
+    // Sem id não há conversa a ler: um valor padrão devolveria a de outra pessoa.
+    let Some(atendimento_id) = payload_json
         .get("atendimento_id")
         .and_then(|v| v.as_i64())
-        .map(|v| v as i32)
-        .unwrap_or(1);
+        .and_then(|v| i32::try_from(v).ok())
+        .filter(|v| *v > 0)
+    else {
+        return erro(
+            error_core::AppError::Validation("atendimento_id ausente".into()),
+            &env,
+        );
+    };
     let limit = payload_json
         .get("limit")
         .and_then(|v| v.as_i64())
@@ -4832,6 +4839,15 @@ async fn handler_send_outbound_message(
     let action_id = extrair_action_id_opcional(&payload_json);
 
     let ctx = contexto_do_envelope(&env);
+    // Mesmo RBAC fino do anexo e do arrasto: quem não enxerga o fluxo da
+    // conversa não escreve para o cliente dela. Fica aqui, e não no
+    // `persistir_mensagem`, porque aquele também serve à ingestão do worker.
+    if let Err(err) = store
+        .exigir_acesso_ao_atendimento(&ctx, atendimento_id)
+        .await
+    {
+        return erro(err.into(), &env);
+    }
     match store
         .persistir_mensagem(
             &ctx,
@@ -6217,7 +6233,7 @@ async fn handler_exportar_quadro(
     {
         Ok(linhas) => {
             let mut csv = String::from(
-                "id;contato;telefone;assunto;status;prioridade;atendente;fluxo;etapa;                 aberto_em;ultima_mensagem;nao_lidas\n",
+                "id;contato;telefone;assunto;status;prioridade;atendente;fluxo;etapa;aberto_em;ultima_mensagem;nao_lidas\n",
             );
             for l in &linhas {
                 csv.push_str(&format!(
@@ -6258,12 +6274,21 @@ async fn handler_exportar_quadro(
 
 /// Escapa um campo do CSV: o separador é `;` e o conteúdo é texto de cliente,
 /// que tem ponto e vírgula, aspas e quebra de linha à vontade.
+///
+/// O nome do contato é escolhido por ele no WhatsApp: começando com `=`, `+`,
+/// `-` ou `@`, a planilha o executaria como fórmula. O apóstrofo na frente faz
+/// a célula ser lida como texto.
 fn campo_csv(valor: Option<&str>) -> String {
     let bruto = valor.unwrap_or_default();
-    if bruto.contains([';', '"', '\n', '\r']) {
-        format!("\"{}\"", bruto.replace('"', "\"\""))
+    let texto = if bruto.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{bruto}")
     } else {
         bruto.to_string()
+    };
+    if texto.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", texto.replace('"', "\"\""))
+    } else {
+        texto
     }
 }
 
@@ -6669,10 +6694,16 @@ async fn handler_upsert_contact(
     };
 
     let ctx = contexto_do_envelope(&env);
-    let telefone = payload_json
+    let Some(telefone) = payload_json
         .get("phone")
         .and_then(|v| v.as_str())
-        .unwrap_or("5511999999999");
+        .filter(|t| !t.trim().is_empty())
+    else {
+        return erro(
+            error_core::AppError::Validation("phone ausente".into()),
+            &env,
+        );
+    };
     // Trava do telefone: a forma canônica quando é telefone; o resto segue
     // como veio, e o repositório recusa em vez de gravar.
     let telefone =
@@ -12254,6 +12285,21 @@ async fn handler_register_payment(
         }
     };
 
+    if amount < rust_decimal::Decimal::ZERO {
+        return erro(
+            error_core::AppError::Validation("Valor do pagamento não pode ser negativo".into()),
+            &env,
+        );
+    }
+    if period_end < period_start {
+        return erro(
+            error_core::AppError::Validation(
+                "O fim do período não pode ser anterior ao início".into(),
+            ),
+            &env,
+        );
+    }
+
     let user_id = env.auth_user_id;
     let recorded_by = if user_id > 0 { Some(user_id) } else { None };
 
@@ -12523,11 +12569,23 @@ async fn handler_query_audit_log(
         Ok(v) => v,
         Err(e) => return erro(error_core::AppError::Validation(e.to_string()), &env),
     };
-    let tenant_id = payload
+    // Filtro ilegível é recusado: ignorá-lo devolveria o log de TODOS os tenants
+    // como se fosse o do tenant pedido.
+    let tenant_id = match payload
         .get("tenant_id")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .and_then(|s| Uuid::parse_str(s).ok());
+        .map(Uuid::parse_str)
+        .transpose()
+    {
+        Ok(t) => t,
+        Err(_) => {
+            return erro(
+                error_core::AppError::Validation("tenant_id inválido".into()),
+                &env,
+            )
+        }
+    };
     let event_type = payload
         .get("event_type")
         .and_then(|v| v.as_str())
@@ -13014,7 +13072,7 @@ async fn handler_definir_departamento_conexao(
             )
         }
         Ok(false) => erro(
-            error_core::AppError::Database("conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -13069,7 +13127,7 @@ async fn handler_detalhe_da_conexao(store: &dyn ports::WhatsappStore, env: Envel
     match store.detalhe_da_conexao(&ctx, id).await {
         Ok(Some(d)) => ok_reply(&env, "DetalheDaConexaoReply", serde_json::json!(d)),
         Ok(None) => erro(
-            error_core::AppError::Database("conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -13320,7 +13378,7 @@ async fn handler_gravar_config_do_canal(
             serde_json::json!({ "status": "success" }),
         ),
         Ok(false) => erro(
-            error_core::AppError::Database("não encontrado: conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -16057,6 +16115,10 @@ mod tests_atendimento_cliente_unit {
         let id = uuid::Uuid::now_v7();
         let mut store = MockAtendimentoStore::new();
         store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Ok(()));
+        store
             .expect_persistir_mensagem()
             .withf(move |_, _, _, _, remetente, _, action_id, _| {
                 *remetente == *"atendente" && *action_id == Some(id)
@@ -16079,6 +16141,10 @@ mod tests_atendimento_cliente_unit {
     async fn send_outbound_message_sem_action_id_repassa_none() {
         let mut store = MockAtendimentoStore::new();
         store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Ok(()));
+        store
             .expect_persistir_mensagem()
             .withf(|_, _, _, _, _, _, action_id, _| action_id.is_none())
             .times(1)
@@ -16091,6 +16157,64 @@ mod tests_atendimento_cliente_unit {
         let resp = handler_send_outbound_message(&store, env).await;
 
         assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Sem permissão no fluxo da conversa, a mensagem não é gravada: gravá-la é
+    /// o que a faz sair para o telefone do cliente.
+    #[tokio::test]
+    async fn send_outbound_message_sem_permissao_no_fluxo_nao_grava() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+        store.expect_persistir_mensagem().never();
+        let env = envelope_com_payload(
+            "SendOutboundMessage",
+            serde_json::json!({ "atendimento_id": 1, "conteudo": "oi" }),
+        );
+
+        let resp = handler_send_outbound_message(&store, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
+    }
+
+    /// Sem `atendimento_id` a leitura é recusada (antes caía na conversa 1).
+    #[tokio::test]
+    async fn get_thread_sem_atendimento_e_recusado() {
+        let mut store = MockAtendimentoStore::new();
+        store.expect_listar_mensagens().never();
+
+        let env = envelope_com_payload("GetThread", serde_json::json!({}));
+        let resp = handler_get_thread(&store, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
+
+    /// Sem telefone não se grava contato (antes nascia um com número fictício).
+    #[tokio::test]
+    async fn upsert_contact_sem_telefone_e_recusado() {
+        let mut store = MockClienteStore::new();
+        store.expect_salvar_contato().never();
+        let mut audit = crate::ports::MockAuditPort::new();
+        audit.expect_publish().never();
+        let env = envelope_com_payload("UpsertContact", serde_json::json!({ "name": "n" }));
+
+        let resp = handler_upsert_contact(&store, &audit, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
+
+    #[test]
+    fn campo_csv_escapa_separador_e_neutraliza_formula() {
+        assert_eq!(campo_csv(None), "");
+        assert_eq!(campo_csv(Some("Maria")), "Maria");
+        assert_eq!(campo_csv(Some("a;b")), "\"a;b\"");
+        assert_eq!(campo_csv(Some("=1+1")), "'=1+1");
+        assert_eq!(
+            campo_csv(Some("=HYPERLINK(\"x\";\"y\")")),
+            "\"'=HYPERLINK(\"\"x\"\";\"\"y\"\")\""
+        );
     }
 
     /// `MoveAtendimentoEtapa` repassa o `action_id` do payload ao store.
@@ -16319,6 +16443,36 @@ mod tests_plans_unit {
         let err = resp.error.expect("deveria ter envelope de erro");
         assert_eq!(err.code, "VALIDATION_FAILED", "veio: {err:?}");
     }
+
+    /// Valor negativo e período invertido não viram lançamento.
+    #[tokio::test]
+    async fn register_payment_recusa_valor_negativo_e_periodo_invertido() {
+        for (valor, inicio, fim) in [
+            ("-10.00", "2026-12-01", "2026-12-31"),
+            ("99.90", "2026-12-31", "2026-12-01"),
+        ] {
+            let mut store = MockPlansStore::new();
+            store.expect_registrar_pagamento().never();
+            let mut audit = MockAuditPort::new();
+            audit.expect_publish().never();
+            let env = envelope_com_payload(
+                "RegisterPayment",
+                serde_json::json!({
+                    "tenant_id": uuid::Uuid::nil().to_string(),
+                    "amount": valor,
+                    "payment_method": "pix",
+                    "payment_date": "2026-12-01",
+                    "period_start": inicio,
+                    "period_end": fim,
+                }),
+            );
+
+            let resp = handler_register_payment(&store, &audit, env).await;
+
+            let err = resp.error.expect("deveria ter envelope de erro");
+            assert_eq!(err.code, "VALIDATION_FAILED", "{valor} {inicio}..{fim}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -16326,6 +16480,26 @@ mod tests_quota_unit {
     use super::*;
     use crate::ports::{MockAuditPort, MockOperacionalStore, MockQuotaStore};
     use contracts::{Envelope, MessageKind};
+
+    /// Filtro de tenant ilegível é recusado: ignorá-lo devolveria o log de todos.
+    #[tokio::test]
+    async fn query_audit_log_recusa_tenant_ilegivel() {
+        let mut store = MockOperacionalStore::new();
+        store.expect_query_audit_log().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        let env = Envelope {
+            method: "QueryAuditLog".into(),
+            payload: serde_json::to_vec(&serde_json::json!({ "tenant_id": "nao-e-uuid" }))
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+
+        let resp = handler_query_audit_log(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
 
     /// Helper: monta um Envelope mínimo com método e payload arbitrários, com um
     /// `tenant_id` válido (a rota exige contexto de tenant).

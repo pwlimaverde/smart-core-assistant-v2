@@ -1,38 +1,26 @@
 apiVersion: 1
 
-# Para onde os alertas realmente vão.
+# Para onde os alertas vão: e-mail, pela mesma conta SMTP que envia os convites
+# (relay da Brevo). O destino e as credenciais vêm do ambiente
+# (`observability.env`, do secret do GitHub Environment), nunca deste arquivo.
 #
-# Este arquivo era um placeholder apontando para `ops@smartcore.local` — endereço
-# inexistente e sem SMTP configurado no Grafana. Ou seja: as regras disparavam e
-# a notificação morria ali. Agora os dois canais são parametrizados por variável
-# de ambiente (ver `docker/observability/compose.yml`), então dá para plugar um
-# canal de verdade sem editar YAML.
-#
-# O Grafana expande `$VARIAVEL` nos arquivos de provisionamento. As duas
-# variáveis SEMPRE existem (o compose define defaults), senão o provisionamento
-# falharia na subida.
-#
-# ATENÇÃO: enquanto o webhook apontar para o valor de exemplo e o SMTP não
-# estiver configurado, **nenhum alerta é entregue**. Configurar um dos dois é o
-# que transforma as regras em aviso de verdade.
+# O Grafana expande `$VARIAVEL` nos arquivos de provisionamento. O compose exige
+# as variáveis: sem elas a stack não sobe, em vez de subir com alerta mudo.
 contactPoints:
   - orgId: 1
     name: smartcore-default
     receivers:
-      # Webhook é o caminho de menor atrito: Discord, Slack, n8n e afins aceitam
-      # POST com JSON sem depender de servidor de e-mail — que o projeto não tem.
-      - uid: smartcore-default-webhook
-        type: webhook
-        settings:
-          url: $SMARTCORE_ALERTA_WEBHOOK_URL
-          httpMethod: POST
-        disableResolveMessage: false
-
-      # E-mail só entrega se GF_SMTP_ENABLED=true e as credenciais estiverem
-      # preenchidas no compose da observabilidade.
       - uid: smartcore-default-email
         type: email
         settings:
           addresses: $SMARTCORE_ALERTA_EMAIL
           singleEmail: true
         disableResolveMessage: false
+
+# O receptor de webhook apontava para um endereço de exemplo (localhost:9) e
+# falhava em 100% dos envios. Tirá-lo da lista acima não o apaga do banco do
+# Grafana: é preciso pedir a remoção pelo uid. Se um dia houver webhook real,
+# use outro uid.
+deleteContactPoints:
+  - orgId: 1
+    uid: smartcore-default-webhook
