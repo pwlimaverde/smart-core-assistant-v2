@@ -53,6 +53,7 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
   late bool? _pesquisa = widget.avancada.pesquisaSatisfacao;
   late bool? _transcricao = widget.avancada.transcricao;
   late bool? _iaContatoNovo = widget.avancada.iaContatoNovo;
+  late String? _sugestao = widget.avancada.sugestaoEscrita;
 
   /// Um controller por prompt, na ordem em que aparecem.
   late final Map<String, TextEditingController> _prompts = {
@@ -128,6 +129,7 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
         msgPesquisaSatisfacao: _msgPesquisa.text,
         transcricao: _transcricao,
         iaContatoNovo: _iaContatoNovo,
+        sugestaoEscrita: _sugestao,
       ),
       null,
     );
@@ -200,6 +202,58 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
       ),
       value: valor ?? efetivo ?? false,
       onChanged: widget.podeSalvar ? aoMudar : null,
+    );
+  }
+
+  /// Plano 46 — o modo da sugestão de escrita, com o que ele custa e envia.
+  Widget _sugestaoDeEscrita(String efetiva) {
+    final proprio = _sugestao ?? '';
+    final padrao = modosDeSugestao[efetiva] ?? efetiva;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: const Key('sugestao-de-escrita'),
+          initialValue: modosDeSugestao.containsKey(proprio) ? proprio : '',
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Sugestão de escrita por IA',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text(
+                // Só se sabe o padrão enquanto o negócio não tem valor próprio.
+                widget.avancada.sugestaoEscrita == null
+                    ? 'Padrão do sistema ($padrao)'
+                    : 'Padrão do sistema',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            for (final e in modosDeSugestao.entries)
+              DropdownMenuItem(
+                value: e.key,
+                child: Text(e.value, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: widget.podeSalvar
+              ? (v) => setState(() => _sugestao = v)
+              : null,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Quando o atendente para de digitar, o texto é enviado ao provedor '
+          'de IA, que propõe uma versão melhor. Telefones, documentos, e-mails '
+          'e links são escondidos antes do envio; nomes e assuntos, não. Cada '
+          'sugestão tem custo no provedor: use uma chave com cobrança ativa, '
+          'porque a cota gratuita pode usar os textos para treino. A mudança '
+          'vale na próxima conversa aberta.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 
@@ -291,6 +345,8 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
             (v) => setState(() => _iaContatoNovo = v),
             false,
           ),
+          if (widget.avancada.sugestaoEscritaEfetiva case final efetiva?)
+            _sugestaoDeEscrita(efetiva),
           _interruptor(
             'Pesquisa de satisfação',
             'Pergunta a nota ao cliente ao encerrar',

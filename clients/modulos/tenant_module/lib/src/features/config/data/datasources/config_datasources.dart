@@ -67,6 +67,12 @@ final class GetMyTenantConfigDatasource
             ? resp.transcricaoEfetiva
             : null,
         iaContatoNovo: resp.hasIaContatoNovo() ? resp.iaContatoNovo : null,
+        sugestaoEscrita: resp.hasSugestaoEscritaModo()
+            ? resp.sugestaoEscritaModo
+            : null,
+        sugestaoEscritaEfetiva: resp.hasSugestaoEscritaModoEfetivo()
+            ? resp.sugestaoEscritaModoEfetivo
+            : null,
       ),
     );
   }
@@ -151,6 +157,7 @@ final class UpdateConfigAvancadaDatasource
         msgPesquisaSatisfacao: a.msgPesquisaSatisfacao,
         transcriptionEnabled: a.transcricao,
         iaContatoNovo: a.iaContatoNovo,
+        sugestaoEscritaModo: a.sugestaoEscrita,
       ),
     );
     return unit;

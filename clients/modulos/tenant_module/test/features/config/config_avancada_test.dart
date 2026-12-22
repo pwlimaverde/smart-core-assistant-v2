@@ -142,6 +142,33 @@ void main() {
     expect(req.iaContatoNovo, isTrue);
   });
 
+  // Plano 46 — o modo da sugestão de escrita.
+  test('a sugestão de escrita vem com o efetivo e só vai se definida', () async {
+    when(() => client.getMyTenantConfig(any())).thenAnswer(
+      (_) => respostaGrpc(
+        proto.GetTenantConfigResponse(sugestaoEscritaModoEfetivo: 'bloqueada'),
+      ),
+    );
+    when(
+      () => client.updateMyConfigAvancada(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+
+    final c = _controller(client);
+    await c.fetchConfig();
+    final a = (c.state as dynamic).data.avancada as ConfigAvancada;
+    expect(a.sugestaoEscrita, isNull);
+    expect(a.sugestaoEscritaEfetiva, 'bloqueada');
+
+    // Salvar outro campo não altera este.
+    await c.updateAvancada(const ConfigAvancada(marca: 'Eco'));
+    await c.updateAvancada(const ConfigAvancada(sugestaoEscrita: 'desligada'));
+    final reqs = verify(
+      () => client.updateMyConfigAvancada(captureAny()),
+    ).captured.cast<proto.UpdateMyConfigAvancadaRequest>();
+    expect(reqs.first.hasSugestaoEscritaModo(), isFalse);
+    expect(reqs.last.sugestaoEscritaModo, 'desligada');
+  });
+
   test('servidor sem o campo deixa o padrão como desconhecido', () async {
     when(
       () => client.getMyTenantConfig(any()),
@@ -154,6 +181,15 @@ void main() {
   });
 
   group('formulário', () {
+    Future<void> escolher(WidgetTester tester, String opcao) async {
+      await tester.tap(find.byKey(const Key('sugestao-de-escrita')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(opcao).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salvar configuração avançada'));
+      await tester.pumpAndSettle();
+    }
+
     Future<List<(ConfigAvancada, Set<String>)>> montar(
       WidgetTester tester,
       ConfigAvancada inicial,
@@ -184,6 +220,34 @@ void main() {
       await tester.tap(find.text('Salvar configuração avançada'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('sugestão de escrita: mostra o herdado e grava a escolha', (
+      tester,
+    ) async {
+      final salvos = await montar(
+        tester,
+        const ConfigAvancada(sugestaoEscritaEfetiva: 'bloqueada'),
+      );
+      expect(find.text('Padrão do sistema (Bloqueada)'), findsOneWidget);
+      expect(find.textContaining('tem custo no provedor'), findsOneWidget);
+
+      await tester.tap(find.text('Salvar configuração avançada'));
+      await tester.pumpAndSettle();
+      expect(salvos.last.$1.sugestaoEscrita, isNull, reason: 'não mexeu');
+
+      await escolher(tester, modosDeSugestao['desligada']!);
+      expect(salvos.last.$1.sugestaoEscrita, 'desligada');
+      // Voltar ao padrão vai como vazio: o servidor volta a herdar.
+      await escolher(tester, 'Padrão do sistema (Bloqueada)');
+      expect(salvos.last.$1.sugestaoEscrita, '');
+    });
+
+    testWidgets('servidor antigo não oferece a sugestão de escrita', (
+      tester,
+    ) async {
+      await montar(tester, const ConfigAvancada());
+      expect(find.byKey(const Key('sugestao-de-escrita')), findsNothing);
+    });
 
     testWidgets('JSON inválido nos tipos de entidade não é gravado', (
       tester,
