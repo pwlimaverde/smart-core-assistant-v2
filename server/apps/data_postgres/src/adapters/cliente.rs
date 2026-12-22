@@ -9,7 +9,7 @@ use infrastructure_postgres::clientes::contato_emails::{
     self, DesfechoEmail, EdicaoEmail, EmailDoContato,
 };
 use infrastructure_postgres::clientes::contatos::{
-    Contato, ContatoRepository, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
+    Contato, ContatoDaLista, ContatoRepository, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
     PostgresContatoRepository,
 };
 use infrastructure_postgres::{run_in_tenant_transaction, DbError, RequestContext};
@@ -265,6 +265,23 @@ impl ClienteStore for PgClienteStore {
             )
             .await?;
             Ok((pagina, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+    async fn obter_contato_da_lista(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+    ) -> Result<Option<ContatoDaLista>, DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let achado = infrastructure_postgres::clientes::contatos::obter_da_lista(
+                &mut tx, &ctx, contato_id,
+            )
+            .await?;
+            Ok((achado, tx))
         })
         .await
     }

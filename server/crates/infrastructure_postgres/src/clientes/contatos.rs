@@ -699,7 +699,7 @@ pub async fn listar_pagina(
     let depois_de = cursor.map(|c| (instante(c.interacao_micros), c.contato_id));
 
     // Um a mais que o pedido: é ele que diz se há outra página.
-    let mut itens = linhas_da_lista(tx, ctx, busca, limite + 1, depois_de, None).await?;
+    let mut itens = linhas_da_lista(tx, ctx, busca, limite + 1, depois_de, None, None).await?;
     let ha_mais = itens.len() as i64 > limite;
     itens.truncate(limite.max(0) as usize);
     let proximo = itens.last().filter(|_| ha_mais).map(|u| CursorDaLista {
@@ -716,6 +716,7 @@ pub async fn listar_pagina(
             TETO_DOS_QUE_SE_MEXERAM,
             None,
             instante(inicio),
+            None,
         )
         .await?;
         itens.extend(mexidos.into_iter().filter(|c| !vistos.contains(&c.id)));
@@ -728,8 +729,21 @@ pub async fn listar_pagina(
     })
 }
 
+/// Um contato só, com tudo o que a lista mostra dele: é o que a edição lê antes
+/// de abrir. `None` = não existe neste tenant (ou foi excluído).
+#[tracing::instrument(skip_all, fields(contato_id = contato_id))]
+pub async fn obter_da_lista(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+) -> Result<Option<ContatoDaLista>, DbError> {
+    ctx.exigir_qualquer(&["clientes:read", "atendimentos:read", "tenant:admin"])?;
+    let mut itens = linhas_da_lista(tx, ctx, None, 1, None, None, Some(contato_id)).await?;
+    Ok(itens.pop())
+}
+
 /// As linhas da lista, na ordem da tela. `depois_de` continua de uma posição;
-/// `desde` traz só quem interagiu a partir daquele instante.
+/// `desde` traz só quem interagiu a partir daquele instante; `so_este`, um contato.
 async fn linhas_da_lista(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
@@ -737,6 +751,7 @@ async fn linhas_da_lista(
     limite: i64,
     depois_de: Option<(Option<DateTime<Utc>>, i32)>,
     desde: Option<DateTime<Utc>>,
+    so_este: Option<i32>,
 ) -> Result<Vec<ContatoDaLista>, DbError> {
     // `$2 IS NULL` no mesmo statement em vez de dois SQLs: a diferença é um
     // filtro, não uma consulta diferente.
@@ -793,6 +808,7 @@ async fn linhas_da_lista(
         "
              AND ($7::timestamptz IS NULL OR (c.ultima_interacao, c.id) < ($7, $8))
              AND ($9::timestamptz IS NULL OR c.ultima_interacao >= $9)
+             AND ($10::int IS NULL OR c.id = $10)
            ORDER BY c.ultima_interacao DESC, c.id DESC
            LIMIT $3"
     );
@@ -807,6 +823,7 @@ async fn linhas_da_lista(
         .bind(posicao)
         .bind(posicao_id)
         .bind(desde)
+        .bind(so_este)
         .fetch_all(&mut **tx)
         .await?)
 }

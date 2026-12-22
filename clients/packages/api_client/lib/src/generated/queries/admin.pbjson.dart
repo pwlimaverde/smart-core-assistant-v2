@@ -8,8 +8,7 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names
-// ignore_for_file: unused_import
+// ignore_for_file: non_constant_identifier_names, unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -5339,13 +5338,15 @@ const ListMyContatosRequest$json = {
     {'1': 'busca', '3': 1, '4': 1, '5': 9, '10': 'busca'},
     {'1': 'limite', '3': 2, '4': 1, '5': 5, '10': 'limite'},
     {'1': 'cursor', '3': 3, '4': 1, '5': 9, '10': 'cursor'},
+    {'1': 'contato_id', '3': 4, '4': 1, '5': 5, '10': 'contatoId'},
   ],
 };
 
 /// Descriptor for `ListMyContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List listMyContatosRequestDescriptor = $convert.base64Decode(
     'ChVMaXN0TXlDb250YXRvc1JlcXVlc3QSFAoFYnVzY2EYASABKAlSBWJ1c2NhEhYKBmxpbWl0ZR'
-    'gCIAEoBVIGbGltaXRlEhYKBmN1cnNvchgDIAEoCVIGY3Vyc29y');
+    'gCIAEoBVIGbGltaXRlEhYKBmN1cnNvchgDIAEoCVIGY3Vyc29yEh0KCmNvbnRhdG9faWQYBCAB'
+    'KAVSCWNvbnRhdG9JZA==');
 
 @$core.Deprecated('Use listMyContatosResponseDescriptor instead')
 const ListMyContatosResponse$json = {

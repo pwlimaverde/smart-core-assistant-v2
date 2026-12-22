@@ -20897,11 +20897,13 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
     $core.String? busca,
     $core.int? limite,
     $core.String? cursor,
+    $core.int? contatoId,
   }) {
     final result = create();
     if (busca != null) result.busca = busca;
     if (limite != null) result.limite = limite;
     if (cursor != null) result.cursor = cursor;
+    if (contatoId != null) result.contatoId = contatoId;
     return result;
   }
 
@@ -20922,6 +20924,7 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'busca')
     ..aI(2, _omitFieldNames ? '' : 'limite')
     ..aOS(3, _omitFieldNames ? '' : 'cursor')
+    ..aI(4, _omitFieldNames ? '' : 'contatoId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20974,6 +20977,17 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
   $core.bool hasCursor() => $_has(2);
   @$pb.TagNumber(3)
   void clearCursor() => $_clearField(3);
+
+  /// F1 — só este contato, com os mesmos campos da lista (a edição lê antes de
+  /// abrir). 0 = a lista; com ele, os outros filtros não valem.
+  @$pb.TagNumber(4)
+  $core.int get contatoId => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set contatoId($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasContatoId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearContatoId() => $_clearField(4);
 }
 
 class ListMyContatosResponse extends $pb.GeneratedMessage {

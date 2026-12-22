@@ -6081,7 +6081,6 @@ impl AdminService for AdminFacade {
                     "busca": inner.busca,
                     "incluir_inativos": inner.incluir_inativos,
                     "limite": if inner.limite > 0 { inner.limite } else { 50 },
-                    "cursor": inner.cursor,
                 }),
             )
             .await?;
@@ -6668,6 +6667,8 @@ impl AdminService for AdminFacade {
                     "busca": inner.busca,
                     // 0 no proto3 significa "não informado": o servidor decide.
                     "limite": if inner.limite > 0 { inner.limite } else { 50 },
+                    "cursor": inner.cursor,
+                    "contato_id": inner.contato_id,
                 }),
             )
             .await?;

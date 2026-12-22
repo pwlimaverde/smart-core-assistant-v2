@@ -7169,6 +7169,21 @@ async fn handler_list_contatos(store: &dyn ports::ClienteStore, env: Envelope) -
     };
 
     let ctx = contexto_do_envelope(&env);
+    // F1 (plano 47) — a edição pede um contato só, com os campos da lista.
+    if let Some(contato_id) = id_do_payload(&payload, "contato_id") {
+        return match store.obter_contato_da_lista(&ctx, contato_id).await {
+            Ok(Some(c)) => ok_reply(
+                &env,
+                "ListContatosReply",
+                serde_json::json!({ "contatos": [c], "proximo_cursor": "", "total": 1 }),
+            ),
+            Ok(None) => erro(
+                error_core::AppError::Validation("contato não encontrado".into()),
+                &env,
+            ),
+            Err(e) => erro(e.into(), &env),
+        };
+    }
     match store.listar_contatos(&ctx, busca, limite, cursor).await {
         Ok(pagina) => ok_reply(
             &env,

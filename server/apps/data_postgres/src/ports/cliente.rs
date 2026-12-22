@@ -7,7 +7,7 @@ use infrastructure_postgres::clientes::contato_emails::{
     DesfechoEmail, EdicaoEmail, EmailDoContato,
 };
 use infrastructure_postgres::clientes::contatos::{
-    Contato, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
+    Contato, ContatoDaLista, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
 };
 use infrastructure_postgres::{DbError, RequestContext};
 
@@ -52,6 +52,13 @@ pub trait ClienteStore: Send + Sync {
         limite: i64,
         cursor: Option<CursorDaLista>,
     ) -> Result<PaginaDeContatos, DbError>;
+
+    /// Um contato só, com os mesmos campos da lista. `None` = não existe aqui.
+    async fn obter_contato_da_lista(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+    ) -> Result<Option<ContatoDaLista>, DbError>;
 
     /// F1 (plano 47) — acrescenta um e-mail ao contato. Devolve o desfecho e
     /// a lista como ficou.

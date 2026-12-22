@@ -8,7 +8,7 @@ use crate::common::{
 use infrastructure_postgres::clientes::clientes::{self as repo_cliente, DadosCliente};
 use infrastructure_postgres::clientes::contato_emails::{self, DesfechoEmail, EdicaoEmail};
 use infrastructure_postgres::clientes::contatos::{
-    ia_em_lote, listar_pagina, ContatoRepository, DesfechoIaLote, EdicaoContato,
+    ia_em_lote, listar_pagina, obter_da_lista, ContatoRepository, DesfechoIaLote, EdicaoContato,
     PostgresContatoRepository,
 };
 use infrastructure_postgres::RequestContext;
@@ -157,6 +157,10 @@ async fn test_busca_de_contatos() {
         .unwrap();
     assert!(nada.itens.is_empty(), "o % é texto, não curinga");
 
+    // Um contato só, para a edição: os mesmos campos da lista.
+    let um = obter_da_lista(&mut tx, &ctx, ana).await.unwrap().unwrap();
+    assert_eq!((um.id, um.emails.as_array().map(Vec::len)), (ana, Some(2)));
+
     // Empresa excluída não acha mais ninguém.
     sqlx::query("UPDATE oraculo_cliente SET excluido_em = NOW() WHERE tenant_id = $1 AND id = $2")
         .bind(tenant.id)
@@ -177,6 +181,10 @@ async fn test_busca_de_contatos() {
         .await
         .unwrap();
     assert_eq!((p.itens.len(), p.total), (0, 0));
+    assert!(obter_da_lista(&mut tx, &ctx_b, ana)
+        .await
+        .unwrap()
+        .is_none());
     assert!(outro > 0);
 
     tx.rollback().await.unwrap();

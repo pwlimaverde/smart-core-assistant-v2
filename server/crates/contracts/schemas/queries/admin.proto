@@ -2287,6 +2287,9 @@ message ListMyContatosRequest {
   int32 limite = 2;
   // F1 (plano 47) — o `proximo_cursor` da página anterior. Vazio = primeira.
   string cursor = 3;
+  // F1 — só este contato, com os mesmos campos da lista (a edição lê antes de
+  // abrir). 0 = a lista; com ele, os outros filtros não valem.
+  int32 contato_id = 4;
 }
 
 message ListMyContatosResponse {
