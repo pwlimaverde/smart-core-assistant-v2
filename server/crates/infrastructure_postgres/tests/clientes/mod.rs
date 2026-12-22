@@ -1766,7 +1766,8 @@ async fn test_lista_de_ignorados_traz_a_foto_do_contato() {
 
 /// A1 (plano 44) — backfill da migration 0060: a mesma consulta, rodada
 /// sobre dados de teste, vincula a entrada órfã quando há um contato só para
-/// o telefone (ou a variante) e deixa `NULL` quando há duplicata.
+/// o telefone (ou a variante). A duplicata viva, que ficava com `NULL`, não se
+/// cria mais (índice da 0073); o salto em `tests/migracoes` cobre a antiga.
 #[tokio::test]
 async fn test_backfill_do_contato_da_lista_branca() {
     let pool = obter_pool_teste().await;
@@ -1780,15 +1781,6 @@ async fn test_backfill_do_contato_da_lista_branca() {
         .salvar(&mut tx, &ctx, "5511987650101", Some("Único"))
         .await
         .unwrap();
-    // Duplicata: o mesmo celular gravado nas duas formas (dado legado).
-    for t in ["5511987650102", "551187650102"] {
-        sqlx::query("INSERT INTO oraculo_contato (tenant_id, telefone) VALUES ($1, $2)")
-            .bind(tenant.id)
-            .bind(t)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
     for t in ["551187650101", "5511987650102"] {
         sqlx::query(
             "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number) VALUES ($1, 'x', $2)",
@@ -1836,7 +1828,7 @@ async fn test_backfill_do_contato_da_lista_branca() {
     assert_eq!(
         vinculo("5511987650102").fetch_one(&mut *tx).await.unwrap(),
         None,
-        "com duplicata o vínculo fica vazio"
+        "sem contato o vínculo fica vazio"
     );
 
     tx.rollback().await.unwrap();

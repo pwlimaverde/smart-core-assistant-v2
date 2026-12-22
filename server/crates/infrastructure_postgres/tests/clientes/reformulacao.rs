@@ -491,3 +491,160 @@ async fn test_empresa_principal_do_contato() {
 
     tx.rollback().await.unwrap();
 }
+
+/// Os números vivos do contato: `(telefone, principal)`, o principal primeiro.
+async fn numeros(tx: &mut Tx<'_>, ctx: &RequestContext, contato: i32) -> Vec<(String, bool)> {
+    sqlx::query_as(
+        "SELECT telefone, principal FROM oraculo_contato_telefone
+          WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL
+          ORDER BY principal DESC, id",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato)
+    .fetch_all(&mut **tx)
+    .await
+    .unwrap()
+}
+
+/// F3a — o gatilho mantém `telefone` e a tabela de números iguais nos dois
+/// sentidos; o banco recusa o mesmo celular em dois contatos; a conversa nasce
+/// com o número e não muda quando o principal muda.
+#[tokio::test]
+async fn test_espelho_dos_numeros_do_contato() {
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F3a").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let s = |t: &str, p: bool| (t.to_string(), p);
+
+    let ana = repo
+        .salvar(&mut tx, &ctx, "5511988880001", Some("Ana"))
+        .await
+        .unwrap()
+        .id;
+    assert_eq!(
+        numeros(&mut tx, &ctx, ana).await,
+        vec![s("5511988880001", true)]
+    );
+    let conversa: i32 = sqlx::query_scalar(
+        "INSERT INTO oraculo_atendimento (tenant_id, contato_id) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(tenant.id)
+    .bind(ana)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+
+    // Um segundo número, que vira o principal pela tabela.
+    let segundo: i32 = sqlx::query_scalar(
+        "INSERT INTO oraculo_contato_telefone (tenant_id, contato_id, telefone)
+         VALUES ($1, $2, '5511977770002') RETURNING id",
+    )
+    .bind(tenant.id)
+    .bind(ana)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for sql in [
+        "UPDATE oraculo_contato_telefone SET principal = FALSE WHERE contato_id = $1 AND id <> $2",
+        "UPDATE oraculo_contato_telefone SET principal = TRUE WHERE contato_id = $1 AND id = $2",
+    ] {
+        sqlx::query(sql)
+            .bind(ana)
+            .bind(segundo)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let telefones: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT c.telefone, a.telefone_conversa
+           FROM oraculo_atendimento a JOIN oraculo_contato c ON c.id = a.contato_id
+          WHERE a.tenant_id = $1 AND a.id = $2",
+    )
+    .bind(tenant.id)
+    .bind(conversa)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        telefones,
+        (Some("5511977770002".into()), Some("5511988880001".into())),
+        "o espelho acompanha o principal; a conversa, não"
+    );
+
+    // Pela coluna, para um número que a pessoa já tem: só troca o principal.
+    sqlx::query("UPDATE oraculo_contato SET telefone = '551188880001' WHERE id = $1")
+        .bind(ana)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        numeros(&mut tx, &ctx, ana).await,
+        vec![s("551188880001", true), s("5511977770002", false)]
+    );
+    // Para um número novo: o principal é trocado, o outro fica.
+    sqlx::query("UPDATE oraculo_contato SET telefone = '5511966660003' WHERE id = $1")
+        .bind(ana)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        numeros(&mut tx, &ctx, ana).await,
+        vec![s("5511966660003", true), s("5511977770002", false)]
+    );
+
+    // O número secundário de Ana, sem o nono dígito, não entra em outro contato.
+    sqlx::query("SAVEPOINT repetido")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let erro = sqlx::query(
+        "INSERT INTO oraculo_contato (tenant_id, telefone) VALUES ($1, '551177770002')",
+    )
+    .bind(tenant.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        erro.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("23505")
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT repetido")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    // Outro tenant pode ter o mesmo número, e não enxerga os da Ana.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F3a B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    let vistos: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM oraculo_contato_telefone WHERE contato_id = $1")
+            .bind(ana)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(vistos, 0, "RLS");
+    repo.salvar(&mut tx, &ctx_b, "5511977770002", None)
+        .await
+        .unwrap();
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+
+    // Excluir o contato libera os números: quem volta a escrever é contato novo.
+    sqlx::query("UPDATE oraculo_contato SET excluido_em = NOW() WHERE id = $1")
+        .bind(ana)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(numeros(&mut tx, &ctx, ana).await.is_empty());
+    let nova = repo
+        .salvar(&mut tx, &ctx, "5511966660003", None)
+        .await
+        .unwrap()
+        .id;
+    assert_ne!(nova, ana);
+
+    tx.rollback().await.unwrap();
+}
