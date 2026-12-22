@@ -7498,6 +7498,7 @@ impl AdminService for AdminFacade {
             rotulo: texto("rotulo"),
             conversas: val.get("conversas").and_then(|v| v.as_i64()).unwrap_or(0),
             em_uso: texto("em_uso"),
+            numeros: val.get("numeros").and_then(|v| v.as_i64()).unwrap_or(0),
         }))
     }
 
@@ -10806,6 +10807,7 @@ impl AdminService for AdminFacade {
                 data_ultima_mensagem: millis_do_item(item, "data_ultima_mensagem")
                     .unwrap_or_default(),
                 contato_empresa: texto_do(item, "contato_empresa"),
+                contato_varios_numeros: logico_do(item, "contato_varios_numeros"),
             })
             .collect();
         Ok(Response::new(ListarDestinosEncaminhamentoResponse {
@@ -12948,6 +12950,7 @@ fn atendimento_resumo_do_json(v: &serde_json::Value) -> ProtoAtendimentoResumo {
         atendente_nome: texto_do(v, "atendente_nome"),
         // F2 (plano 47)
         contato_empresa: texto_do(v, "contato_empresa"),
+        contato_varios_numeros: logico_do(v, "contato_varios_numeros"),
     }
 }
 
@@ -13431,6 +13434,7 @@ fn numeros_do_json(v: &serde_json::Value) -> Vec<NumeroDoContato> {
             rotulo: texto_do(n, "rotulo"),
             principal: logico_do(n, "principal"),
             tipo: texto_do(n, "tipo"),
+            na_lista_branca: logico_do(n, "na_lista_branca"),
         })
         .collect()
 }

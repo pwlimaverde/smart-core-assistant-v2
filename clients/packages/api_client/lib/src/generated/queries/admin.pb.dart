@@ -8,7 +8,7 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names
+// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
 
 import 'dart:core' as $core;
 
@@ -6289,6 +6289,7 @@ class AtendimentoResumo extends $pb.GeneratedMessage {
     $core.String? ultimaMensagemRemetente,
     $core.String? atendenteNome,
     $core.String? contatoEmpresa,
+    $core.bool? contatoVariosNumeros,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -6318,6 +6319,8 @@ class AtendimentoResumo extends $pb.GeneratedMessage {
       result.ultimaMensagemRemetente = ultimaMensagemRemetente;
     if (atendenteNome != null) result.atendenteNome = atendenteNome;
     if (contatoEmpresa != null) result.contatoEmpresa = contatoEmpresa;
+    if (contatoVariosNumeros != null)
+      result.contatoVariosNumeros = contatoVariosNumeros;
     return result;
   }
 
@@ -6358,6 +6361,7 @@ class AtendimentoResumo extends $pb.GeneratedMessage {
     ..aOS(21, _omitFieldNames ? '' : 'ultimaMensagemRemetente')
     ..aOS(22, _omitFieldNames ? '' : 'atendenteNome')
     ..aOS(23, _omitFieldNames ? '' : 'contatoEmpresa')
+    ..aOB(24, _omitFieldNames ? '' : 'contatoVariosNumeros')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6595,6 +6599,17 @@ class AtendimentoResumo extends $pb.GeneratedMessage {
   $core.bool hasContatoEmpresa() => $_has(22);
   @$pb.TagNumber(23)
   void clearContatoEmpresa() => $_clearField(23);
+
+  /// F3 (plano 47) — o contato tem mais de um número: o cartão mostra o final do
+  /// `contato_telefone`, que é o número desta conversa.
+  @$pb.TagNumber(24)
+  $core.bool get contatoVariosNumeros => $_getBF(23);
+  @$pb.TagNumber(24)
+  set contatoVariosNumeros($core.bool value) => $_setBool(23, value);
+  @$pb.TagNumber(24)
+  $core.bool hasContatoVariosNumeros() => $_has(23);
+  @$pb.TagNumber(24)
+  void clearContatoVariosNumeros() => $_clearField(24);
 }
 
 /// P16 — conclui a revisão de uma resposta da IA.
@@ -8977,6 +8992,7 @@ class DestinoDeEncaminhamento extends $pb.GeneratedMessage {
     $core.String? atendenteNome,
     $fixnum.Int64? dataUltimaMensagem,
     $core.String? contatoEmpresa,
+    $core.bool? contatoVariosNumeros,
   }) {
     final result = create();
     if (atendimentoId != null) result.atendimentoId = atendimentoId;
@@ -8988,6 +9004,8 @@ class DestinoDeEncaminhamento extends $pb.GeneratedMessage {
     if (dataUltimaMensagem != null)
       result.dataUltimaMensagem = dataUltimaMensagem;
     if (contatoEmpresa != null) result.contatoEmpresa = contatoEmpresa;
+    if (contatoVariosNumeros != null)
+      result.contatoVariosNumeros = contatoVariosNumeros;
     return result;
   }
 
@@ -9013,6 +9031,7 @@ class DestinoDeEncaminhamento extends $pb.GeneratedMessage {
     ..aOS(6, _omitFieldNames ? '' : 'atendenteNome')
     ..aInt64(7, _omitFieldNames ? '' : 'dataUltimaMensagem')
     ..aOS(8, _omitFieldNames ? '' : 'contatoEmpresa')
+    ..aOB(9, _omitFieldNames ? '' : 'contatoVariosNumeros')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -9106,6 +9125,15 @@ class DestinoDeEncaminhamento extends $pb.GeneratedMessage {
   $core.bool hasContatoEmpresa() => $_has(7);
   @$pb.TagNumber(8)
   void clearContatoEmpresa() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.bool get contatoVariosNumeros => $_getBF(8);
+  @$pb.TagNumber(9)
+  set contatoVariosNumeros($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasContatoVariosNumeros() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearContatoVariosNumeros() => $_clearField(9);
 }
 
 class ListarDestinosEncaminhamentoResponse extends $pb.GeneratedMessage {
@@ -17211,6 +17239,7 @@ class NumeroDoContato extends $pb.GeneratedMessage {
     $core.String? rotulo,
     $core.bool? principal,
     $core.String? tipo,
+    $core.bool? naListaBranca,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -17218,6 +17247,7 @@ class NumeroDoContato extends $pb.GeneratedMessage {
     if (rotulo != null) result.rotulo = rotulo;
     if (principal != null) result.principal = principal;
     if (tipo != null) result.tipo = tipo;
+    if (naListaBranca != null) result.naListaBranca = naListaBranca;
     return result;
   }
 
@@ -17240,6 +17270,7 @@ class NumeroDoContato extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'rotulo')
     ..aOB(4, _omitFieldNames ? '' : 'principal')
     ..aOS(5, _omitFieldNames ? '' : 'tipo')
+    ..aOB(6, _omitFieldNames ? '' : 'naListaBranca')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -17306,6 +17337,16 @@ class NumeroDoContato extends $pb.GeneratedMessage {
   $core.bool hasTipo() => $_has(4);
   @$pb.TagNumber(5)
   void clearTipo() => $_clearField(5);
+
+  /// F3 — este número está na lista branca ("Números ignorados").
+  @$pb.TagNumber(6)
+  $core.bool get naListaBranca => $_getBF(5);
+  @$pb.TagNumber(6)
+  set naListaBranca($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasNaListaBranca() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearNaListaBranca() => $_clearField(6);
 }
 
 /// F2 (plano 47) — uma empresa (cliente) ligada ao contato.
@@ -18132,9 +18173,9 @@ class MyContato extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   void clearMiniaturaUrl() => $_clearField(14);
 
-  /// A1 (plano 44) — o número está na lista branca ("Números ignorados"): as
-  /// mensagens dele são descartadas na entrada, sem atendimento, IA nem
-  /// pesquisa. `optional`: servidor anterior não manda, e o app trata a
+  /// A1 (plano 44) — TODOS os números estão na lista branca ("Números
+  /// ignorados"): as mensagens são descartadas na entrada, sem atendimento, IA
+  /// nem pesquisa. Quando são só alguns, a marca está em `numeros`. `optional`: servidor anterior não manda, e o app trata a
   /// ausência como "fora da lista".
   @$pb.TagNumber(15)
   $core.bool get naListaBranca => $_getBF(14);
@@ -21874,6 +21915,7 @@ class ExcluirMyItemResponse extends $pb.GeneratedMessage {
     $core.String? rotulo,
     $fixnum.Int64? conversas,
     $core.String? emUso,
+    $fixnum.Int64? numeros,
   }) {
     final result = create();
     if (sucesso != null) result.sucesso = sucesso;
@@ -21883,6 +21925,7 @@ class ExcluirMyItemResponse extends $pb.GeneratedMessage {
     if (rotulo != null) result.rotulo = rotulo;
     if (conversas != null) result.conversas = conversas;
     if (emUso != null) result.emUso = emUso;
+    if (numeros != null) result.numeros = numeros;
     return result;
   }
 
@@ -21907,6 +21950,7 @@ class ExcluirMyItemResponse extends $pb.GeneratedMessage {
     ..aOS(4, _omitFieldNames ? '' : 'rotulo')
     ..aInt64(5, _omitFieldNames ? '' : 'conversas')
     ..aOS(6, _omitFieldNames ? '' : 'emUso')
+    ..aInt64(7, _omitFieldNames ? '' : 'numeros')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -21978,6 +22022,15 @@ class ExcluirMyItemResponse extends $pb.GeneratedMessage {
   $core.bool hasEmUso() => $_has(5);
   @$pb.TagNumber(6)
   void clearEmUso() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get numeros => $_getI64(6);
+  @$pb.TagNumber(7)
+  set numeros($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasNumeros() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearNumeros() => $_clearField(7);
 }
 
 /// false = desativar; true = reativar. Excluído não reativa.

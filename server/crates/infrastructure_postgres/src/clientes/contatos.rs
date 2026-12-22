@@ -4,6 +4,7 @@ use domain_contatos::cursor::CursorDaLista;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use super::contato_numeros;
 use crate::{errors::DbError, security::RequestContext};
 
 /// F6 — o `WHERE` da busca da tela de contatos, único para a lista e o lote.
@@ -12,7 +13,7 @@ use crate::{errors::DbError, security::RequestContext};
 /// entram. A tabela entra com o apelido `c`.
 ///
 /// F1 (plano 47) — casa nome, nome do WhatsApp, empresa ligada, qualquer
-/// e-mail e o telefone, sem depender de acento, caixa, máscara ou nono dígito
+/// e-mail e qualquer número, sem depender de acento, caixa, máscara ou nono dígito
 /// (`texto_de_busca` e `telefone_casa_busca`, migração 0071). Macro, e não `const`: o `sqlx` só aceita SQL estático
 /// (`&'static str`) e `concat!` monta a consulta em tempo de compilação — o
 /// dado do usuário segue sempre como parâmetro (`$2`).
@@ -23,6 +24,10 @@ macro_rules! filtro_da_busca {
                       OR strpos(texto_de_busca(c.nome_contato), texto_de_busca($2)) > 0
                       OR strpos(texto_de_busca(c.nome_perfil_whatsapp), texto_de_busca($2)) > 0
                       OR telefone_casa_busca(c.telefone, $2)
+                      OR EXISTS (SELECT 1 FROM oraculo_contato_telefone bt
+                                  WHERE bt.tenant_id = c.tenant_id AND bt.contato_id = c.id
+                                    AND bt.excluido_em IS NULL
+                                    AND telefone_casa_busca(bt.telefone, $2))
                       OR EXISTS (SELECT 1 FROM oraculo_contato_email be
                                   WHERE be.tenant_id = c.tenant_id AND be.contato_id = c.id
                                     AND strpos(texto_de_busca(be.email), texto_de_busca($2)) > 0)
@@ -84,15 +89,31 @@ macro_rules! empresas_do_contato {
     };
 }
 
-/// F1 (plano 47) — os números do contato `c`, em JSON. Até a tabela de números
-/// existir (F3), é só o da coluna.
+/// F1/F3 (plano 47) — os números do contato `c`, o principal primeiro, em JSON,
+/// cada um com a marca da lista branca. Contato sem linha na tabela de números
+/// (o número é de outro contato, mais velho) mostra o da coluna.
 #[macro_export]
 macro_rules! numeros_do_contato {
     () => {
-        "(CASE WHEN COALESCE(c.telefone, '') = '' THEN '[]'::jsonb
-               ELSE jsonb_build_array(jsonb_build_object(
-                    'id', 0, 'telefone', c.telefone, 'rotulo', 'celular',
-                    'tipo', 'telefone', 'principal', TRUE)) END)"
+        concat!(
+            "COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                         'id', ln.id, 'telefone', ln.telefone, 'rotulo', ln.rotulo,
+                         'tipo', ln.tipo, 'principal', ln.principal,
+                         'na_lista_branca', ",
+            $crate::numero_na_lista_branca!("ln.telefone"),
+            ")
+                     ORDER BY ln.principal DESC, ln.id)
+                FROM oraculo_contato_telefone ln
+               WHERE ln.tenant_id = c.tenant_id AND ln.contato_id = c.id
+                 AND ln.excluido_em IS NULL),
+              CASE WHEN COALESCE(c.telefone, '') = '' THEN '[]'::jsonb
+                   ELSE jsonb_build_array(jsonb_build_object(
+                        'id', 0, 'telefone', c.telefone, 'rotulo', 'celular',
+                        'tipo', 'telefone', 'principal', TRUE,
+                        'na_lista_branca', ",
+            $crate::numero_na_lista_branca!("c.telefone"),
+            ")) END)"
+        )
     };
 }
 
@@ -137,9 +158,9 @@ pub struct ContatoDaLista {
     /// pode ver conversas (`atendimentos:read`/`tenant:admin`) ou o fluxo da
     /// conversa daquela imagem.
     pub miniatura_chave: Option<String>,
-    /// A1 (plano 44) — o número está na lista branca (`whatsapp_whitelist`
-    /// valendo, por `contact_id` ou telefone): as mensagens dele são
-    /// descartadas na entrada.
+    /// A1 (plano 44) — **todos** os números do contato estão na lista branca: as
+    /// mensagens dele são descartadas na entrada. Quando são só alguns, a marca
+    /// está em cada número (D21 do plano 47).
     pub na_lista_branca: bool,
     /// D1 (plano 44) — de onde o contato veio (`mensagem`, `manual`,
     /// `agenda_whatsapp`, `arquivo`); `None` = legado.
@@ -148,7 +169,7 @@ pub struct ContatoDaLista {
     pub setor: Option<String>,
     /// F1 — todos os e-mails, o principal primeiro.
     pub emails: serde_json::Value,
-    /// F1 — os números; até a F3, só o principal.
+    /// F1 — os números, o principal primeiro.
     pub numeros: serde_json::Value,
     /// F2 — as empresas vivas, a principal primeiro.
     pub empresas: serde_json::Value,
@@ -336,40 +357,6 @@ pub async fn setor_do_contato(
     Ok(linha.and_then(|(s,)| s))
 }
 
-/// F0 — o telefone como está gravado no tenant, procurado pelas variantes.
-///
-/// O mesmo celular pode estar numa linha com o nono dígito e chegar sem ele
-/// (ou o contrário): `domain_whatsapp::telefone::variantes` dá as formas
-/// equivalentes, e esta consulta devolve a que já existe — a exata primeiro.
-/// `exceto` tira um contato da busca (a edição não conflita consigo mesma).
-///
-/// `None` = nenhum contato não excluído com qualquer das formas.
-pub(crate) async fn telefone_gravado(
-    tx: &mut Transaction<'_, Postgres>,
-    ctx: &RequestContext,
-    telefone: &str,
-    exceto: Option<i32>,
-) -> Result<Option<String>, DbError> {
-    let formas = domain_whatsapp::telefone::variantes(telefone);
-    let row = sqlx::query_as::<_, (String,)>(
-        r#"SELECT telefone
-             FROM oraculo_contato
-            WHERE tenant_id = $1
-              AND telefone = ANY($2::text[])
-              AND excluido_em IS NULL
-              AND ($4::int IS NULL OR id <> $4)
-            ORDER BY (telefone = $3) DESC, id
-            LIMIT 1"#,
-    )
-    .bind(ctx.tenant_id)
-    .bind(&formas)
-    .bind(telefone)
-    .bind(exceto)
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row.map(|(t,)| t))
-}
-
 pub struct PostgresContatoRepository;
 
 #[async_trait]
@@ -386,10 +373,29 @@ impl ContatoRepository for PostgresContatoRepository {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
         // Trava do telefone: só a forma canônica é gravada.
         DbError::exigir_telefone_canonico(telefone)?;
-        // F0: se o mesmo celular já está gravado em outra forma (com ou sem o
-        // nono dígito), a mensagem cai nessa linha, e não numa nova.
-        let gravado = telefone_gravado(tx, ctx, telefone, None).await?;
-        let telefone = gravado.as_deref().unwrap_or(telefone);
+        // F3 (plano 47): o número pode ser de um contato que já existe, como
+        // principal ou não, e em outra forma (com ou sem o nono dígito). A
+        // mensagem cai nele, e não num contato novo. Só o principal renomeia.
+        contato_numeros::travar(tx, ctx, telefone).await?;
+        if let Some(n) = contato_numeros::achar(tx, ctx, telefone, None).await? {
+            sqlx::query(
+                "UPDATE oraculo_contato
+                    SET nome_contato = CASE WHEN $4 THEN COALESCE($3, nome_contato)
+                                            ELSE nome_contato END,
+                        ultima_interacao = NOW()
+                  WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(ctx.tenant_id)
+            .bind(n.contato_id)
+            .bind(nome_contato)
+            .bind(n.principal)
+            .execute(&mut **tx)
+            .await?;
+            return self
+                .buscar_por_id(tx, ctx, n.contato_id)
+                .await?
+                .ok_or(DbError::NotFound);
+        }
         // ON CONFLICT atualiza apenas nome_contato e ultima_interacao
         // F2 — o contato NOVO nasce com a IA conforme o padrão do tenant
         // (`ia_contato_novo`, fábrica desligada; tenant sem linha de
@@ -434,11 +440,14 @@ impl ContatoRepository for PostgresContatoRepository {
         // um número que já existe precisa saber disso, não receber a ficha
         // alheia como se tivesse acabado de criá-la.
         //
-        // F0: o unique só pega a forma idêntica; o mesmo celular gravado com
-        // ou sem o nono dígito é o mesmo contato e recebe a mesma recusa.
-        if telefone_gravado(tx, ctx, telefone, None).await?.is_some() {
+        // F3: o número secundário de alguém também já é de alguém.
+        contato_numeros::travar(tx, ctx, telefone).await?;
+        if contato_numeros::achar(tx, ctx, telefone, None)
+            .await?
+            .is_some()
+        {
             return Err(DbError::UniqueViolation(
-                "telefone já cadastrado em outra forma".into(),
+                "telefone já cadastrado em outro contato".into(),
             ));
         }
         // F2 — mesmo padrão do tenant que o contato criado pela mensagem.
@@ -487,7 +496,11 @@ impl ContatoRepository for PostgresContatoRepository {
         // criaria a mesma pessoa em duas linhas; recusa como o unique recusaria.
         if let Some(t) = edicao.telefone.as_deref() {
             DbError::exigir_telefone_canonico(t)?;
-            if telefone_gravado(tx, ctx, t, Some(id)).await?.is_some() {
+            contato_numeros::travar(tx, ctx, t).await?;
+            if contato_numeros::achar(tx, ctx, t, Some(id))
+                .await?
+                .is_some()
+            {
                 return Err(DbError::UniqueViolation(
                     "telefone já cadastrado em outro contato".into(),
                 ));
@@ -592,24 +605,10 @@ impl ContatoRepository for PostgresContatoRepository {
         ctx: &RequestContext,
         telefone: &str,
     ) -> Result<Option<Contato>, DbError> {
-        // F0: acha a linha em qualquer das formas equivalentes do celular.
-        let Some(gravado) = telefone_gravado(tx, ctx, telefone, None).await? else {
-            return Ok(None);
-        };
-        let telefone = gravado.as_str();
-        let row = sqlx::query_as!(
-            Contato,
-            r#"SELECT id, tenant_id, telefone, nome_contato, slug, email,
-                      nome_perfil_whatsapp, data_cadastro, ultima_interacao,
-                      ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes
-               FROM oraculo_contato
-               WHERE tenant_id = $1 AND telefone = $2 AND excluido_em IS NULL"#,
-            ctx.tenant_id,
-            telefone
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
-        Ok(row)
+        match contato_numeros::achar(tx, ctx, telefone, None).await? {
+            Some(n) => self.buscar_por_id(tx, ctx, n.contato_id).await,
+            None => Ok(None),
+        }
     }
 
     #[tracing::instrument(skip_all, fields(id = id))]
@@ -1070,6 +1069,9 @@ pub async fn ia_ativa_do_contato(
 /// horas e carrega token. Quem chama usa o `contato_id` devolvido para pedir a
 /// sincronização da foto no R2 (`contato.foto.sincronizar`).
 ///
+/// F3 (plano 47) — nome que chega por um número que não é o principal fica
+/// guardado no número, sem mudar o do contato.
+///
 /// `None` no retorno = ninguém com esse telefone no tenant, que é o caso comum
 /// e não é erro.
 #[tracing::instrument(skip_all)]
@@ -1079,19 +1081,29 @@ pub async fn atualizar_perfil_whatsapp(
     telefone: &str,
     nome_perfil: Option<&str>,
 ) -> Result<Option<i32>, DbError> {
-    let row = sqlx::query_as::<_, (i32,)>(
-        r#"UPDATE oraculo_contato
-              SET nome_perfil_whatsapp = COALESCE(NULLIF($3, ''), nome_perfil_whatsapp)
-            WHERE tenant_id = $1 AND telefone = ANY($2::text[]) AND excluido_em IS NULL
-        RETURNING id"#,
-    )
-    .bind(ctx.tenant_id)
-    // F0: o evento traz o JID, que pode não ter o nono dígito da linha gravada.
-    .bind(domain_whatsapp::telefone::variantes(telefone))
-    .bind(nome_perfil.unwrap_or_default())
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row.map(|(id,)| id))
+    let Some(numero) = contato_numeros::achar(tx, ctx, telefone, None).await? else {
+        return Ok(None);
+    };
+    let nome = nome_perfil.map(str::trim).unwrap_or_default();
+    if !nome.is_empty() {
+        match numero.numero_id {
+            Some(id) if !numero.principal => {
+                contato_numeros::registrar_nome_de_perfil(tx, ctx, id, nome).await?;
+            }
+            _ => {
+                sqlx::query(
+                    "UPDATE oraculo_contato SET nome_perfil_whatsapp = LEFT($3, 100)
+                      WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind(ctx.tenant_id)
+                .bind(numero.contato_id)
+                .bind(nome)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+    }
+    Ok(Some(numero.contato_id))
 }
 
 /// P15 — o que a análise encontrou e pode ir para o cadastro do contato.

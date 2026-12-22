@@ -550,6 +550,9 @@ message AtendimentoResumo {
   string atendente_nome = 22;            // vazio quando ninguém assumiu
   // F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
   string contato_empresa = 23;
+  // F3 (plano 47) — o contato tem mais de um número: o cartão mostra o final do
+  // `contato_telefone`, que é o número desta conversa.
+  bool contato_varios_numeros = 24;
 }
 
 // P16 — conclui a revisão de uma resposta da IA.
@@ -812,6 +815,7 @@ message DestinoDeEncaminhamento {
   string atendente_nome = 6;
   int64 data_ultima_mensagem = 7;  // epoch ms
   string contato_empresa = 8;      // F2 (plano 47); vazia sem vínculo
+  bool contato_varios_numeros = 9; // F3 (plano 47); o telefone é o da conversa
 }
 
 message ListarDestinosEncaminhamentoResponse {
@@ -1918,6 +1922,8 @@ message NumeroDoContato {
   bool principal = 4;
   // telefone | lid | indefinido. Só `telefone` é um número reconhecido.
   string tipo = 5;
+  // F3 — este número está na lista branca ("Números ignorados").
+  bool na_lista_branca = 6;
 }
 
 // F2 (plano 47) — uma empresa (cliente) ligada ao contato.
@@ -1992,9 +1998,9 @@ message MyContato {
   // para a miniatura da lista. Vazia sem imagem, sem permissão de ver
   // conversas (ou o fluxo daquela conversa) ou com o storage fora do ar.
   string miniatura_url = 14;
-  // A1 (plano 44) — o número está na lista branca ("Números ignorados"): as
-  // mensagens dele são descartadas na entrada, sem atendimento, IA nem
-  // pesquisa. `optional`: servidor anterior não manda, e o app trata a
+  // A1 (plano 44) — TODOS os números estão na lista branca ("Números
+  // ignorados"): as mensagens são descartadas na entrada, sem atendimento, IA
+  // nem pesquisa. Quando são só alguns, a marca está em `numeros`. `optional`: servidor anterior não manda, e o app trata a
   // ausência como "fora da lista".
   optional bool na_lista_branca = 15;
   // D1 (plano 44) — de onde o contato veio: mensagem | manual |
@@ -2389,6 +2395,7 @@ message ExcluirMyItemResponse {
   string rotulo = 4;       // o nome a digitar em `confirmar`
   int64 conversas = 5;     // conversas que iriam junto
   string em_uso = 6;       // vazio = pode excluir; senão, o motivo
+  int64 numeros = 7;       // números do contato, que ficam livres
 }
 
 // false = desativar; true = reativar. Excluído não reativa.

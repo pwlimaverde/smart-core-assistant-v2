@@ -184,6 +184,8 @@ pub struct DescricaoExclusao {
     pub rotulo: String,
     /// Conversas que vão junto (só contato).
     pub conversas: i64,
+    /// Números de telefone do contato, que ficam livres (só contato).
+    pub numeros: i64,
     /// Por que não pode ser excluído agora, se não puder.
     pub em_uso: Option<String>,
 }
@@ -201,22 +203,25 @@ pub async fn descrever(
     let Some(rotulo) = rotulo_de(tx, ctx, tipo, id).await? else {
         return Ok(None);
     };
-    let conversas = if tipo == TipoExcluivel::Contato {
-        sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM oraculo_atendimento \
-              WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL",
+    let (conversas, numeros) = if tipo == TipoExcluivel::Contato {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT COUNT(*) FROM oraculo_atendimento \
+                      WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL), \
+                    (SELECT COUNT(*) FROM oraculo_contato_telefone \
+                      WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL)",
         )
         .bind(ctx.tenant_id)
         .bind(id)
         .fetch_one(&mut **tx)
         .await?
     } else {
-        0
+        (0, 0)
     };
     let em_uso = em_uso(tx, ctx, tipo, id).await?;
     Ok(Some(DescricaoExclusao {
         rotulo,
         conversas,
+        numeros,
         em_uso,
     }))
 }
@@ -265,6 +270,12 @@ pub async fn excluir(
             }
             Some(_) => {}
         }
+    }
+
+    // A ingestão trava o número antes de procurar o contato. Sem a mesma trava
+    // aqui, a mensagem que chega junto abriria conversa num contato já excluído.
+    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
+        crate::clientes::contato_numeros::travar_dos_contatos(tx, ctx, &[contato], &[]).await?;
     }
 
     if let Some(motivo) = em_uso(tx, ctx, tipo, id).await? {

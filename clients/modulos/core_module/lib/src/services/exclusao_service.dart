@@ -34,12 +34,17 @@ class ExclusaoService {
   }
 
   /// O que a exclusão vai atingir. Lança se o item não existir mais.
-  Future<({String rotulo, int conversas, String emUso})> simular(
+  Future<({String rotulo, int conversas, int numeros, String emUso})> simular(
     String tipo,
     int id,
   ) async {
     final r = await _admin().simularExclusao(tipo, id);
-    return (rotulo: r.rotulo, conversas: r.conversas.toInt(), emUso: r.emUso);
+    return (
+      rotulo: r.rotulo,
+      conversas: r.conversas.toInt(),
+      numeros: r.numeros.toInt(),
+      emUso: r.emUso,
+    );
   }
 
   /// Exclui definitivamente, conferindo o nome digitado no servidor.

@@ -9,7 +9,7 @@
 //! | 2 | Repetido no próprio lote | fica a primeira ocorrência |
 //! | 3 | Número na lista branca | nada muda |
 //! | 4 | Contato vivo com o mesmo nome | nada muda ("sem alteração") |
-//! | 5 | Contato vivo com outro nome | atualiza só o nome (histórico) |
+//! | 5 | Contato vivo com outro nome | atualiza só o nome (histórico), e só pelo número principal |
 //! | 6 | Nome vazio para contato existente | nada muda |
 //! | 7 | Só existe contato excluído | não recria ("excluído antes") |
 //! | 8 | Número que não está no sistema | cria |
@@ -30,11 +30,15 @@ use crate::item::{arrumar_nome, ItemDeAgenda};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContatoVivo {
     pub id: i32,
+    /// Um dos números do contato: há um item por número que casou.
     pub telefone: String,
+    /// Só o número principal renomeia (D19 do plano 47): a agenda costuma ter
+    /// "Ana" e "Ana Trabalho".
+    pub principal: bool,
     pub nome: Option<String>,
     /// Ligado a algum cliente (`oraculo_cliente_contatos`).
     pub vinculado_a_cliente: bool,
-    /// Na lista branca, por `contact_id` ou telefone.
+    /// Este número está na lista branca (os outros do contato não contam).
     pub na_lista_branca: bool,
 }
 
@@ -156,8 +160,8 @@ pub fn classificar(itens: &[ItemDeAgenda], base: &Base, opcoes: &Opcoes) -> Plan
         let nome = arrumar_nome(&item.nome);
         if let Some(v) = vivo {
             let atual = arrumar_nome(v.nome.as_deref().unwrap_or(""));
-            // 6 e 4. Nome vazio na fonte, ou o mesmo nome.
-            if nome.is_empty() || nome == atual {
+            // 6 e 4. Nome vazio na fonte, ou o mesmo nome; e número secundário.
+            if nome.is_empty() || nome == atual || !v.principal {
                 plano.contagens.sem_alteracao += 1;
                 continue;
             }
@@ -216,6 +220,7 @@ mod tests {
         ContatoVivo {
             id,
             telefone: telefone.into(),
+            principal: true,
             nome: (!nome.is_empty()).then(|| nome.to_string()),
             vinculado_a_cliente: false,
             na_lista_branca: false,
@@ -287,6 +292,20 @@ mod tests {
             }]
         );
         assert_eq!(p.contagens.a_aplicar(), 1);
+    }
+
+    #[test]
+    fn numero_secundario_e_reconhecido_e_nao_renomeia() {
+        let mut secundario = vivo(7, "5511987650015", "Ana");
+        secundario.principal = false;
+        let base = Base {
+            vivos: vec![secundario],
+            ..Default::default()
+        };
+        let p = classificar(&[item("5511987650015", "Ana Trabalho")], &base, &SEM_TETO);
+        assert_eq!(p.contagens.sem_alteracao, 1);
+        assert_eq!(p.contagens.novos, 0);
+        assert!(p.renomear.is_empty() && p.criar.is_empty());
     }
 
     #[test]

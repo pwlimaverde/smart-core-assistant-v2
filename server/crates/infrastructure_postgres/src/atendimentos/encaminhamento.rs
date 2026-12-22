@@ -847,8 +847,9 @@ async fn avaliar_destinos(
 ) -> Result<Vec<(i32, Option<&'static str>)>, DbError> {
     let linhas: Vec<(i32, String, Option<i32>, bool)> = sqlx::query_as(
         r#"SELECT a.id, a.status, a.fluxo_atendimento_id,
-                  COALESCE(c.telefone, '') <> ''
-                    AND conexao_do_contato(c.tenant_id, c.id) IS NOT NULL
+                  COALESCE(a.telefone_conversa, c.telefone, '') <> ''
+                    AND conexao_da_conversa(c.tenant_id, c.id,
+                                            COALESCE(a.telefone_conversa, c.telefone)) IS NOT NULL
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1193,6 +1194,9 @@ pub struct DestinoDeEncaminhamento {
     pub data_ultima_mensagem: DateTime<Utc>,
     /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
     pub contato_empresa: String,
+    /// F3 — o contato tem mais de um número (`contato_telefone` é o desta
+    /// conversa).
+    pub contato_varios_numeros: bool,
 }
 
 /// Texto literal para `LIKE`: `%`, `_` e a barra perdem o sentido especial.
@@ -1252,13 +1256,16 @@ pub async fn listar_destinos(
         r#"SELECT a.id AS atendimento_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS contato_nome,
-                  COALESCE(c.telefone, '') AS contato_telefone,
+                  COALESCE(a.telefone_conversa, c.telefone, '') AS contato_telefone,
                   COALESCE(c.foto_perfil, '') AS contato_foto_chave,
                   a.status,
                   COALESCE(at.nome, '') AS atendente_nome,
                   COALESCE(a.data_ultima_mensagem, a.data_inicio) AS data_ultima_mensagem, "#,
         crate::empresa_do_contato!(),
-        r#" AS contato_empresa
+        r#" AS contato_empresa,
+                  (SELECT COUNT(*) > 1 FROM oraculo_contato_telefone vt
+                    WHERE vt.tenant_id = c.tenant_id AND vt.contato_id = c.id
+                      AND vt.excluido_em IS NULL) AS contato_varios_numeros
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1277,7 +1284,8 @@ pub async fn listar_destinos(
               AND ($3 = ''
                    OR n.nome LIKE n.padrao
                    OR n.perfil LIKE n.padrao
-                   OR regexp_replace(COALESCE(c.telefone, ''), '\D', '', 'g') LIKE ANY($4)
+                   OR regexp_replace(COALESCE(a.telefone_conversa, c.telefone, ''), '\D', '', 'g')
+                      LIKE ANY($4)
                    OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
                                 JOIN oraculo_cliente bc
                                   ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id

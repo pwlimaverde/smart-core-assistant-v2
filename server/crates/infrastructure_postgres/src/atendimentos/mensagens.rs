@@ -230,7 +230,7 @@ pub async fn importar_conversa_do_historico(
         };
         let Some(atendimento_id) =
             crate::atendimentos::atendimentos::atendimento_do_contato_no_instante(
-                tx, ctx, contato.id, instante,
+                tx, ctx, contato.id, telefone, instante,
             )
             .await?
         else {
@@ -676,7 +676,7 @@ impl MensagemRepository for PostgresMensagemRepository {
         mensagem_id: i32,
     ) -> Result<Option<DestinoEnvioOutbound>, DbError> {
         let row = sqlx::query_as::<_, DestinoEnvioOutbound>(
-            r#"SELECT om.atendimento_id, wc.instance_id, oc.telefone AS to_number,
+            r#"SELECT om.atendimento_id, wc.instance_id, wc.telefone AS to_number,
                       om.status_envio, om.conteudo
                FROM oraculo_mensagem om
                JOIN oraculo_atendimento oa
@@ -684,9 +684,10 @@ impl MensagemRepository for PostgresMensagemRepository {
                JOIN oraculo_contato oc
                  ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT conexao_do_contato(oc.tenant_id, oc.id) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                     FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
-               WHERE om.tenant_id = $1 AND om.id = $2 AND oc.telefone IS NOT NULL
+               WHERE om.tenant_id = $1 AND om.id = $2 AND wc.telefone IS NOT NULL
                  AND wc.instance_id IS NOT NULL
                LIMIT 1"#,
         )
@@ -799,9 +800,10 @@ impl MensagemRepository for PostgresMensagemRepository {
                JOIN oraculo_contato oc
                  ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT conexao_do_contato(oc.tenant_id, oc.id) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                     FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
-               WHERE om.tenant_id = $1 AND om.id = $2 AND oc.telefone IS NOT NULL
+               WHERE om.tenant_id = $1 AND om.id = $2 AND wc.telefone IS NOT NULL
                  AND wc.instance_id IS NOT NULL
                LIMIT 1"#,
         )
@@ -1045,14 +1047,15 @@ pub async fn marcar_lidas_do_contato(
     }
 
     let destino: Option<(i32, String)> = sqlx::query_as(
-        r#"SELECT wc.instance_id, oc.telefone
+        r#"SELECT wc.instance_id, wc.telefone
            FROM oraculo_atendimento oa
            JOIN oraculo_contato oc
              ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
-           CROSS JOIN LATERAL (
-               SELECT conexao_do_contato(oc.tenant_id, oc.id) AS instance_id
-           ) wc
-           WHERE oa.tenant_id = $1 AND oa.id = $2 AND oc.telefone IS NOT NULL
+               CROSS JOIN LATERAL (
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                     FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
+               ) wc
+           WHERE oa.tenant_id = $1 AND oa.id = $2 AND wc.telefone IS NOT NULL
              AND wc.instance_id IS NOT NULL
            LIMIT 1"#,
     )
@@ -1148,14 +1151,15 @@ pub async fn resolver_destino_do_atendimento(
 ) -> Result<Option<(i64, String)>, DbError> {
     ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
     let row = sqlx::query_as::<_, (i64, String)>(
-        r#"SELECT wc.instance_id::bigint, oc.telefone
+        r#"SELECT wc.instance_id::bigint, wc.telefone
              FROM oraculo_atendimento oa
              JOIN oraculo_contato oc
                ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
-             CROSS JOIN LATERAL (
-                 SELECT conexao_do_contato(oc.tenant_id, oc.id) AS instance_id
-             ) wc
-            WHERE oa.tenant_id = $1 AND oa.id = $2 AND oc.telefone IS NOT NULL
+               CROSS JOIN LATERAL (
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                     FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
+               ) wc
+            WHERE oa.tenant_id = $1 AND oa.id = $2 AND wc.telefone IS NOT NULL
                AND wc.instance_id IS NOT NULL
             LIMIT 1"#,
     )
