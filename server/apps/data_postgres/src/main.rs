@@ -15808,6 +15808,7 @@ mod tests_atendimento_cliente_unit {
                         ultima_mensagem_remetente: "contato".into(),
                         atendente_nome: "Ana".into(),
                         empresa: "Empresa Exemplo".into(),
+                        varios_numeros: true,
                     },
                 )]))
             });

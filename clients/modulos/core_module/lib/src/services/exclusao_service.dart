@@ -34,7 +34,7 @@ class ExclusaoService {
   }
 
   /// O que a exclusão vai atingir. Lança se o item não existir mais.
-  Future<({String rotulo, int conversas, String emUso})> simular(
+  Future<({String rotulo, int conversas, int numeros, String emUso})> simular(
     String tipo,
     int id,
   ) async {
