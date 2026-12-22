@@ -26,6 +26,7 @@ import '../controllers/chat_controller.dart';
 import '../controllers/chat_state.dart';
 import '../colagem/leitor_de_imagem_colada.dart';
 import '../controllers/encaminhamento_controller.dart';
+import '../correcao/corretor_ao_digitar.dart';
 import '../controllers/ficha_controller.dart';
 import '../controllers/sugestao_escrita_controller.dart';
 import '../controllers/vigia_de_encaminhamento.dart';
@@ -50,6 +51,9 @@ const larguraDasInformacoes = 320.0;
 
 /// O atendente já soube, neste aparelho, que o texto digitado vai à IA.
 const chaveAvisoDeSugestao = 'sugestao_escrita_aviso_visto';
+
+/// "0" = o atendente desligou a correção automática neste aparelho.
+const chaveCorrecaoAutomatica = 'correcao_automatica';
 
 /// Liga o `Esc` do quadro à escolha de mensagens da conversa aberta.
 final class SelecaoDaConversa {
@@ -142,6 +146,23 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
 
   /// Plano 46 — a sugestão de escrita; nula onde o recurso não foi registrado.
   SugestaoEscritaController? _sugestao;
+
+  /// Plano 46 — a correção automática local. Não usa IA nem tem custo: nasce
+  /// ligada e a escolha é do aparelho.
+  final _corretor = CorretorAoDigitar();
+  late bool _correcaoLigada = _guarda?.read(chaveCorrecaoAutomatica) != '0';
+
+  LocalStorageService? get _guarda =>
+      GetIt.instance.isRegistered<LocalStorageService>()
+      ? inject<LocalStorageService>()
+      : null;
+
+  void _alternarCorrecao() {
+    setState(() => _correcaoLigada = !_correcaoLigada);
+    unawaited(
+      _guarda?.write(chaveCorrecaoAutomatica, _correcaoLigada ? '1' : '0'),
+    );
+  }
 
   /// B6 — para saber se o fim da conversa está à vista.
   final _rolagem = ScrollController();
@@ -269,11 +290,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   }
 
   SugestaoEscritaController? _criarSugestao() {
-    final getIt = GetIt.instance;
-    if (!getIt.isRegistered<SugerirEscritaUsecase>()) return null;
-    final guarda = getIt.isRegistered<LocalStorageService>()
-        ? inject<LocalStorageService>()
-        : null;
+    if (!GetIt.instance.isRegistered<SugerirEscritaUsecase>()) return null;
+    final guarda = _guarda;
     return SugestaoEscritaController(
       atendimentoId: widget.atendimentoId,
       campo: _inputController,
@@ -416,6 +434,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                   aoDigitar: _aoDigitar,
                   sugestao: _sugestao,
                   aoDefinirSugestao: _definirSugestao,
+                  corretor: _correcaoLigada ? _corretor : null,
+                  aoAlternarCorrecao: _alternarCorrecao,
                   aoAnexar: _anexar,
                   aoGravar: _alternarGravacao,
                   aoColarComAtalho: _colarImagemDoAtalho,
@@ -1386,6 +1406,10 @@ class _ChatBody extends StatelessWidget {
   final void Function({required bool ligada, required bool todas})
   aoDefinirSugestao;
 
+  /// Nulo = correção automática desligada.
+  final CorretorAoDigitar? corretor;
+  final VoidCallback aoAlternarCorrecao;
+
   const _ChatBody({
     required this.viewModel,
     required this.inputController,
@@ -1410,6 +1434,8 @@ class _ChatBody extends StatelessWidget {
     required this.aoTrocarModo,
     required this.sugestao,
     required this.aoDefinirSugestao,
+    required this.corretor,
+    required this.aoAlternarCorrecao,
   });
 
   @override
@@ -1566,6 +1592,8 @@ class _ChatBody extends StatelessWidget {
             aoTrocarModo: aoTrocarModo,
             sugestao: sugestao,
             aoDefinirSugestao: aoDefinirSugestao,
+            corretor: corretor,
+            aoAlternarCorrecao: aoAlternarCorrecao,
           ),
       ],
     );
@@ -1695,6 +1723,10 @@ class _Compositor extends StatelessWidget {
   final void Function({required bool ligada, required bool todas})
   aoDefinirSugestao;
 
+  /// Nulo = correção automática desligada.
+  final CorretorAoDigitar? corretor;
+  final VoidCallback aoAlternarCorrecao;
+
   const _Compositor({
     required this.inputController,
     required this.onEnviar,
@@ -1708,6 +1740,8 @@ class _Compositor extends StatelessWidget {
     required this.aoTrocarModo,
     required this.sugestao,
     required this.aoDefinirSugestao,
+    required this.corretor,
+    required this.aoAlternarCorrecao,
   });
 
   /// P3 — Ctrl+V (Cmd+V no macOS) no campo. NÃO consome o atalho: o evento
@@ -1735,16 +1769,14 @@ class _Compositor extends StatelessWidget {
 
   /// O que a sugestão desenha se redesenha sozinho: a conversa inteira não
   /// precisa acompanhar cada pausa de digitação.
-  Widget _comSugestao(
-    Widget Function(SugestaoEscritaController, SugestaoEscritaEstado) desenhar,
-  ) {
+  ///
+  /// Sem o recurso, bloqueado ou em nota interna, o estado vem nulo.
+  Widget _comSugestao(Widget Function(SugestaoEscritaEstado?) desenhar) {
     final controller = sugestao;
-    if (controller == null || modoNota) return const SizedBox.shrink();
+    if (controller == null || modoNota) return desenhar(null);
     return BlocBuilder<SugestaoEscritaController, SugestaoEscritaEstado>(
       bloc: controller,
-      builder: (_, estado) => estado.disponivel
-          ? desenhar(controller, estado)
-          : const SizedBox.shrink(),
+      builder: (_, estado) => desenhar(estado.disponivel ? estado : null),
     );
   }
 
@@ -1781,14 +1813,17 @@ class _Compositor extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _comSugestao(
-            (controller, estado) => BarraDeSugestao(
-              estado: estado,
-              aoUsar: controller.usar,
-              aoDispensar: controller.dispensar,
-              aoDesfazer: controller.desfazer,
-              aoEntenderAviso: controller.entenderAviso,
-              aoDesligar: () => aoDefinirSugestao(ligada: false, todas: true),
-            ),
+            (estado) => estado == null
+                ? const SizedBox.shrink()
+                : BarraDeSugestao(
+                    estado: estado,
+                    aoUsar: sugestao!.usar,
+                    aoDispensar: sugestao!.dispensar,
+                    aoDesfazer: sugestao!.desfazer,
+                    aoEntenderAviso: sugestao!.entenderAviso,
+                    aoDesligar: () =>
+                        aoDefinirSugestao(ligada: false, todas: true),
+                  ),
           ),
           Row(
             children: [
@@ -1808,9 +1843,11 @@ class _Compositor extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: _comSugestao(
-                    (_, estado) => ControleDeSugestao(
+                    (estado) => ControleDeSugestao(
                       estado: estado,
                       aoDefinir: aoDefinirSugestao,
+                      correcaoLigada: corretor != null,
+                      aoAlternarCorrecao: aoAlternarCorrecao,
                     ),
                   ),
                 ),
@@ -1847,6 +1884,7 @@ class _Compositor extends StatelessWidget {
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.send,
+                    inputFormatters: [?corretor],
                     onChanged: (_) {
                       if (!modoNota) aoDigitar();
                     },

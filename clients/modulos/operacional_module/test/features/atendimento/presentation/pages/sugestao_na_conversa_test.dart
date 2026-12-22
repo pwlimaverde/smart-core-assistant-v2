@@ -244,4 +244,32 @@ void main() {
     expect(find.text('Entendi'), findsNothing);
     await desmontar(tester);
   });
+
+  testWidgets('correção automática vale para nota e pode ser desligada', (
+    tester,
+  ) async {
+    await montar(tester);
+    await tester.tap(find.text('Nota interna'));
+    await tester.pump();
+
+    Future<void> digitarNao() async {
+      await tester.enterText(find.byType(TextField), 'Eu nao');
+      await tester.enterText(find.byType(TextField), 'Eu nao ');
+      await tester.pump();
+    }
+
+    await digitarNao();
+    expect(campo(tester).text, 'Eu não ');
+
+    await tester.tap(find.text('Correção'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nesta conversa'), findsNothing);
+    await tester.tap(find.text('Correção automática'));
+    await tester.pumpAndSettle();
+    expect(guarda.valores[chaveCorrecaoAutomatica], '0');
+    await digitarNao();
+    expect(campo(tester).text, 'Eu nao ');
+    expect(gateway.textosParaSugerir, isEmpty);
+    await desmontar(tester);
+  });
 }
