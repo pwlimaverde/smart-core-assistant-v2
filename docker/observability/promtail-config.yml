@@ -41,6 +41,19 @@ scrape_configs:
       # em cima do conteudo da linha (log estruturado da aplicacao).
       - static_labels:
           job: containerlogs
+      # A evolution-go escreve o telefone de quem conversa em cada linha de
+      # evento e não tem nível de log para desligar isso. O número sai daqui
+      # mascarado, só com os 4 últimos dígitos: o Loki guarda 14 dias e é aberto
+      # a quem entra no Grafana. Vale para qualquer sequência de 10 dígitos ou
+      # mais (telefone, LID, id de grupo), então uns poucos carimbos de tempo
+      # também saem mascarados; o horário do evento é o do próprio Loki.
+      # O arquivo bruto do Docker (30 MB, só root) continua com o número.
+      - match:
+          selector: '{compose_service="evolution"}'
+          stages:
+            - replace:
+                expression: '(\d{6,})\d{4}'
+                replace: '***'
 
   # Marcadores de deploy (plano servidor-reestruturacao-dev-prod, R6): uma linha
   # logfmt por deploy/rollback, escrita por infra/deploy/lib.sh (marcador) e
