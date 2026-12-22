@@ -1280,6 +1280,70 @@ fn status_do_erro_interno(err: Option<contracts::ErrorEnvelope>) -> Status {
     }
 }
 
+/// O que o `data_storage` constatou no objeto que subiu. É a única fonte de
+/// `categoria` e `bytes`: o que o cliente declara não vale.
+#[derive(Debug)]
+struct MidiaConferida {
+    categoria: String,
+    bytes: i64,
+}
+
+/// N9/E1 — conferência do conteúdo no bucket (`InspecionarMidia`), comum ao
+/// anexo da conversa e ao arquivo de treinamento.
+///
+/// Arquivo recusado é erro do cliente (`invalid_argument`, com o motivo pronto
+/// para a tela); upload não concluído é `failed_precondition`; storage com
+/// problema é `unavailable`, para a tela não culpar o arquivo.
+async fn conferir_midia_no_storage(
+    storage: &transport::MuxClient,
+    pedido: Envelope,
+) -> Result<MidiaConferida, Status> {
+    let inspecao = storage
+        .call(pedido, std::time::Duration::from_secs(10))
+        .await
+        .map_err(|e| {
+            tracing::warn!(erro = %e, "conferência da mídia não respondeu");
+            Status::unavailable("não foi possível conferir o arquivo agora; tente de novo")
+        })?;
+    if inspecao.kind == MessageKind::Error as i32 {
+        let err = inspecao.error.unwrap_or_default();
+        if err.code == "VALIDATION_FAILED" {
+            return Err(Status::failed_precondition(err.message));
+        }
+        // Sem o texto do storage na resposta: pode carregar a chave do objeto.
+        tracing::warn!(error_code = %err.code, "conferência da mídia falhou no storage");
+        return Err(Status::unavailable(
+            "não foi possível conferir o arquivo agora; tente de novo",
+        ));
+    }
+    let veredito: serde_json::Value =
+        serde_json::from_slice(&inspecao.payload).map_err(|e| Status::internal(e.to_string()))?;
+    if veredito.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let motivo = veredito
+            .get("motivo")
+            .and_then(|v| v.as_str())
+            .unwrap_or("arquivo recusado na conferência");
+        return Err(Status::invalid_argument(motivo));
+    }
+    Ok(MidiaConferida {
+        categoria: veredito
+            .get("categoria")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        bytes: veredito.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0),
+    })
+}
+
+/// A chave que volta no passo 3 é a que o passo 1 gerou para ESTE atendimento
+/// (`outbound/{atendimento_id}/{uuid}`)? O cliente a devolve, então poderia
+/// apontar para a mídia de outra conversa do tenant e mandá-la a este contato.
+fn chave_de_upload_do_atendimento(chave: &str, atendimento_id: i32) -> bool {
+    chave
+        .strip_prefix(&format!("outbound/{atendimento_id}/"))
+        .is_some_and(|resto| Uuid::parse_str(resto).is_ok())
+}
+
 /// Erros do `IssueReleaseDownloadTicket` → `Status` que a tela do instalador
 /// distingue: canal inválido, downloads não configurados e release inexistente.
 fn status_do_erro_de_release(err: Option<contracts::ErrorEnvelope>) -> Status {
@@ -5579,31 +5643,15 @@ impl AdminService for AdminFacade {
             ..Default::default()
         };
 
-        let inspecao = storage
-            .call(
-                envelope(
-                    "InspecionarMidia",
-                    serde_json::json!({ "file_name": inner.chave, "mimetype": inner.mimetype }),
-                ),
-                std::time::Duration::from_secs(10),
-            )
-            .await
-            .map_err(|e| Status::internal(format!("Falha no serviço de storage: {e}")))?;
-        if inspecao.kind == MessageKind::Error as i32 {
-            let msg = inspecao.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::failed_precondition(msg));
-        }
-        let veredito: serde_json::Value = serde_json::from_slice(&inspecao.payload)
-            .map_err(|e| Status::internal(e.to_string()))?;
-        if veredito.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-            let motivo = veredito
-                .get("motivo")
-                .and_then(|v| v.as_str())
-                .unwrap_or("arquivo recusada na conferência")
-                .to_string();
-            return Err(Status::invalid_argument(motivo));
-        }
-        let bytes = veredito.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0);
+        let bytes = conferir_midia_no_storage(
+            storage,
+            envelope(
+                "InspecionarMidia",
+                serde_json::json!({ "file_name": inner.chave, "mimetype": inner.mimetype }),
+            ),
+        )
+        .await?
+        .bytes;
 
         let resp = self
             .deps
@@ -10032,15 +10080,18 @@ impl AdminService for AdminFacade {
 
     /// N9/E1 — passo 3: o upload terminou, confira e ponha na conversa.
     ///
-    /// Encaminha ao `data_postgres`, que lê o cabeçalho do objeto no bucket,
-    /// confere a assinatura contra o mimetype declarado, contabiliza a quota e
-    /// persiste a mensagem com o evento no outbox.
+    /// Compõe as duas portas, como no passo 1: o `data_storage` lê o cabeçalho
+    /// do objeto no bucket e confere a assinatura contra o mimetype declarado;
+    /// com a categoria e o tamanho que ele constatou, o `data_postgres`
+    /// contabiliza a quota e persiste a mensagem com o evento no outbox.
     #[tracing::instrument(
         skip_all,
         fields(
             service = "runtime_api",
             rpc = "EnviarMidiaAtendimento",
             atendimento_id = tracing::field::Empty,
+            categoria = tracing::field::Empty,
+            bytes = tracing::field::Empty,
             traceparent
         )
     )]
@@ -10054,7 +10105,43 @@ impl AdminService for AdminFacade {
         let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
             .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
         let inner = req.into_inner();
-        tracing::Span::current().record("atendimento_id", inner.atendimento_id);
+        let span = tracing::Span::current();
+        span.record("atendimento_id", inner.atendimento_id);
+
+        let Some(storage) = self.deps.storage.as_ref() else {
+            return Err(Status::unavailable("errors.midia.storage_indisponivel"));
+        };
+        if !chave_de_upload_do_atendimento(&inner.chave, inner.atendimento_id) {
+            tracing::warn!("chave de mídia que não é de um upload deste atendimento");
+            return Err(Status::invalid_argument(
+                "o arquivo enviado não pertence a esta conversa",
+            ));
+        }
+
+        // A conferência vem ANTES de tocar no banco: sem a categoria que ela
+        // devolve, o `data_postgres` recusa o envio.
+        let conferida = conferir_midia_no_storage(
+            storage,
+            Envelope {
+                tenant_id: tenant_uuid.to_string(),
+                schema_version: 1,
+                message_id: Uuid::now_v7().to_string(),
+                causation_id: String::new(),
+                traceparent: traceparent.clone(),
+                occurred_at: chrono::Utc::now().timestamp_millis(),
+                kind: MessageKind::Request as i32,
+                method: "InspecionarMidia".to_string(),
+                payload: serde_json::to_vec(&serde_json::json!({
+                    "file_name": inner.chave,
+                    "mimetype": inner.mimetype,
+                }))
+                .unwrap(),
+                ..Default::default()
+            },
+        )
+        .await?;
+        span.record("categoria", conferida.categoria.as_str());
+        span.record("bytes", conferida.bytes);
 
         let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
         let flow_permissions = if claims.is_superuser {
@@ -10081,6 +10168,8 @@ impl AdminService for AdminFacade {
                 "legenda": inner.legenda,
                 "is_ptt": inner.is_ptt,
                 "action_id": inner.action_id,
+                "categoria": conferida.categoria,
+                "bytes": conferida.bytes,
             }))
             .unwrap(),
             auth_user_id,
@@ -14669,6 +14758,190 @@ mod tests {
             0,
             "o provedor não pode ser chamado no caminho da requisição"
         );
+    }
+
+    #[test]
+    fn chave_de_upload_so_vale_para_o_proprio_atendimento() {
+        let uuid = Uuid::now_v7();
+        assert!(chave_de_upload_do_atendimento(
+            &format!("outbound/12/{uuid}"),
+            12
+        ));
+        for chave in [
+            format!("outbound/13/{uuid}"),
+            format!("outbound/12/../13/{uuid}"),
+            format!("media/t/12/image/{uuid}"),
+            "outbound/12/".to_string(),
+            String::new(),
+        ] {
+            assert!(!chave_de_upload_do_atendimento(&chave, 12), "{chave}");
+        }
+    }
+
+    /// Regressão: `EnviarMidiaAtendimento` ia ao `data_postgres` sem passar pela
+    /// conferência do `data_storage`, e todo envio de anexo (imagem colada,
+    /// arquivo, áudio) morria em "categoria ausente".
+    #[tokio::test]
+    async fn enviar_midia_confere_no_storage_antes_de_gravar() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29580 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+
+        // data_postgres: guarda o que recebeu para o teste conferir.
+        let gravados = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let g = gravados.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "EnviarMidiaAtendimento",
+            move |env| {
+                g.lock()
+                    .unwrap()
+                    .push(serde_json::from_slice(&env.payload).unwrap_or_default());
+                Box::pin(async move { resposta(env, serde_json::json!({ "message_id": 99 })) })
+            },
+        );
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        // data_storage: aprova PNG, recusa PDF e "cai" em qualquer outro tipo.
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers").route(
+            "InspecionarMidia",
+            move |env| {
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    match p["mimetype"].as_str() {
+                        Some("image/png") => resposta(
+                            env,
+                            serde_json::json!({ "ok": true, "categoria": "image", "bytes": 103171 }),
+                        ),
+                        Some("application/pdf") => resposta(
+                            env,
+                            serde_json::json!({ "ok": false, "motivo": "conteúdo divergente" }),
+                        ),
+                        _ => Envelope {
+                            kind: MessageKind::Error as i32,
+                            error: Some(
+                                error_core::AppError::Storage("falha no bucket secreto".into())
+                                    .to_error_envelope("", "data_storage"),
+                            ),
+                            ..env
+                        },
+                    }
+                })
+            },
+        );
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["atendimentos:write".to_string()],
+            // Superusuário só para pular a resolução de permissões por fluxo.
+            is_superuser: true,
+            jti: "jti-envio-midia".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let pedido = |chave: String, mimetype: &str| {
+            let mut req = Request::new(EnviarMidiaAtendimentoRequest {
+                atendimento_id: 12,
+                chave,
+                mimetype: mimetype.to_string(),
+                nome_arquivo: "colado_1.png".to_string(),
+                ..Default::default()
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let chave = format!("outbound/12/{}", Uuid::now_v7());
+
+        // Aprovada: a categoria e o tamanho gravados são os da conferência.
+        let resp = facade
+            .enviar_midia_atendimento(pedido(chave.clone(), "image/png"))
+            .await
+            .expect("imagem colada")
+            .into_inner();
+        assert_eq!(resp.message_id, 99);
+        {
+            let recebidos = gravados.lock().unwrap();
+            assert_eq!(recebidos.len(), 1);
+            assert_eq!(recebidos[0]["categoria"], "image");
+            assert_eq!(recebidos[0]["bytes"], 103171);
+            assert_eq!(recebidos[0]["chave"], chave.as_str());
+        }
+
+        // Recusada: o motivo chega à tela e nada é gravado.
+        let recusa = facade
+            .enviar_midia_atendimento(pedido(chave.clone(), "application/pdf"))
+            .await
+            .unwrap_err();
+        assert_eq!(recusa.code(), tonic::Code::InvalidArgument);
+        assert_eq!(recusa.message(), "conteúdo divergente");
+
+        // Storage com problema: não culpa o arquivo nem vaza o detalhe.
+        let queda = facade
+            .enviar_midia_atendimento(pedido(chave, "image/jpeg"))
+            .await
+            .unwrap_err();
+        assert_eq!(queda.code(), tonic::Code::Unavailable);
+        assert!(!queda.message().contains("secreto"));
+
+        // Chave de outra conversa: recusada antes da conferência.
+        let alheia = facade
+            .enviar_midia_atendimento(pedido(
+                format!("outbound/13/{}", Uuid::now_v7()),
+                "image/png",
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(alheia.code(), tonic::Code::InvalidArgument);
+
+        assert_eq!(gravados.lock().unwrap().len(), 1, "só a aprovada grava");
     }
 }
 
