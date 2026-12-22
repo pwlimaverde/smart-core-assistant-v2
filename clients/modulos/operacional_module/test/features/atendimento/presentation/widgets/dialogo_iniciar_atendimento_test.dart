@@ -174,6 +174,35 @@ void main() {
     expect(gateway.iniciarRecebido?.etapaInicialId, 10);
   });
 
+  testWidgets('com mais de um número, pergunta por qual falar', (tester) async {
+    await montar(
+      tester,
+      buscar: (_) => buscaCom(const [
+        ContatoParaAtendimento(
+          id: 5,
+          nome: 'Maria',
+          telefone: '5511988880001',
+          numeros: [
+            NumeroParaAtendimento(id: 1, telefone: '5511988880001'),
+            NumeroParaAtendimento(id: 2, telefone: '5511977770002'),
+          ],
+        ),
+      ]),
+    );
+
+    await escolher(tester, 'maria');
+    await tester.tap(find.text('Maria').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('numero-do-contato-5')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5511977770002').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abrir conversa'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.iniciarRecebido?.numeroId, 2);
+  });
+
   testWidgets('conversa que já existia abre avisando, não como nova', (
     tester,
   ) async {

@@ -14,6 +14,7 @@ pub mod cursor;
 pub mod email;
 pub mod item;
 pub mod leitura;
+pub mod numero;
 pub mod planilha;
 pub mod telefone_br;
 pub mod texto;

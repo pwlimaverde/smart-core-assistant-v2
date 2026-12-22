@@ -10,6 +10,7 @@ import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
+import '../datasources/contatos_datasources.dart' show NumeroJaCadastrado;
 
 ContatosError _traduzir(Object exception, String operacao) {
   final kind = classificarFalhaGrpc(exception);
@@ -99,6 +100,22 @@ final class RemoverEmailRepository
   @override
   ContatosError mapError(Object e, StackTrace s, RemoverEmailParameters p) =>
       _traduzir(e, 'remover e-mail do contato');
+}
+
+final class AlterarNumeroRepository
+    extends
+        RepositoryBase<
+          List<NumeroDeContato>,
+          AlterarNumeroParameters,
+          ContatosError
+        > {
+  const AlterarNumeroRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, AlterarNumeroParameters p) =>
+      e is NumeroJaCadastrado
+      ? NumeroDeOutroContato(contatoId: e.contatoId, nome: e.nome)
+      : _traduzir(e, 'alterar número do contato');
 }
 
 final class AlterarEmpresaRepository

@@ -6,6 +6,7 @@ use domain_contatos::cursor::CursorDaLista;
 use infrastructure_postgres::clientes::contato_emails::{
     DesfechoEmail, EdicaoEmail, EmailDoContato,
 };
+use infrastructure_postgres::clientes::contato_numeros::{DesfechoNumero, NumeroDoContato};
 use infrastructure_postgres::clientes::contatos::{
     Contato, ContatoDaLista, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
 };
@@ -87,6 +88,35 @@ pub trait ClienteStore: Send + Sync {
         contato_id: i32,
         email_id: i32,
     ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError>;
+
+    /// F4 (plano 47) — acrescenta um número ao contato. Devolve o desfecho e a
+    /// lista como ficou.
+    async fn adicionar_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        telefone: String,
+        rotulo: String,
+        principal: bool,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError>;
+
+    /// F4 — troca o rótulo ou torna o número o principal.
+    async fn atualizar_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        numero_id: i32,
+        rotulo: Option<String>,
+        principal: bool,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError>;
+
+    /// F4 — remove um número sem conversa.
+    async fn remover_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        numero_id: i32,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError>;
 
     /// Cadastra um contato antes de qualquer mensagem (C4).
     ///

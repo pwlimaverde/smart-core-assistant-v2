@@ -40,7 +40,7 @@ pub struct EdicaoEmail {
 
 /// Trava a linha do contato: duas mudanças simultâneas nos e-mails da mesma
 /// pessoa se resolvem uma depois da outra (o teto e o principal valem).
-async fn travar_contato(
+pub(super) async fn travar_contato(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
     contato_id: i32,

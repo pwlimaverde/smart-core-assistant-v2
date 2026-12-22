@@ -411,8 +411,9 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   }) async => midias;
 
   /// Encaminhamento: o que a busca devolve e o que cada pedido recebeu.
-  Future<List<DestinoDeEncaminhamento>> Function(String busca) destinos =
-      (_) async => const [];
+  Future<List<DestinoDeEncaminhamento>> Function(String busca) destinos = (
+    _,
+  ) async => const [];
   Object? erroDestinos;
   final List<String> buscasDeDestinos = [];
 
@@ -481,6 +482,7 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
     required int etapaInicialId,
     int? departamentoId,
     String? assunto,
+    int? numeroId,
   }) async {
     chamadasIniciar++;
     iniciarRecebido = IniciarAtendimentoParameters(
@@ -489,6 +491,7 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
       etapaInicialId: etapaInicialId,
       departamentoId: departamentoId,
       assunto: assunto,
+      numeroId: numeroId,
     );
     if (erroIniciar != null) throw erroIniciar!;
     return AtendimentoIniciado(

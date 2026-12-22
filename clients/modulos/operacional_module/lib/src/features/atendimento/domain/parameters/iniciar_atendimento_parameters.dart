@@ -13,11 +13,15 @@ final class IniciarAtendimentoParameters extends Parameters {
   final int? departamentoId;
   final String? assunto;
 
+  /// Por qual número do contato falar. `null` = o principal.
+  final int? numeroId;
+
   const IniciarAtendimentoParameters({
     required this.contatoId,
     required this.fluxoId,
     required this.etapaInicialId,
     this.departamentoId,
     this.assunto,
+    this.numeroId,
   });
 }

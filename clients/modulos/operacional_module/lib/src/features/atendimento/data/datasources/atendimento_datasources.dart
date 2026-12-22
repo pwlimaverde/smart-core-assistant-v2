@@ -85,6 +85,7 @@ final class IniciarAtendimentoDatasource
       etapaInicialId: parameters.etapaInicialId,
       departamentoId: parameters.departamentoId,
       assunto: parameters.assunto,
+      numeroId: parameters.numeroId,
     );
   }
 }

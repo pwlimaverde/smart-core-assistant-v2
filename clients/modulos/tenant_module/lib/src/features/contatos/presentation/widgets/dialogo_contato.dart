@@ -29,7 +29,7 @@ Future<bool> _abrir(
   Contato? existente, {
   required bool somenteLeitura,
 }) async {
-  // Os e-mails são gravados na hora, um a um: mesmo cancelando a janela, quem
+  // E-mails, números e empresas são gravados na hora, um a um: mesmo cancelando a janela, quem
   // chamou precisa saber que o cadastro mudou.
   var mudou = false;
   await showDialog<void>(
@@ -91,6 +91,8 @@ class _DialogoContatoState extends State<DialogoContato> {
     text: _existente?.observacoes,
   );
   late List<EmailDeContato> _emails = _existente?.emails ?? const [];
+  late List<NumeroDeContato> _numerosDoContato =
+      _existente?.numeros ?? const [];
   late List<EmpresaDeContato> _empresas = _existente?.empresas ?? const [];
 
   bool _salvando = false;
@@ -314,7 +316,7 @@ class _DialogoContatoState extends State<DialogoContato> {
                   titulo: 'Empresas',
                   filhos: _secaoDeEmpresas(),
                 ),
-              _SecaoDoCadastro(titulo: 'Números', filhos: _numeros()),
+              _SecaoDoCadastro(titulo: 'Números', filhos: _secaoDeNumeros()),
               _SecaoDoCadastro(titulo: 'E-mails', filhos: _secaoDeEmails()),
               _SecaoDoCadastro(
                 titulo: 'Observações',
@@ -347,36 +349,125 @@ class _DialogoContatoState extends State<DialogoContato> {
     );
   }
 
-  List<Widget> _numeros() {
-    final outros = [
-      for (final n in _existente?.numeros ?? const <NumeroDeContato>[])
-        if (!n.principal) n,
-    ];
-    return [
-      _campo(
-        'telefone',
-        _editando ? 'Número principal' : 'Telefone com DDD',
-        _telefone,
-        dica: 'ex: 11 99999-8888',
-        teclado: TextInputType.phone,
+  /// F4 (plano 47) — o servidor guarda a lista de números: ela é a edição, e o
+  /// campo solto só fica no cadastro novo e em servidor anterior.
+  bool get _temListaDeNumeros => _numerosDoContato.any((n) => n.id > 0);
+
+  List<Widget> _secaoDeNumeros() => _temListaDeNumeros
+      ? [
+          for (final n in _numerosDoContato) _linhaDoNumero(n),
+          if (!_le)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('adicionar-numero'),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Adicionar número'),
+                onPressed: _salvando ? null : _adicionarNumero,
+              ),
+            ),
+        ]
+      : [
+          _campo(
+            'telefone',
+            _editando ? 'Número principal' : 'Telefone com DDD',
+            _telefone,
+            dica: 'ex: 11 99999-8888',
+            teclado: TextInputType.phone,
+          ),
+          if (!_le)
+            _nota(
+              _editando
+                  ? 'O número só pode mudar enquanto este contato não tiver '
+                        'conversa: o histórico está amarrado a ele.'
+                  : 'É por este número que o WhatsApp reconhece o cliente. Sem '
+                        'o código do país, assumimos o Brasil (55).',
+            ),
+        ];
+
+  Widget _linhaDoNumero(NumeroDeContato n) => ListTile(
+    key: ValueKey('numero-${n.id}'),
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    title: Text(n.reconhecido ? n.telefone : 'Número não reconhecido'),
+    subtitle: Text(
+      [
+        if (n.reconhecido) _rotulosDeNumero[n.rotulo] ?? n.rotulo,
+        if (!n.reconhecido) 'O WhatsApp não informou o telefone',
+        if (n.principal) 'principal',
+        if (n.naListaBranca) 'ignorado',
+      ].join(' · '),
+    ),
+    trailing: _le
+        ? null
+        : n.reconhecido
+        ? _menuDoNumero(n)
+        : TextButton(
+            onPressed: _salvando
+                ? null
+                : () => _adicionarNumero(principal: true),
+            child: const Text('Informar o número'),
+          ),
+  );
+
+  Widget _menuDoNumero(NumeroDeContato n) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('menu-numero-${n.id}'),
+    enabled: !_salvando,
+    tooltip: 'Opções do número',
+    onSelected: (acao) => acao(),
+    itemBuilder: (_) => [
+      if (!n.principal)
+        PopupMenuItem(
+          value: () =>
+              _mudarNumero(AcaoNoNumero.alterar, id: n.id, principal: true),
+          child: const Text('Tornar principal'),
+        ),
+      for (final r in _rotulosDeNumero.entries)
+        if (r.key != n.rotulo)
+          PopupMenuItem(
+            value: () =>
+                _mudarNumero(AcaoNoNumero.alterar, id: n.id, rotulo: r.key),
+            child: Text('Marcar como ${r.value.toLowerCase()}'),
+          ),
+      PopupMenuItem(
+        value: () => _mudarNumero(AcaoNoNumero.remover, id: n.id),
+        child: const Text('Remover'),
       ),
-      if (!_le)
-        _nota(
-          _editando
-              ? 'O número só pode mudar enquanto este contato não tiver '
-                    'conversa: o histórico está amarrado a ele.'
-              : 'É por este número que o WhatsApp reconhece o cliente. Sem o '
-                    'código do país, assumimos o Brasil (55).',
-        ),
-      for (final n in outros)
-        ListTile(
-          key: ValueKey('numero-${n.id}'),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: Text(n.telefone),
-          subtitle: Text(_rotulosDeNumero[n.rotulo] ?? n.rotulo),
-        ),
-    ];
+    ],
+  );
+
+  Future<void> _mudarNumero(
+    AcaoNoNumero acao, {
+    int id = 0,
+    String telefone = '',
+    String? rotulo,
+    bool principal = false,
+  }) => _gravarNaHora(
+    () => widget.cadastro.alterarNumero(
+      AlterarNumeroParameters(
+        contatoId: _existente!.id,
+        acao: acao,
+        numeroId: id,
+        telefone: telefone,
+        rotulo: rotulo,
+        principal: principal,
+      ),
+    ),
+    (lista) => _numerosDoContato = lista,
+  );
+
+  Future<void> _adicionarNumero({bool principal = false}) async {
+    final pedido = await showDialog<({String telefone, String rotulo})>(
+      context: context,
+      builder: (_) => const _DialogoDeNumero(),
+    );
+    if (pedido == null || !mounted) return;
+    await _mudarNumero(
+      AcaoNoNumero.adicionar,
+      telefone: pedido.telefone,
+      rotulo: pedido.rotulo,
+      principal: principal,
+    );
   }
 
   List<Widget> _secaoDeEmpresas() => [
@@ -521,9 +612,8 @@ class _DialogoContatoState extends State<DialogoContato> {
     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Text(
       texto,
-      style: Theme.of(
-        context,
-      ).textTheme.bodySmall?.copyWith(color: context.colors.fgMuted),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: context.colors.fgMuted),
     ),
   );
 }
@@ -603,10 +693,77 @@ class _DialogoDeEmailState extends State<_DialogoDeEmail> {
       ),
       FilledButton(
         key: const ValueKey('confirmar-email'),
-        onPressed: () => Navigator.of(
-          context,
-        ).pop((email: _email.text.trim(), rotulo: _rotulo)),
+        onPressed: () =>
+            Navigator.of(context)
+                .pop((email: _email.text.trim(), rotulo: _rotulo)),
         child: const Text('Salvar e-mail'),
+      ),
+    ],
+  );
+}
+
+/// Número e rótulo de um telefone novo do contato (plano 47, F4).
+class _DialogoDeNumero extends StatefulWidget {
+  const _DialogoDeNumero();
+
+  @override
+  State<_DialogoDeNumero> createState() => _DialogoDeNumeroState();
+}
+
+class _DialogoDeNumeroState extends State<_DialogoDeNumero> {
+  final _telefone = TextEditingController();
+  String _rotulo = 'celular';
+
+  @override
+  void dispose() {
+    _telefone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Adicionar número'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('campo-novo-numero'),
+            controller: _telefone,
+            autofocus: true,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Telefone com DDD',
+              hintText: 'ex: 11 99999-8888',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DropdownButtonFormField<String>(
+            initialValue: _rotulo,
+            decoration: const InputDecoration(labelText: 'Tipo'),
+            items: [
+              for (final r in _rotulosDeNumero.entries)
+                DropdownMenuItem(value: r.key, child: Text(r.value)),
+            ],
+            onChanged: (v) => _rotulo = v ?? _rotulo,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        key: const ValueKey('confirmar-numero'),
+        onPressed: () {
+          final telefone = _telefone.text.trim();
+          if (telefone.isEmpty) return;
+          Navigator.of(context).pop((telefone: telefone, rotulo: _rotulo));
+        },
+        child: const Text('Salvar número'),
       ),
     ],
   );

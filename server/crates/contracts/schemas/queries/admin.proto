@@ -704,6 +704,8 @@ message IniciarAtendimentoManualRequest {
   int32 etapa_inicial_id = 3;
   optional int32 departamento_id = 4;
   optional string assunto = 5;
+  // F4 (plano 47) — por qual número do contato falar. Ausente = o principal.
+  optional int32 telefone_id = 6;
 }
 
 message IniciarAtendimentoManualResponse {
@@ -1743,6 +1745,10 @@ service AdminService {
   rpc DefinirMyContatoAtivo(DefinirMyContatoAtivoRequest) returns (SimpleOkResponse);
   // F1 (plano 47) — os e-mails do contato. Um deles é o principal; remover o
   // principal promove o seguinte. Teto de 10 por contato.
+  // F4 (plano 47) — os números do contato.
+  rpc AdicionarNumeroDoContato(AdicionarNumeroDoContatoRequest) returns (NumerosDoContatoResponse);
+  rpc AtualizarNumeroDoContato(AtualizarNumeroDoContatoRequest) returns (NumerosDoContatoResponse);
+  rpc RemoverNumeroDoContato(RemoverNumeroDoContatoRequest) returns (NumerosDoContatoResponse);
   rpc AdicionarEmailDoContato(AdicionarEmailDoContatoRequest) returns (EmailsDoContatoResponse);
   rpc AtualizarEmailDoContato(AtualizarEmailDoContatoRequest) returns (EmailsDoContatoResponse);
   rpc RemoverEmailDoContato(RemoverEmailDoContatoRequest) returns (EmailsDoContatoResponse);
@@ -1970,6 +1976,34 @@ message RemoverEmailDoContatoRequest {
 
 message EmailsDoContatoResponse {
   repeated EmailDoContato emails = 1;
+}
+
+message AdicionarNumeroDoContatoRequest {
+  int32 contato_id = 1;
+  string telefone = 2; // como a pessoa digitou; o servidor normaliza
+  string rotulo = 3;   // vazio = celular
+  bool principal = 4;
+}
+
+message AtualizarNumeroDoContatoRequest {
+  int32 contato_id = 1;
+  int32 numero_id = 2;
+  // Ausente = não mexe.
+  optional string rotulo = 3;
+  // true = passa a ser o principal; false não tem efeito.
+  bool principal = 4;
+}
+
+message RemoverNumeroDoContatoRequest {
+  int32 contato_id = 1;
+  int32 numero_id = 2;
+}
+
+message NumerosDoContatoResponse {
+  repeated NumeroDoContato numeros = 1;
+  // Diferente de 0 = nada foi gravado: o número é deste outro contato.
+  int32 outro_contato_id = 2;
+  string outro_contato_nome = 3;
 }
 
 message MyContato {

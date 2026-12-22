@@ -104,6 +104,35 @@ final class SalvarEmailParameters extends Parameters {
   });
 }
 
+/// F4 (plano 47) — o que fazer com um número do contato.
+enum AcaoNoNumero { adicionar, alterar, remover }
+
+final class AlterarNumeroParameters extends Parameters {
+  final int contatoId;
+  final AcaoNoNumero acao;
+
+  /// 0 ao adicionar.
+  final int numeroId;
+
+  /// Só ao adicionar, como a pessoa digitou: o servidor normaliza.
+  final String telefone;
+
+  /// `null` = não mexe.
+  final String? rotulo;
+
+  /// `true` = passa a ser o principal.
+  final bool principal;
+
+  const AlterarNumeroParameters({
+    required this.contatoId,
+    required this.acao,
+    this.numeroId = 0,
+    this.telefone = '',
+    this.rotulo,
+    this.principal = false,
+  });
+}
+
 final class RemoverEmailParameters extends Parameters {
   final int contatoId;
   final int emailId;
