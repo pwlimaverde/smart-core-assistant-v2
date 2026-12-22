@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
+from ia_engine.config.models import RuntimeConfig
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.features.transcribe.services.api_transcriber import (
     _GROQ_BASE_URL,
@@ -251,3 +252,50 @@ def test_api_key_redigida_no_repr_do_attempt():
         base_url=_GROQ_BASE_URL,
     )
     assert "gsk-super-secreta" not in repr(attempt)
+
+
+# ------------------------------------------------ da config publicada ao motor
+def _config(**campos: str) -> RuntimeConfig:
+    return RuntimeConfig.model_validate(
+        {
+            "tenant_id": "11111111-1111-1111-1111-111111111111",
+            "transcription_provider": "groq",
+            "transcription_model": "whisper-large-v3-turbo",
+            "groq_api_key": "gsk-x",
+            "openai_api_key": "sk-dos-embeddings",
+            **campos,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_reserva_cadastrada_assume_quando_a_groq_falha():
+    config = _config(openai_fallback_api_key="sk-reserva")
+    tentativas = build_transcriber(config.spec_transcription())._attempts  # type: ignore[attr-defined]
+    rec = _Recorder(
+        {_GROQ_BASE_URL: RuntimeError("groq 503"), None: "olá da openai"}
+    )
+
+    texto = await ApiTranscriber(tentativas, client_factory=rec.factory)(
+        b"audio", "audio/ogg", "pt"
+    )
+
+    assert texto == "olá da openai"
+    assert rec.keys == ["gsk-x", "sk-reserva"]
+
+
+def test_sem_reserva_a_chave_dos_embeddings_nao_vira_reserva():
+    """Reaproveitá-la ligaria uma cobrança que ninguém pediu."""
+    spec = _config().spec_transcription()
+
+    tentativas = build_transcriber(spec)._attempts  # type: ignore[attr-defined]
+
+    assert spec.extra_params == ()
+    assert [t.provider for t in tentativas] == ["groq"]
+
+
+def test_chave_de_reserva_fora_do_repr():
+    config = _config(openai_fallback_api_key="sk-reserva")
+
+    assert "sk-reserva" not in repr(config)
+    assert "sk-reserva" not in repr(config.spec_transcription())

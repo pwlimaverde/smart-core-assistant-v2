@@ -70,6 +70,8 @@ pub struct RuntimeConfigDto {
     pub openai_api_key: String,
     pub groq_api_key: String,
     pub google_api_key: String,
+    /// Reserva da transcrição (vazia = desligada). Lida pelos motores de IA.
+    pub openai_fallback_api_key: String,
     /// Prompts de sistema resolvidos pela mesma cascata (tenant > global).
     /// Chave ausente => o `ia_engine` usa o default versionado no código dele.
     pub prompts: HashMap<String, String>,
@@ -119,6 +121,7 @@ impl From<&RuntimeConfig> for RuntimeConfigDto {
             openai_api_key: cfg.openai_api_key.expose_secret().to_string(),
             groq_api_key: cfg.groq_api_key.expose_secret().to_string(),
             google_api_key: cfg.google_api_key.expose_secret().to_string(),
+            openai_fallback_api_key: cfg.openai_fallback_api_key.expose_secret().to_string(),
             prompts: cfg.prompts.clone(),
             typesafe_api_key: cfg.typesafe_api_key.expose_secret().to_string(),
             jev_modelo: cfg.jev_modelo.clone(),
