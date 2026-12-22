@@ -27,9 +27,8 @@ final class ConexaoController extends BaseController<EstadoConexao> {
     required CriarConexaoUsecase criar,
     required this._estado,
     required this._progresso,
-    ResponderPerguntaAgendaUsecase? responderAgenda,
-  }) : _criarUsecase = criar,
-       _responderAgenda = responderAgenda;
+    this._responderAgenda,
+  }) : _criarUsecase = criar;
 
   /// B3 — conectada e com a pergunta da agenda ainda sem resposta.
   bool get perguntaDaAgendaPendente {

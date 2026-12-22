@@ -17,14 +17,11 @@ final class AgendaDoCelular {
   final ResponderPerguntaAgendaUsecase _responder;
 
   const AgendaDoCelular({
-    required ListarConexoesComAgendaUsecase listar,
-    required SincronizarAgendaUsecase sincronizar,
-    required ContarAgendaUsecase contar,
-    required ResponderPerguntaAgendaUsecase responder,
-  }) : _listar = listar,
-       _sincronizar = sincronizar,
-       _contar = contar,
-       _responder = responder;
+    required this._listar,
+    required this._sincronizar,
+    required this._contar,
+    required this._responder,
+  });
 
   Future<ReturnSuccessOrError<List<ConexaoComAgenda>, ContatosError>>
   conexoes() => _listar(const ListarConexoesComAgendaParameters());
