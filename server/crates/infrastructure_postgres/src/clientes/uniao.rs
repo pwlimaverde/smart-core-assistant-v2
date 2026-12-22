@@ -1117,48 +1117,72 @@ pub async fn sugerir(
              SELECT id, telefone,
                     btrim(regexp_replace(texto_de_busca(nome_contato), '\\s+', ' ', 'g')) AS nome
                FROM oraculo_contato WHERE tenant_id = $1 AND excluido_em IS NULL),
-         nomes AS (
-             SELECT id, nome, COUNT(*) OVER (PARTITION BY nome) AS n FROM v WHERE nome <> ''),
-         emails AS (
-             SELECT v.id, v.nome, lower(btrim(e.email)) AS email,
-                    COUNT(*) OVER (PARTITION BY lower(btrim(e.email))) AS n
-               FROM oraculo_contato_email e JOIN v ON v.id = e.contato_id
-              WHERE e.tenant_id = $1),
+         -- As duplas saem de agrupamentos, e não de autojunções: logo depois de
+         -- uma importação grande o banco ainda não tem estatística, e a
+         -- autojunção virava uma varredura quadrática.
+         nomes AS MATERIALIZED (
+             SELECT nome, array_agg(id ORDER BY id) AS ids
+               FROM v WHERE nome <> ''
+              GROUP BY nome HAVING COUNT(*) BETWEEN 2 AND 20),
+         mesmo_nome AS MATERIALIZED (
+             SELECT n.nome, x.id AS a, y.id AS b
+               FROM nomes n
+              CROSS JOIN LATERAL unnest(n.ids) x(id)
+              CROSS JOIN LATERAL unnest(n.ids) y(id)
+              WHERE x.id < y.id),
+         emails AS MATERIALIZED (
+             SELECT array_agg(e.contato_id ORDER BY e.contato_id) AS ids
+               FROM oraculo_contato_email e
+              WHERE e.tenant_id = $1
+                AND EXISTS (SELECT 1 FROM oraculo_contato c
+                             WHERE c.tenant_id = $1 AND c.id = e.contato_id
+                               AND c.excluido_em IS NULL)
+              GROUP BY lower(btrim(e.email)) HAVING COUNT(*) BETWEEN 2 AND 20),
+         mesmo_email AS MATERIALIZED (
+             SELECT x.id AS a, y.id AS b,
+                    COALESCE((SELECT btrim(regexp_replace(
+                                     texto_de_busca(c.nome_contato), '\\s+', ' ', 'g'))
+                                FROM oraculo_contato c
+                               WHERE c.tenant_id = $1 AND c.id = x.id), '') AS nome_a,
+                    COALESCE((SELECT btrim(regexp_replace(
+                                     texto_de_busca(c.nome_contato), '\\s+', ' ', 'g'))
+                                FROM oraculo_contato c
+                               WHERE c.tenant_id = $1 AND c.id = y.id), '') AS nome_b
+               FROM emails m
+              CROSS JOIN LATERAL unnest(m.ids) x(id)
+              CROSS JOIN LATERAL unnest(m.ids) y(id)
+              WHERE x.id < y.id),
          achados (a, b, motivo, forte) AS (
              -- O número da coluna é de outro contato, na outra forma do celular.
-             SELECT LEAST(v.id, d.id), GREATEST(v.id, d.id), 'mesmo_numero', TRUE
+             SELECT LEAST(v.id, t.dono), GREATEST(v.id, t.dono), 'mesmo_numero', TRUE
                FROM v
-               JOIN oraculo_contato_telefone t
-                 ON t.tenant_id = $1 AND t.excluido_em IS NULL AND t.tipo = 'telefone'
-                AND telefone_chave(t.telefone) = telefone_chave(v.telefone)
-               JOIN v d ON d.id = t.contato_id
-              WHERE d.id <> v.id
+              CROSS JOIN LATERAL (
+                    SELECT t.contato_id AS dono FROM oraculo_contato_telefone t
+                     WHERE t.tenant_id = $1 AND t.excluido_em IS NULL AND t.tipo = 'telefone'
+                       AND telefone_chave(t.telefone) = telefone_chave(v.telefone)
+                     LIMIT 1) t
+              WHERE t.dono <> v.id
              UNION ALL
-             SELECT a.id, b.id, 'mesmo_nome_e_empresa', TRUE
-               FROM nomes a JOIN nomes b ON b.nome = a.nome AND a.id < b.id
-              WHERE a.n <= 20
-                AND EXISTS (SELECT 1 FROM oraculo_cliente_contatos x
+             SELECT m.a, m.b, 'mesmo_nome_e_empresa', TRUE
+               FROM mesmo_nome m
+              WHERE EXISTS (SELECT 1 FROM oraculo_cliente_contatos x
                               JOIN oraculo_cliente_contatos y
                                 ON y.tenant_id = x.tenant_id AND y.cliente_id = x.cliente_id
-                               AND y.contato_id = b.id
+                               AND y.contato_id = m.b
                               JOIN oraculo_cliente l
                                 ON l.tenant_id = x.tenant_id AND l.id = x.cliente_id
                                AND l.excluido_em IS NULL
-                             WHERE x.tenant_id = $1 AND x.contato_id = a.id)
+                             WHERE x.tenant_id = $1 AND x.contato_id = m.a)
              UNION ALL
              SELECT m.a, m.b,
                     CASE WHEN m.combinam THEN 'mesmo_email' ELSE 'mesmo_email_nome_diferente' END,
                     m.combinam
-               FROM (SELECT a.id AS a, b.id AS b,
-                            a.nome <> '' AND b.nome <> ''
-                            AND (strpos(a.nome || ' ', b.nome || ' ') = 1
-                                 OR strpos(b.nome || ' ', a.nome || ' ') = 1) AS combinam
-                       FROM emails a JOIN emails b ON b.email = a.email AND a.id < b.id
-                      WHERE a.n <= 20) m
+               FROM (SELECT a, b, nome_a <> '' AND nome_b <> ''
+                            AND (strpos(nome_a || ' ', nome_b || ' ') = 1
+                                 OR strpos(nome_b || ' ', nome_a || ' ') = 1) AS combinam
+                       FROM mesmo_email) m
              UNION ALL
-             SELECT a.id, b.id, 'mesmo_nome', FALSE
-               FROM nomes a JOIN nomes b ON b.nome = a.nome AND a.id < b.id
-              WHERE a.n <= 20 AND strpos(a.nome, ' ') > 0
+             SELECT a, b, 'mesmo_nome', FALSE FROM mesmo_nome WHERE strpos(nome, ' ') > 0
              UNION ALL
              SELECT p.contato_menor_id, p.contato_maior_id, 'mesma_' || p.origem, TRUE
                FROM contato_par p
@@ -1175,10 +1199,14 @@ pub async fn sugerir(
          escolhidas AS (
              SELECT d.*, GREATEST(ca.ultima_interacao, cb.ultima_interacao) AS recente
                FROM duplas d
-               JOIN oraculo_contato ca
-                 ON ca.tenant_id = $1 AND ca.id = d.a AND ca.excluido_em IS NULL
-               JOIN oraculo_contato cb
-                 ON cb.tenant_id = $1 AND cb.id = d.b AND cb.excluido_em IS NULL
+              CROSS JOIN LATERAL (
+                    SELECT c.ultima_interacao FROM oraculo_contato c
+                     WHERE c.tenant_id = $1 AND c.id = d.a AND c.excluido_em IS NULL
+                     LIMIT 1) ca
+              CROSS JOIN LATERAL (
+                    SELECT c.ultima_interacao FROM oraculo_contato c
+                     WHERE c.tenant_id = $1 AND c.id = d.b AND c.excluido_em IS NULL
+                     LIMIT 1) cb
               ORDER BY d.forte DESC, recente DESC, d.a, d.b
               LIMIT $2)
          SELECT (SELECT ",
