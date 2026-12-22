@@ -36,9 +36,8 @@ void main() {
   });
   setUp(() {
     client = _MockAdminClient();
-    when(
-      () => client.listMyContatos(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
+    when(() => client.listMyContatos(any()))
+        .thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
   });
   tearDown(() => getIt.reset());
 
@@ -98,6 +97,8 @@ void main() {
     bool aplicado = false,
     int novos = 3,
     int nomes = 1,
+    int numeros = 0,
+    int aRevisar = 0,
   }) => proto.ImportarContatosDeArquivoResponse(
     simulacao: simulacao,
     aplicado: aplicado,
@@ -110,7 +111,10 @@ void main() {
       nomesAAtualizar: nomes,
       semAlteracao: 1,
       semTelefone: 1,
-      aAplicar: novos + nomes,
+      aAplicar: novos + nomes + numeros,
+      numerosAAcrescentar: numeros,
+      aRevisar: aRevisar,
+      numerosIgnorados: aRevisar,
     ),
     erros: [proto.ErroDeLinha(linha: 7, motivo: 'telefone inválido')],
     totalErros: 1,
@@ -228,10 +232,34 @@ void main() {
       expect(find.text('Importar 6 contatos'), findsOneWidget);
     });
 
+    testWidgets('mostra números a acrescentar e cartões a revisar', (
+      tester,
+    ) async {
+      when(() => client.importarContatosDeArquivo(any()))
+          .thenAnswer((_) => respostaGrpc(previa(numeros: 2, aRevisar: 1)));
+      await montarDialogo(
+        tester,
+        DialogoImportarArquivo(
+          controller: controlador(),
+          nomeArquivo: 'agenda.vcf',
+          conteudo: Uint8List(4),
+        ),
+      );
+      expect(find.byKey(const ValueKey('importacao-numeros')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('importacao-a-revisar')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Números deixados de fora: 1 na lista branca.'),
+        findsOneWidget,
+      );
+      expect(find.text('Aplicar 6 alterações'), findsOneWidget);
+    });
+
     testWidgets('mudar uma opção refaz a prévia', (tester) async {
-      when(
-        () => client.importarContatosDeArquivo(any()),
-      ).thenAnswer((_) => respostaGrpc(previa()));
+      when(() => client.importarContatosDeArquivo(any()))
+          .thenAnswer((_) => respostaGrpc(previa()));
       await montarDialogo(
         tester,
         DialogoImportarArquivo(
@@ -365,9 +393,8 @@ void main() {
     });
 
     testWidgets('vCard vai sem as fotos', (tester) async {
-      when(
-        () => client.importarContatosDeArquivo(any()),
-      ).thenAnswer((_) => respostaGrpc(previa()));
+      when(() => client.importarContatosDeArquivo(any()))
+          .thenAnswer((_) => respostaGrpc(previa()));
       const vcf = 'BEGIN:VCARD\nFN:Ana\nPHOTO:AAAA\n BBBB\nTEL:1\nEND:VCARD\n';
       await abrir(
         tester,
@@ -378,9 +405,9 @@ void main() {
         ),
       );
       final enviado =
-          verify(
-                () => client.importarContatosDeArquivo(captureAny()),
-              ).captured.single
+          verify(() => client.importarContatosDeArquivo(captureAny()))
+                  .captured
+                  .single
               as proto.ImportarContatosDeArquivoRequest;
       expect(utf8.decode(enviado.conteudo), isNot(contains('PHOTO')));
     });
@@ -413,6 +440,8 @@ void main() {
                 gatilho: 'arquivo',
                 criados: 4,
                 removiveis: desfeito ? 0 : 4,
+                numeros: 2,
+                numerosRemoviveis: desfeito ? 0 : 1,
                 desfeita: desfeito,
                 podeDesfazer: !desfeito,
               ),
@@ -423,7 +452,10 @@ void main() {
       when(() => client.desfazerImportacaoDeContatos(any())).thenAnswer((_) {
         desfeito = true;
         return respostaGrpc(
-          proto.DesfazerImportacaoDeContatosResponse(removidos: 4),
+          proto.DesfazerImportacaoDeContatosResponse(
+            removidos: 4,
+            numerosRemovidos: 1,
+          ),
         );
       });
       await montarDialogo(
@@ -443,12 +475,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final pedido =
-          verify(
-                () => client.desfazerImportacaoDeContatos(captureAny()),
-              ).captured.single
+          verify(() => client.desfazerImportacaoDeContatos(captureAny()))
+                  .captured
+                  .single
               as proto.DesfazerImportacaoDeContatosRequest;
       expect(pedido.importacaoId, 1);
-      expect(find.text('4 contatos removidos.'), findsOneWidget);
+      expect(
+        find.text('4 contatos removidos, números tirados: 1.'),
+        findsOneWidget,
+      );
     });
   });
 

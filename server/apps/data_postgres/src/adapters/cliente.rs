@@ -591,16 +591,29 @@ impl ClienteStore for PgClienteStore {
         itens: Vec<domain_contatos::ItemDeAgenda>,
         pedido: infrastructure_postgres::clientes::importacao::PedidoDeImportacao,
     ) -> Result<infrastructure_postgres::clientes::importacao::DesfechoImportacao, DbError> {
-        let ctx = ctx.clone();
-        let tenant_id = ctx.tenant_id;
-        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let desfecho = infrastructure_postgres::clientes::importacao::aplicar_itens(
-                &mut tx, &ctx, &fonte, &itens, pedido,
-            )
-            .await?;
-            Ok((desfecho, tx))
-        })
-        .await
+        let aplicar = |pedido| {
+            let (ctx, fonte, itens) = (ctx.clone(), fonte.clone(), itens.clone());
+            run_in_tenant_transaction(&self.pool, ctx.tenant_id, move |mut tx| async move {
+                let desfecho = infrastructure_postgres::clientes::importacao::aplicar_itens(
+                    &mut tx, &ctx, &fonte, &itens, pedido,
+                )
+                .await?;
+                Ok((desfecho, tx))
+            })
+        };
+        match aplicar(pedido).await {
+            // Uma mensagem criou um dos números no meio do lote e nada foi
+            // gravado. Sem `esperado`, a segunda passada só conta e devolve
+            // `Divergente`: a tela mostra a prévia nova.
+            Err(e) if e.foi_corrida() && !pedido.simulacao => {
+                let recontar = infrastructure_postgres::clientes::importacao::PedidoDeImportacao {
+                    esperado: None,
+                    ..pedido
+                };
+                aplicar(recontar).await
+            }
+            desfecho => desfecho,
+        }
     }
 
     async fn listar_importacoes_de_contatos(

@@ -8,7 +8,8 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, unused_import
+// ignore_for_file: non_constant_identifier_names
+// ignore_for_file: unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -4862,6 +4863,35 @@ const ContagensDeImportacao$json = {
     {'1': 'grupos_e_outros', '3': 10, '4': 1, '5': 5, '10': 'gruposEOutros'},
     {'1': 'acima_do_teto', '3': 11, '4': 1, '5': 5, '10': 'acimaDoTeto'},
     {'1': 'a_aplicar', '3': 12, '4': 1, '5': 5, '10': 'aAplicar'},
+    {
+      '1': 'numeros_a_acrescentar',
+      '3': 13,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosAAcrescentar'
+    },
+    {'1': 'a_revisar', '3': 14, '4': 1, '5': 5, '10': 'aRevisar'},
+    {
+      '1': 'numeros_ignorados',
+      '3': 15,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosIgnorados'
+    },
+    {
+      '1': 'numeros_de_excluidos',
+      '3': 16,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosDeExcluidos'
+    },
+    {
+      '1': 'numeros_alem_do_limite',
+      '3': 17,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosAlemDoLimite'
+    },
   ],
 };
 
@@ -4875,7 +4905,11 @@ final $typed_data.Uint8List contagensDeImportacaoDescriptor = $convert.base64Dec
     '1ub21lc19kZV9jbGllbnRlc19hX2F0dWFsaXphchgIIAEoBVIZbm9tZXNEZUNsaWVudGVzQUF0'
     'dWFsaXphchIpChFzb19ub21lX2RlX3BlcmZpbBgJIAEoBVIOc29Ob21lRGVQZXJmaWwSJgoPZ3'
     'J1cG9zX2Vfb3V0cm9zGAogASgFUg1ncnVwb3NFT3V0cm9zEiIKDWFjaW1hX2RvX3RldG8YCyAB'
-    'KAVSC2FjaW1hRG9UZXRvEhsKCWFfYXBsaWNhchgMIAEoBVIIYUFwbGljYXI=');
+    'KAVSC2FjaW1hRG9UZXRvEhsKCWFfYXBsaWNhchgMIAEoBVIIYUFwbGljYXISMgoVbnVtZXJvc1'
+    '9hX2FjcmVzY2VudGFyGA0gASgFUhNudW1lcm9zQUFjcmVzY2VudGFyEhsKCWFfcmV2aXNhchgO'
+    'IAEoBVIIYVJldmlzYXISKwoRbnVtZXJvc19pZ25vcmFkb3MYDyABKAVSEG51bWVyb3NJZ25vcm'
+    'Fkb3MSMAoUbnVtZXJvc19kZV9leGNsdWlkb3MYECABKAVSEm51bWVyb3NEZUV4Y2x1aWRvcxIz'
+    'ChZudW1lcm9zX2FsZW1fZG9fbGltaXRlGBEgASgFUhNudW1lcm9zQWxlbURvTGltaXRl');
 
 @$core.Deprecated('Use erroDeLinhaDescriptor instead')
 const ErroDeLinha$json = {
@@ -5114,6 +5148,14 @@ const ImportacaoDeContatos$json = {
     {'1': 'removiveis', '3': 7, '4': 1, '5': 5, '10': 'removiveis'},
     {'1': 'desfeita', '3': 8, '4': 1, '5': 8, '10': 'desfeita'},
     {'1': 'pode_desfazer', '3': 9, '4': 1, '5': 8, '10': 'podeDesfazer'},
+    {'1': 'numeros', '3': 10, '4': 1, '5': 5, '10': 'numeros'},
+    {
+      '1': 'numeros_removiveis',
+      '3': 11,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosRemoviveis'
+    },
   ],
 };
 
@@ -5123,7 +5165,9 @@ final $typed_data.Uint8List importacaoDeContatosDescriptor = $convert.base64Deco
     'gDUghjcmlhZG9FbRIWCgZvcmlnZW0YAyABKAlSBm9yaWdlbRIYCgdnYXRpbGhvGAQgASgJUgdn'
     'YXRpbGhvEhgKB2NyaWFkb3MYBSABKAVSB2NyaWFkb3MSHgoKcmVub21lYWRvcxgGIAEoBVIKcm'
     'Vub21lYWRvcxIeCgpyZW1vdml2ZWlzGAcgASgFUgpyZW1vdml2ZWlzEhoKCGRlc2ZlaXRhGAgg'
-    'ASgIUghkZXNmZWl0YRIjCg1wb2RlX2Rlc2ZhemVyGAkgASgIUgxwb2RlRGVzZmF6ZXI=');
+    'ASgIUghkZXNmZWl0YRIjCg1wb2RlX2Rlc2ZhemVyGAkgASgIUgxwb2RlRGVzZmF6ZXISGAoHbn'
+    'VtZXJvcxgKIAEoBVIHbnVtZXJvcxItChJudW1lcm9zX3JlbW92aXZlaXMYCyABKAVSEW51bWVy'
+    'b3NSZW1vdml2ZWlz');
 
 @$core.Deprecated('Use listarImportacoesDeContatosResponseDescriptor instead')
 const ListarImportacoesDeContatosResponse$json = {
@@ -5166,6 +5210,13 @@ const DesfazerImportacaoDeContatosResponse$json = {
   '2': [
     {'1': 'removidos', '3': 1, '4': 1, '5': 5, '10': 'removidos'},
     {'1': 'mantidos', '3': 2, '4': 1, '5': 5, '10': 'mantidos'},
+    {
+      '1': 'numeros_removidos',
+      '3': 3,
+      '4': 1,
+      '5': 5,
+      '10': 'numerosRemovidos'
+    },
   ],
 };
 
@@ -5173,7 +5224,8 @@ const DesfazerImportacaoDeContatosResponse$json = {
 final $typed_data.Uint8List desfazerImportacaoDeContatosResponseDescriptor =
     $convert.base64Decode(
         'CiREZXNmYXplckltcG9ydGFjYW9EZUNvbnRhdG9zUmVzcG9uc2USHAoJcmVtb3ZpZG9zGAEgAS'
-        'gFUglyZW1vdmlkb3MSGgoIbWFudGlkb3MYAiABKAVSCG1hbnRpZG9z');
+        'gFUglyZW1vdmlkb3MSGgoIbWFudGlkb3MYAiABKAVSCG1hbnRpZG9zEisKEW51bWVyb3NfcmVt'
+        'b3ZpZG9zGAMgASgFUhBudW1lcm9zUmVtb3ZpZG9z');
 
 @$core.Deprecated('Use definirListaBrancaDoContatoRequestDescriptor instead')
 const DefinirListaBrancaDoContatoRequest$json = {

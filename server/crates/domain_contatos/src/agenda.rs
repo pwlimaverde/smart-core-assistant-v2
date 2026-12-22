@@ -74,7 +74,7 @@ pub fn filtrar(brutos: &[ItemBruto]) -> AgendaFiltrada {
             saida.sem_telefone += 1;
             continue;
         }
-        saida.itens.push(ItemDeAgenda { telefone, nome });
+        saida.itens.push(ItemDeAgenda::de_um_numero(telefone, nome));
     }
     saida
 }
@@ -129,18 +129,9 @@ mod tests {
         assert_eq!(
             f.itens,
             vec![
-                ItemDeAgenda {
-                    telefone: "5500000000001".into(),
-                    nome: "Ana Souza".into()
-                },
-                ItemDeAgenda {
-                    telefone: "5500000000002".into(),
-                    nome: "Bia".into()
-                },
-                ItemDeAgenda {
-                    telefone: "5500000000003".into(),
-                    nome: "Caio".into()
-                },
+                ItemDeAgenda::de_um_numero("5500000000001".into(), "Ana Souza".into()),
+                ItemDeAgenda::de_um_numero("5500000000002".into(), "Bia".into()),
+                ItemDeAgenda::de_um_numero("5500000000003".into(), "Caio".into()),
             ]
         );
         assert_eq!(f.so_nome_de_perfil, 2);

@@ -414,6 +414,11 @@ ContagensImportacao contagensDoProto(proto.ContagensDeImportacao c) =>
       gruposEOutros: c.gruposEOutros,
       acimaDoTeto: c.acimaDoTeto,
       aAplicar: c.aAplicar,
+      numerosAAcrescentar: c.numerosAAcrescentar,
+      aRevisar: c.aRevisar,
+      numerosIgnorados: c.numerosIgnorados,
+      numerosDeExcluidos: c.numerosDeExcluidos,
+      numerosAlemDoLimite: c.numerosAlemDoLimite,
     );
 
 /// D2 — prévia ou confirmação de um arquivo `.vcf`/`.csv`.
@@ -501,6 +506,8 @@ final class ListarImportacoesDatasource
           criados: l.criados,
           renomeados: l.renomeados,
           removiveis: l.removiveis,
+          numeros: l.numeros,
+          numerosRemoviveis: l.numerosRemoviveis,
           desfeita: l.desfeita,
           podeDesfazer: l.podeDesfazer,
         ),
@@ -530,6 +537,7 @@ final class DesfazerImportacaoDatasource
     return ResultadoDesfazer(
       removidos: resp.removidos,
       mantidos: resp.mantidos,
+      numerosRemovidos: resp.numerosRemovidos,
     );
   }
 }

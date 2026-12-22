@@ -57,7 +57,8 @@ class _DialogoImportacoesState extends State<DialogoImportacoes> {
         title: const Text('Desfazer importação'),
         content: Text(
           'Apagar os ${lote.removiveis} contatos criados por este lote que '
-          'nunca conversaram, não são de cliente e não estão na lista branca? '
+          'nunca conversaram, não são de cliente e não estão na lista branca'
+          '${lote.numerosRemoviveis > 0 ? ', e tirar os ${lote.numerosRemoviveis} números que ele acrescentou a outros contatos' : ''}? '
           'Nomes atualizados não voltam.',
         ),
         actions: [
@@ -85,6 +86,7 @@ class _DialogoImportacoesState extends State<DialogoImportacoes> {
           SnackBar(
             content: Text(
               '${value.removidos} contatos removidos'
+              '${value.numerosRemovidos > 0 ? ', números tirados: ${value.numerosRemovidos}' : ''}'
               '${value.mantidos > 0 ? '; ${value.mantidos} ficaram (já em uso)' : ''}.',
             ),
           ),
@@ -141,14 +143,15 @@ class _DialogoImportacoesState extends State<DialogoImportacoes> {
             : lote.soRenomeou
             ? 'Este lote só atualizou nomes'
             : lote.podeDesfazer
-            ? '${lote.removiveis} podem ser desfeitos'
+            ? '${lote.removiveis + lote.numerosRemoviveis} podem ser desfeitos'
             : 'Nada a desfazer';
         return ListTile(
           key: ValueKey('lote-${lote.id}'),
           contentPadding: EdgeInsets.zero,
           title: Text('$fonte · $data'),
           subtitle: Text(
-            '${lote.criados} criados, ${lote.renomeados} nomes atualizados · '
+            '${lote.criados} criados, ${lote.renomeados} nomes atualizados'
+            '${lote.numeros > 0 ? ', ${lote.numeros} números acrescentados' : ''} · '
             '$situacao',
             style: estilo,
           ),

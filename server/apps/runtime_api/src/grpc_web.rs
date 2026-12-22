@@ -7309,7 +7309,7 @@ impl AdminService for AdminFacade {
     /// D1 (plano 44) — importar um arquivo `.vcf` ou `.csv`.
     ///
     /// A borda lê e normaliza o arquivo (puro, `domain_contatos`) e manda ao
-    /// `data_postgres` só a lista `{telefone, nome}`. O arquivo vive só na
+    /// `data_postgres` só a lista `{nome, numeros}`. O arquivo vive só na
     /// memória desta chamada: não vai para banco, disco, bucket, cache, log
     /// nem span (nem o nome dele). Prévia e confirmação sem estado: a
     /// confirmação reenvia o arquivo, e hash diferente do da prévia vira
@@ -7358,7 +7358,7 @@ impl AdminService for AdminFacade {
             domain_contatos::planilha::LeituraCsv::Lida(l) => l,
         };
         span.record("registros", lida.registros);
-        if lida.itens.len() > domain_contatos::TETO_REGISTROS {
+        if lida.numeros() > domain_contatos::TETO_REGISTROS {
             return Err(Status::invalid_argument(format!(
                 "o arquivo tem mais de {} números: divida o arquivo",
                 domain_contatos::TETO_REGISTROS
@@ -7370,7 +7370,20 @@ impl AdminService for AdminFacade {
         let itens: Vec<serde_json::Value> = lida
             .itens
             .iter()
-            .map(|i| serde_json::json!({ "telefone": i.telefone, "nome": i.nome }))
+            .map(|i| {
+                let numeros: Vec<serde_json::Value> = i
+                    .numeros
+                    .iter()
+                    .map(|n| {
+                        serde_json::json!({
+                            "telefone": n.telefone,
+                            "rotulo": n.rotulo,
+                            "preferido": n.preferido,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({ "nome": i.nome, "numeros": numeros })
+            })
             .collect();
         let mut payload = serde_json::json!({
             "fonte": { "tipo": "arquivo", "formato": leitura.formato, "conteudo_sha256": sha },
@@ -7421,7 +7434,7 @@ impl AdminService for AdminFacade {
             colunas: Vec::new(),
             amostra: Vec::new(),
             registros_no_arquivo: n(lida.registros),
-            numeros_gerados: i32::try_from(lida.itens.len()).unwrap_or(i32::MAX),
+            numeros_gerados: i32::try_from(lida.numeros()).unwrap_or(i32::MAX),
         }))
     }
 
@@ -7485,6 +7498,7 @@ impl AdminService for AdminFacade {
         Ok(Response::new(q::DesfazerImportacaoDeContatosResponse {
             removidos: n("removidos"),
             mantidos: n("mantidos"),
+            numeros_removidos: n("numeros_removidos"),
         }))
     }
 
@@ -13403,6 +13417,11 @@ fn contagens_de_importacao_do_json(corpo: &serde_json::Value) -> q::ContagensDeI
         so_nome_de_perfil: n("so_nome_de_perfil"),
         grupos_e_outros: n("grupos_e_outros"),
         acima_do_teto: n("acima_do_teto"),
+        numeros_a_acrescentar: n("numeros_a_acrescentar"),
+        a_revisar: n("a_revisar"),
+        numeros_ignorados: n("numeros_ignorados"),
+        numeros_de_excluidos: n("numeros_de_excluidos"),
+        numeros_alem_do_limite: n("numeros_alem_do_limite"),
         a_aplicar: corpo.get("a_aplicar").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
     }
 }
@@ -13430,6 +13449,8 @@ fn importacao_do_json(v: &serde_json::Value) -> q::ImportacaoDeContatos {
         criados: n("criados"),
         renomeados: n("renomeados"),
         removiveis: n("removiveis"),
+        numeros: n("numeros"),
+        numeros_removiveis: n("numeros_removiveis"),
         desfeita: b("desfeita"),
         pode_desfazer: b("pode_desfazer"),
     }

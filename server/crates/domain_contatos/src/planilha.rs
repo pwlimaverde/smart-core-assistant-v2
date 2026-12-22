@@ -10,11 +10,13 @@
 //!   mapeamento;
 //! - célula com vários números separados por ` ::: ` (padrão do Google) é
 //!   dividida;
+//! - o tipo do número vem da coluna de tipo ao lado ("Phone 1 - Type") ou do
+//!   próprio cabeçalho ("Business Phone"); fax fica de fora;
 //! - e-mail e qualquer outra coluna são descartados (minimização);
 //! - fórmula (`=HYPERLINK(...)`) é texto: nada é avaliado (D-D11).
 
-use crate::leitura::{Coletor, Leitura};
-use crate::texto;
+use crate::leitura::{Coletor, Leitura, NumeroBruto};
+use crate::{numero, texto};
 
 /// Quantas linhas de amostra voltam quando é preciso escolher as colunas.
 pub const LINHAS_DE_AMOSTRA: usize = 3;
@@ -119,13 +121,54 @@ fn recortar(celula: &str) -> String {
         .collect()
 }
 
-/// Os números de uma célula: o Google junta vários com ` ::: `.
-fn numeros_da_celula(celula: &str) -> impl Iterator<Item = String> + '_ {
+/// Os números de uma célula (o Google junta vários com ` ::: `), com o tipo da
+/// coluna ao lado; sem ele, o do cabeçalho.
+fn numeros_da_celula(celula: &str, tipo: &str, cabecalho: &str) -> Vec<NumeroBruto> {
+    let tipo = texto::normalizar_rotulo(tipo);
+    if tipo.contains("fax") {
+        return Vec::new();
+    }
+    let rotulo = numero::rotulo_do_texto(&tipo)
+        .or_else(|| (!tipo.is_empty()).then_some("outro"))
+        .or_else(|| numero::rotulo_do_texto(&texto::normalizar_rotulo(cabecalho)));
     celula
         .split(":::")
         .map(str::trim)
         .filter(|t| !t.is_empty())
-        .map(str::to_string)
+        .enumerate()
+        .map(|(i, t)| NumeroBruto {
+            texto: t.to_string(),
+            rotulo,
+            // O Google marca o principal com `* ` no tipo.
+            preferido: i == 0 && tipo.starts_with('*'),
+        })
+        .collect()
+}
+
+/// O cabeçalho sem as palavras que separam o número do tipo dele: "Phone 1 -
+/// Type" e "Phone 1 - Value" ficam iguais.
+fn raiz_do_cabecalho(cabecalho: &str) -> String {
+    texto::normalizar_rotulo(cabecalho)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| {
+            !p.is_empty()
+                && !["type", "tipo", "label", "rotulo", "value", "valor", "de"].contains(p)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A coluna que diz o tipo do número da coluna `telefone`, se houver.
+fn coluna_do_tipo(cabecalho: &[String], telefone: usize) -> Option<usize> {
+    let raiz = raiz_do_cabecalho(cabecalho.get(telefone)?);
+    cabecalho.iter().enumerate().position(|(i, c)| {
+        let nome = texto::normalizar_rotulo(c);
+        i != telefone
+            && ["type", "tipo", "label", "rotulo"]
+                .iter()
+                .any(|p| nome.contains(p))
+            && raiz_do_cabecalho(c) == raiz
+    })
 }
 
 fn celula(celulas: &[String], indice: usize) -> &str {
@@ -145,7 +188,11 @@ fn ler_pelo_cabecalho(registros: &[(u32, Vec<String>)], papeis: &[Papel]) -> Lei
     let primeiro = indices(Papel::Primeiro);
     let meio = indices(Papel::Meio);
     let sobrenome = indices(Papel::Sobrenome);
-    let telefones = indices(Papel::Telefone);
+    let cabecalho: &[String] = registros.first().map(|(_, c)| c.as_slice()).unwrap_or(&[]);
+    let telefones: Vec<(usize, Option<usize>)> = indices(Papel::Telefone)
+        .into_iter()
+        .map(|i| (i, coluna_do_tipo(cabecalho, i)))
+        .collect();
     // "Nome" + "Sobrenome" sem "Primeiro nome": o "Nome" é o primeiro nome
     // (exportação traduzida do Google).
     let nome_e_primeiro = primeiro.is_empty() && !sobrenome.is_empty();
@@ -179,9 +226,15 @@ fn ler_pelo_cabecalho(registros: &[(u32, Vec<String>)], papeis: &[Papel]) -> Lei
         } else {
             composto
         };
-        let numeros: Vec<String> = telefones
+        let numeros: Vec<NumeroBruto> = telefones
             .iter()
-            .flat_map(|&i| numeros_da_celula(celula(celulas, i)))
+            .flat_map(|&(i, tipo)| {
+                numeros_da_celula(
+                    celula(celulas, i),
+                    tipo.map(|t| celula(celulas, t)).unwrap_or(""),
+                    celula(cabecalho, i),
+                )
+            })
             .collect();
         coletor.registro(*linha, &nome_do_registro, &numeros);
     }
@@ -195,10 +248,10 @@ fn ler_pelo_mapeamento(registros: &[(u32, Vec<String>)], m: &Mapeamento) -> Leit
         .iter()
         .filter_map(|&i| indice(i))
         .collect();
-    let numeros_de = |celulas: &[String]| -> Vec<String> {
+    let numeros_de = |celulas: &[String]| -> Vec<NumeroBruto> {
         telefones
             .iter()
-            .flat_map(|&i| numeros_da_celula(celula(celulas, i)))
+            .flat_map(|&i| numeros_da_celula(celula(celulas, i), "", ""))
             .collect()
     };
     // A primeira linha é cabeçalho quando nenhuma das colunas de telefone
@@ -206,7 +259,7 @@ fn ler_pelo_mapeamento(registros: &[(u32, Vec<String>)], m: &Mapeamento) -> Leit
     let pula_primeira = registros.first().is_some_and(|(_, celulas)| {
         !numeros_de(celulas)
             .iter()
-            .any(|n| crate::telefone_br::do_texto(n).is_some())
+            .any(|n| crate::telefone_br::do_texto(&n.texto).is_some())
     });
 
     let mut coletor = Coletor::default();
@@ -313,7 +366,11 @@ mod tests {
     fn pares(l: &Leitura) -> Vec<(String, String)> {
         l.itens
             .iter()
-            .map(|i| (i.nome.clone(), i.telefone.clone()))
+            .flat_map(|i| {
+                i.numeros
+                    .iter()
+                    .map(|n| (i.nome.clone(), n.telefone.clone()))
+            })
             .collect()
     }
 
@@ -371,6 +428,26 @@ Ana,Paula,Souza,ana@exemplo.com,Mobile,+55 11 98765-0006 ::: +55 11 3333-0007,\n
                 ("Ana Paula Souza".into(), "551133330007".into()),
             ]
         );
+    }
+
+    #[test]
+    fn tipo_pela_coluna_ao_lado_e_pelo_cabecalho() {
+        let csv = "Name,Phone 1 - Label,Phone 1 - Value,Phone 2 - Label,Phone 2 - Value,Phone 3 - Label,Phone 3 - Value\n\
+Ana,Work,11 3333-0001,* Mobile,11987650002,Work Fax,11 3333-0003\n";
+        let l = lida(ler_csv(csv.as_bytes(), None));
+        assert_eq!(l.itens.len(), 1);
+        assert_eq!(
+            l.itens[0]
+                .numeros
+                .iter()
+                .map(|n| (n.rotulo, n.preferido))
+                .collect::<Vec<_>>(),
+            vec![("trabalho", false), ("celular", true)]
+        );
+        let csv = "Nome;Telefone comercial;Celular\nBia;11 3333-0004;11987650005\n";
+        let l = lida(ler_csv(csv.as_bytes(), None));
+        assert_eq!(l.itens[0].numeros[0].rotulo, "trabalho");
+        assert_eq!(l.itens[0].numeros[1].rotulo, "celular");
     }
 
     #[test]

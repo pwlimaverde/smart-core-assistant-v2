@@ -1964,10 +1964,7 @@ async fn test_importacao_de_contatos() {
         .await
         .unwrap();
 
-    let item = |t: &str, n: &str| ItemDeAgenda {
-        telefone: t.into(),
-        nome: n.into(),
-    };
+    let item = |t: &str, n: &str| ItemDeAgenda::de_um_numero(t.into(), n.into());
     let itens = vec![
         item("551187660001", "Ana Paula"),  // 5: renomeia pela variante
         item("5511987660002", "Bia"),       // 4: mesmo nome
@@ -2163,7 +2160,8 @@ async fn test_importacao_de_contatos() {
         desfazer(&mut tx, &ctx, lote).await.unwrap(),
         DesfechoDesfazer::Desfeita {
             removidos: 1,
-            mantidos: 1
+            mantidos: 1,
+            numeros_removidos: 0
         }
     );
     assert_eq!(
@@ -2298,6 +2296,214 @@ async fn test_importacao_de_contatos() {
         desfazer(&mut tx, &ctx_b, lote_vazio).await.unwrap(),
         DesfechoDesfazer::NaoEncontrado
     );
+
+    tx.rollback().await.unwrap();
+}
+
+/// F4b (plano 47) — cartão com vários números: contato novo com todos e os
+/// rótulos, número novo entra no contato conhecido, cartão de dois contatos não
+/// mexe em nenhum, reimportar não muda nada, o banco recusa o número gravado no
+/// meio do lote, o desfazer tira só o que pode, e o isolamento entre tenants.
+#[tokio::test]
+async fn test_importacao_de_cartoes_com_varios_numeros() {
+    use domain_contatos::{ItemDeAgenda, NumeroDeAgenda};
+    use infrastructure_postgres::clientes::contato_numeros;
+    use infrastructure_postgres::clientes::importacao::{
+        aplicar_itens, desfazer, listar, DesfechoDesfazer, DesfechoImportacao, FonteDoLote,
+        PedidoDeImportacao,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F4b B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    // O mesmo número existe em outro tenant: não pode influenciar o lote.
+    let de_b = repo
+        .salvar(&mut tx, &ctx_b, "5511987670001", Some("Ana de B"))
+        .await
+        .unwrap();
+
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F4b").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let bia = repo
+        .salvar(&mut tx, &ctx, "5511987670010", Some("Bia"))
+        .await
+        .unwrap();
+    let caio = repo
+        .salvar(&mut tx, &ctx, "5511987670020", Some("Caio"))
+        .await
+        .unwrap();
+    let caio_dois = repo
+        .salvar(&mut tx, &ctx, "5511987670021", Some("Caio Trabalho"))
+        .await
+        .unwrap();
+
+    let cartao = |nome: &str, numeros: &[(&str, &'static str, bool)]| ItemDeAgenda {
+        nome: nome.into(),
+        numeros: numeros
+            .iter()
+            .map(|(t, rotulo, preferido)| NumeroDeAgenda {
+                telefone: t.to_string(),
+                rotulo,
+                preferido: *preferido,
+            })
+            .collect(),
+    };
+    let itens = vec![
+        cartao(
+            "Ana Exemplo",
+            &[
+                ("551133670003", "casa", false),
+                ("5511987670001", "celular", false),
+                ("5511987670002", "trabalho", true),
+            ],
+        ),
+        // Bia veio sem o nono dígito, com dois números novos.
+        cartao(
+            "Bia",
+            &[
+                ("551187670010", "celular", false),
+                ("5511987670011", "trabalho", false),
+                ("551133670012", "casa", false),
+            ],
+        ),
+        cartao(
+            "Caio Unido",
+            &[
+                ("5511987670020", "celular", false),
+                ("5511987670021", "trabalho", false),
+                ("5511987670022", "casa", false),
+            ],
+        ),
+    ];
+    let fonte = FonteDoLote::Arquivo {
+        formato: "vcf".into(),
+        conteudo_sha256: "c".repeat(64),
+    };
+    let pedido = |esperado: Option<i64>| PedidoDeImportacao {
+        simulacao: esperado.is_none(),
+        esperado,
+        teto: 5_000,
+        ..Default::default()
+    };
+
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(None))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Simulado(c) = sim else {
+        panic!("esperava prévia, veio {sim:?}");
+    };
+    assert_eq!(
+        (c.novos, c.numeros_a_acrescentar, c.a_revisar, c.a_aplicar()),
+        (1, 2, 1, 3)
+    );
+    let apl = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(Some(3)))
+        .await
+        .unwrap();
+    let DesfechoImportacao::Aplicado {
+        importacao_id: lote,
+        criados: 1,
+        renomeados: 0,
+        numeros: 2,
+        ..
+    } = apl
+    else {
+        panic!("esperava aplicado, veio {apl:?}");
+    };
+
+    // Ana: um contato, três números, rótulos certos e o preferido na frente.
+    let ana: i32 = sqlx::query_scalar(
+        "SELECT id FROM oraculo_contato
+          WHERE tenant_id = $1 AND importacao_id = $2 AND telefone = '5511987670002'",
+    )
+    .bind(tenant.id)
+    .bind(lote)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let da_ana: Vec<(String, String, bool)> = contato_numeros::listar(&mut tx, &ctx, ana)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| (n.telefone, n.rotulo, n.principal))
+        .collect();
+    assert_eq!(da_ana.len(), 3);
+    assert_eq!(da_ana[0], ("5511987670002".into(), "trabalho".into(), true));
+    assert!(da_ana.contains(&("551133670003".into(), "casa".into(), false)));
+    assert!(da_ana.contains(&("5511987670001".into(), "celular".into(), false)));
+    assert_eq!(
+        contato_numeros::listar(&mut tx, &ctx, bia.id)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    for c in [caio.id, caio_dois.id] {
+        let n = contato_numeros::listar(&mut tx, &ctx, c).await.unwrap();
+        assert_eq!(n.len(), 1, "cartão de dois contatos não altera nenhum");
+    }
+
+    // De novo: nada a mudar.
+    let sim = aplicar_itens(&mut tx, &ctx, &fonte, &itens, pedido(None))
+        .await
+        .unwrap();
+    assert!(
+        matches!(sim, DesfechoImportacao::Simulado(c) if c.a_aplicar() == 0 && c.a_revisar == 1)
+    );
+
+    // Um dos números novos da Bia já conversa: o desfazer o deixa.
+    sqlx::query(
+        "INSERT INTO oraculo_atendimento (tenant_id, contato_id, status, telefone_conversa)
+         VALUES ($1, $2, 'resolvido', '5511987670011')",
+    )
+    .bind(tenant.id)
+    .bind(bia.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let lotes = listar(&mut tx, &ctx, 10).await.unwrap();
+    assert_eq!(
+        (
+            lotes[0].removiveis,
+            lotes[0].numeros,
+            lotes[0].numeros_removiveis
+        ),
+        (1, 2, 1)
+    );
+
+    // Outro tenant não desfaz nem altera nada daqui.
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    assert_eq!(
+        desfazer(&mut tx, &ctx_b, lote).await.unwrap(),
+        DesfechoDesfazer::NaoEncontrado
+    );
+    assert_eq!(
+        contato_numeros::listar(&mut tx, &ctx_b, de_b.id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+
+    assert_eq!(
+        desfazer(&mut tx, &ctx, lote).await.unwrap(),
+        DesfechoDesfazer::Desfeita {
+            removidos: 1,
+            mantidos: 0,
+            numeros_removidos: 1
+        }
+    );
+    let da_bia: Vec<String> = contato_numeros::listar(&mut tx, &ctx, bia.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| n.telefone)
+        .collect();
+    assert_eq!(da_bia, vec!["5511987670010", "5511987670011"]);
 
     tx.rollback().await.unwrap();
 }

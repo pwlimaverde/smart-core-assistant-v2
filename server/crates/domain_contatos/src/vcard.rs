@@ -12,7 +12,7 @@
 //! - propriedade desconhecida vira aviso contado; `PHOTO`, `LOGO` e `SOUND`
 //!   são ignoradas sem aviso.
 
-use crate::leitura::{Coletor, Leitura};
+use crate::leitura::{Coletor, Leitura, NumeroBruto};
 use crate::texto;
 
 /// Lê o conteúdo de um arquivo vCard.
@@ -195,6 +195,28 @@ impl Propriedade {
         self.parametros.iter().any(|p| p.contains("FAX"))
     }
 
+    /// Os tipos declarados: `CELL` solto (2.1), `TYPE=CELL,VOICE` (3.0) ou
+    /// `TYPE="cell,voice"` (4.0).
+    fn tipos(&self) -> impl Iterator<Item = &str> {
+        self.parametros
+            .iter()
+            .flat_map(|p| p.strip_prefix("TYPE=").unwrap_or(p).split(','))
+            .map(|t| t.trim_matches(|c: char| c == '"' || c.is_whitespace()))
+    }
+
+    /// O rótulo do telefone. `CELL` vale mais: "celular do trabalho" é celular.
+    fn rotulo(&self) -> Option<&'static str> {
+        [("CELL", "celular"), ("WORK", "trabalho"), ("HOME", "casa")]
+            .into_iter()
+            .find(|(tipo, _)| self.tipos().any(|t| t == *tipo))
+            .map(|(_, rotulo)| rotulo)
+    }
+
+    /// `PREF` (2.1 e 3.0) ou `PREF=1` (4.0).
+    fn preferido(&self) -> bool {
+        self.tipos().any(|t| t == "PREF" || t == "PREF=1")
+    }
+
     /// O valor já decodificado (quoted-printable e charset), sem os escapes.
     fn valor(&self) -> String {
         if self.quoted_printable() {
@@ -251,7 +273,7 @@ struct Cartao {
     linha: u32,
     nome_formatado: Option<String>,
     nome_estruturado: Option<String>,
-    telefones: Vec<String>,
+    telefones: Vec<NumeroBruto>,
 }
 
 impl Cartao {
@@ -298,7 +320,11 @@ impl Cartao {
                     .unwrap_or(valor);
                 let numero = sem_uri.split(';').next().unwrap_or(sem_uri).trim();
                 if !numero.is_empty() {
-                    self.telefones.push(numero.to_string());
+                    self.telefones.push(NumeroBruto {
+                        texto: numero.to_string(),
+                        rotulo: prop.rotulo(),
+                        preferido: prop.preferido(),
+                    });
                 }
             }
             nome if nome.starts_with("X-") || CONHECIDAS.contains(&nome) => {}
@@ -322,7 +348,11 @@ mod tests {
     fn pares(l: &Leitura) -> Vec<(String, String)> {
         l.itens
             .iter()
-            .map(|i| (i.nome.clone(), i.telefone.clone()))
+            .flat_map(|i| {
+                i.numeros
+                    .iter()
+                    .map(|n| (i.nome.clone(), n.telefone.clone()))
+            })
             .collect()
     }
 
@@ -377,6 +407,26 @@ END:VCARD\n";
             pares(&l),
             vec![("Ana Paula Souza".into(), "5511987650004".into())]
         );
+    }
+
+    #[test]
+    fn tres_numeros_com_rotulo_e_preferido() {
+        let vcf = "BEGIN:VCARD\nVERSION:3.0\nFN:Ana Exemplo\n\
+TEL;TYPE=HOME:11 3333-0001\n\
+TEL;TYPE=WORK;TYPE=CELL:11 98765-0002\n\
+TEL;TYPE=\"work,voice\";PREF=1:11 3333-0003\n\
+END:VCARD\n\
+BEGIN:VCARD\nVERSION:2.1\nFN:Bia\nTEL;CELL;PREF:11 98765-0004\nEND:VCARD\n";
+        let l = ler_vcard(vcf.as_bytes());
+        assert_eq!(l.itens.len(), 2);
+        let n = &l.itens[0].numeros;
+        assert_eq!(
+            n.iter()
+                .map(|n| (n.rotulo, n.preferido))
+                .collect::<Vec<_>>(),
+            vec![("casa", false), ("celular", false), ("trabalho", true)]
+        );
+        assert!(l.itens[1].numeros[0].preferido);
     }
 
     #[test]
