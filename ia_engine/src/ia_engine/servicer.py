@@ -440,8 +440,8 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
 
     @observar_rpc("SugerirEscrita", "ia.sugerir_escrita")
     async def SugerirEscrita(
-        self, request: pb.SugerirEscritaRequest, context: grpc.aio.ServicerContext
-    ) -> pb.SugerirEscritaResponse:
+        self, request: pb.SugerirEscritaIaRequest, context: grpc.aio.ServicerContext
+    ) -> pb.SugerirEscritaIaResponse:
         await self._require(
             context, request.texto, "texto", "SugerirEscrita", request.tenant_id
         )
@@ -467,7 +467,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                     sugestao.tokens_saida,
                 )
                 anotar_span(resultado=sugestao.resultado)
-                return pb.SugerirEscritaResponse(
+                return pb.SugerirEscritaIaResponse(
                     sugestao=sugestao.texto,
                     mudou=sugestao.mudou,
                     descartada=sugestao.descartada,

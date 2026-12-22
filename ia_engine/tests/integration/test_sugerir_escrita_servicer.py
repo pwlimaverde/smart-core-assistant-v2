@@ -46,8 +46,8 @@ def log() -> Any:
     logger.remove(ident)
 
 
-def _pedido(texto: str = SEGREDO) -> pb.SugerirEscritaRequest:
-    return pb.SugerirEscritaRequest(tenant_id="t1", texto=texto)
+def _pedido(texto: str = SEGREDO) -> pb.SugerirEscritaIaRequest:
+    return pb.SugerirEscritaIaRequest(tenant_id="t1", texto=texto)
 
 
 async def test_sugestao_volta_com_tokens_e_usa_o_modelo_proprio(

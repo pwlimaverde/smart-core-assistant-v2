@@ -14,9 +14,9 @@ sem ele o Tempo não responde "por que a IA do tenant X está lenta".
 `smartcore_ia_rpc_total{rpc,result,codigo}`,
 `smartcore_ia_rpc_duration_ms{rpc}` e
 `smartcore_ia_tokens_total{rpc,modelo,direcao}`. `tenant_id` **não** é label:
-uma série por tenant cresceria sem teto — ele está no span e no log. O histograma termina em
-`_ms` e o collector roda com `add_metric_suffixes: false` (ver
-`otel-collector-config.yml`), então o nome chega ao Prometheus como está.
+uma série por tenant cresceria sem teto — ele está no span e no log. O
+histograma termina em `_ms` e o collector roda com `add_metric_suffixes: false`
+(ver `otel-collector-config.yml`), então o nome chega ao Prometheus como está.
 """
 
 from __future__ import annotations
