@@ -24,6 +24,22 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - Event bus: envelope Redis Streams sempre carrega `tenant_id`; consumers validam antes de processar.
 - Storage de mídia: prefixo/bucket segregado por tenant.
 
+## Dados pessoais dos contatos
+
+- **Escopos:** editar, vincular empresa e mexer em números pede `clientes:write`. Prévia, juntar,
+  desfazer, listar junções, sugestões e "não são a mesma pessoa" pedem `operacional:admin`, na
+  borda **e** no `data_postgres`.
+- **Log, trace, métrica e auditoria** levam só ids, contagens e nomes de campo. Nunca telefone,
+  e-mail, nome ou observação.
+- **Eliminação a pedido do titular** alcança `oraculo_contato` (inclusive as linhas com
+  `metadados.unido_a`), `oraculo_contato_telefone`, `oraculo_contato_email`,
+  `contato_nome_historico`, `oraculo_atendimento.telefone_conversa`, `whatsapp_contact`,
+  `telefone_limpeza_log` e `contato_uniao_item`.
+- **Fotos das junções** (`contato_uniao_item.antes/depois`) vivem no máximo 30 dias; o worker as
+  apaga todo dia e a exclusão do contato as apaga na hora.
+- **Filtro explícito:** a conta do banco de hoje ignora a RLS, então toda consulta, subconsulta e
+  gatilho filtra `tenant_id` por conta própria. A RLS das tabelas novas é a segunda barreira.
+
 ## Webhook Security
 
 - `messaging_gateway` valida assinatura/origem do Evolution Go antes de processar qualquer payload.

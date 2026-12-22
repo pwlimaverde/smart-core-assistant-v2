@@ -140,9 +140,13 @@ Obrigatório para release com migração (R-D4); opcional nas demais.
 
 - Confere que o bundle e as imagens existem, aplica o **portão de migração**, faz
   `pg_dump`, reimplanta e roda o smoke. Tempo esperado: 1–3 min (sem build).
-- Se a versão em uso aplicou migração que a alvo não conhece, o job para. Só rode com
-  `aceito_migracao: sim` se a migração for aditiva (expand/contract, §7). Senão o
-  caminho é **restaurar o dump** (§8) ou corrigir para frente.
+- Se a versão em uso aplicou migração que a alvo não conhece, o job para, e **a imagem
+  antiga não sobe** nesse banco: o sqlx recusa migração aplicada que ela não conhece
+  (`was previously applied but is missing in the resolved migrations`), mesmo que seja
+  aditiva. `aceito_migracao: sim` só libera o portão; sozinho, derruba o `data_postgres`.
+  O caminho normal é **corrigir para frente**. Para voltar de fato, **restaure antes o
+  dump** pré-deploy (§8), perdendo o que foi gravado depois dele, e só então rode com
+  `aceito_migracao: sim`.
 - O mesmo workflow com a versão **atual** serve para reaplicar o secret depois de uma rotação.
 
 Rollback manual de emergência (runner fora do ar), como `gh-runner` na VPS:
@@ -156,7 +160,8 @@ estiverem, o pull exige login no GHCR (pacotes privados): `docker login ghcr.io`
 
 ## 7. Migrações (expand/contract)
 
-As migrações só andam para frente. Para o rollback continuar barato:
+As migrações só andam para frente. Uma versão com migração nova não volta sem restaurar o
+dump (§6). Mesmo assim, separe as etapas, para o banco aceitar as duas versões durante a troca:
 - versão N **adiciona** (coluna/tabela nova, nullable); N+1 passa a usar; N+2 remove o velho;
 - PR com `DROP`, `RENAME` ou `NOT NULL` sem default leva o rótulo `migracao-destrutiva`
   e a release correspondente passa antes por uma beta com dados reais na dev.

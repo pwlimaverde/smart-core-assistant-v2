@@ -92,6 +92,7 @@ A entidade principal que une o cliente final ao departamento, fluxo e operador r
     *   `id` (INT, Chave Primária): ID incremental automático.
     *   `tenant_id` (UUID, Chave Estrangeira, Não Nulo): Relacionamento com `Tenant`. Cascade ao deletar.
     *   `contato_id` (INT, Chave Estrangeira, Não Nulo): Relação com `Contato`. Cascade ao deletar.
+    *   `telefone_conversa` (VARCHAR(20), Opcional/Nulo): Número do contato usado **nesta** conversa (migração 0073). A resposta sai para ele, e não para o número principal. Preenchido por gatilho com o principal quando o insert não o informa. Mudar o principal, ou juntar contatos, não altera as conversas existentes.
     *   `departamento_id` (INT, Chave Estrangeira, Opcional/Nulo): Departamento atual do atendimento. Seta nulo em deleção.
     *   `fluxo_atendimento_id` (INT, Chave Estrangeira, Opcional/Nulo): Fluxo ativo no qual o card reside. Seta nulo em deleção.
     *   `status` (VARCHAR(20), Padrão: `"fila"`): Status geral (Enum `StatusAtendimento`).
