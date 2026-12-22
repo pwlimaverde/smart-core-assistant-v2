@@ -137,6 +137,10 @@ pub const MAPA: &[(&str, &[&str])] = &[
     // configurar o tenant nem atender.
     ("CreateContato", &["clientes:write"]),
     ("UpdateContato", &["clientes:write"]),
+    // F1 (plano 47) — os e-mails são parte do cadastro.
+    ("AdicionarEmailDoContato", &["clientes:write"]),
+    ("AtualizarEmailDoContato", &["clientes:write"]),
+    ("RemoverEmailDoContato", &["clientes:write"]),
     ("DefinirContatoAtivo", &["clientes:write"]),
     // F2 — a IA do contato é parte do cadastro dele, como ativar/desativar.
     ("DefinirIaDoContato", &["clientes:write"]),

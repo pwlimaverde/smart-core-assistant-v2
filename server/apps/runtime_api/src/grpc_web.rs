@@ -17,6 +17,7 @@ use contracts::grpc::queries::{
     AcceptInviteRequest,
     AcceptInviteResponse,
     AcceptedTenantUser,
+    AdicionarEmailDoContatoRequest,
     AdminListUsersRequest,
     AdminListUsersResponse,
     AdminSetUserActiveRequest,
@@ -33,6 +34,7 @@ use contracts::grpc::queries::{
     AtendimentoResumo as ProtoAtendimentoResumo,
     AtribuirAtendimentoRequest,
     AtribuirAtendimentoResponse,
+    AtualizarEmailDoContatoRequest,
     AtualizarNumeroIgnoradoRequest,
     AuditLogEntry as ProtoAuditLogEntry,
     AuthResponse,
@@ -94,6 +96,8 @@ use contracts::grpc::queries::{
     DetalheAtendimentoResponse,
     DetalheDaConexaoRequest,
     DetalheDaConexaoResponse,
+    EmailDoContato,
+    EmailsDoContatoResponse,
     EncaminharMensagensRequest,
     EncaminharMensagensResponse,
     EncaminharMidiaRequest,
@@ -259,6 +263,7 @@ use contracts::grpc::queries::{
     MyWhatsappInstanceIdRequest,
     Nota as ProtoNota,
     NotaResponse,
+    NumeroDoContato,
     NumeroIgnoradoIdRequest,
     ObterContatoDoAtendimentoRequest,
     ObterContatoDoAtendimentoResponse,
@@ -284,6 +289,7 @@ use contracts::grpc::queries::{
     RegisterPaymentResponse,
     RegistrarFeedbackTesteRequest,
     RegistrarFeedbackTesteResponse,
+    RemoverEmailDoContatoRequest,
     RemoverMyTreinamentoRequest,
     RemoverNotaRequest,
     ResultadoDoEncaminhamento,
@@ -1173,6 +1179,7 @@ fn payload_da_edicao_do_contato(req: &UpdateMyContatoRequest) -> serde_json::Val
         ("nome_contato", &req.nome_contato),
         ("email", &req.email),
         ("cargo", &req.cargo),
+        ("setor", &req.setor),
         ("segmento", &req.segmento),
         ("observacoes", &req.observacoes),
     ] {
@@ -6074,6 +6081,7 @@ impl AdminService for AdminFacade {
                     "busca": inner.busca,
                     "incluir_inativos": inner.incluir_inativos,
                     "limite": if inner.limite > 0 { inner.limite } else { 50 },
+                    "cursor": inner.cursor,
                 }),
             )
             .await?;
@@ -6739,7 +6747,11 @@ impl AdminService for AdminFacade {
             }
         }
 
-        Ok(Response::new(ListMyContatosResponse { contatos }))
+        Ok(Response::new(ListMyContatosResponse {
+            contatos,
+            proximo_cursor: texto_do(&corpo, "proximo_cursor"),
+            total: corpo.get("total").and_then(|v| v.as_i64()).unwrap_or(0),
+        }))
     }
 
     #[tracing::instrument(
@@ -6760,6 +6772,10 @@ impl AdminService for AdminFacade {
                     "telefone": inner.telefone,
                     "nome_contato": inner.nome_contato,
                     "email": inner.email,
+                    "cargo": inner.cargo,
+                    "setor": inner.setor,
+                    "segmento": inner.segmento,
+                    "observacoes": inner.observacoes,
                 }),
             )
             .await?;
@@ -6784,6 +6800,90 @@ impl AdminService for AdminFacade {
         self.encaminhar_tenant(&req, &self.deps.pg, "UpdateContato", payload)
             .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// F1 (plano 47) — acrescenta um e-mail ao contato.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "AdicionarEmailDoContato", traceparent)
+    )]
+    async fn adicionar_email_do_contato(
+        &self,
+        req: Request<AdicionarEmailDoContatoRequest>,
+    ) -> Result<Response<EmailsDoContatoResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "AdicionarEmailDoContato",
+                serde_json::json!({
+                    "contato_id": inner.contato_id,
+                    "email": inner.email,
+                    "rotulo": inner.rotulo,
+                    "principal": inner.principal,
+                }),
+            )
+            .await?;
+        Ok(Response::new(EmailsDoContatoResponse {
+            emails: emails_do_json(&corpo),
+        }))
+    }
+
+    /// F1 (plano 47) — corrige um e-mail do contato ou o torna principal. Campo
+    /// ausente não viaja: no `data_postgres`, ausente é "não mexe".
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "AtualizarEmailDoContato", traceparent)
+    )]
+    async fn atualizar_email_do_contato(
+        &self,
+        req: Request<AtualizarEmailDoContatoRequest>,
+    ) -> Result<Response<EmailsDoContatoResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let mut payload = serde_json::json!({
+            "contato_id": inner.contato_id,
+            "email_id": inner.email_id,
+            "principal": inner.principal,
+        });
+        if let Some(email) = inner.email {
+            payload["email"] = serde_json::Value::String(email);
+        }
+        if let Some(rotulo) = inner.rotulo {
+            payload["rotulo"] = serde_json::Value::String(rotulo);
+        }
+        let corpo = self
+            .encaminhar_tenant(&req, &self.deps.pg, "AtualizarEmailDoContato", payload)
+            .await?;
+        Ok(Response::new(EmailsDoContatoResponse {
+            emails: emails_do_json(&corpo),
+        }))
+    }
+
+    /// F1 (plano 47) — remove um e-mail do contato.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "RemoverEmailDoContato", traceparent)
+    )]
+    async fn remover_email_do_contato(
+        &self,
+        req: Request<RemoverEmailDoContatoRequest>,
+    ) -> Result<Response<EmailsDoContatoResponse>, Status> {
+        let inner = *req.get_ref();
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "RemoverEmailDoContato",
+                serde_json::json!({
+                    "contato_id": inner.contato_id,
+                    "email_id": inner.email_id,
+                }),
+            )
+            .await?;
+        Ok(Response::new(EmailsDoContatoResponse {
+            emails: emails_do_json(&corpo),
+        }))
     }
 
     #[tracing::instrument(
@@ -8200,6 +8300,9 @@ impl AdminService for AdminFacade {
                 .unwrap_or(0) as i32,
             cliente_nome: texto_do(&contato, "cliente_nome"),
             ia_ativa: contato.get("ia_ativa").and_then(|v| v.as_bool()),
+            setor: texto_do(&contato, "setor"),
+            emails: emails_do_json(&contato),
+            numeros: numeros_do_json(&contato),
         }))
     }
 
@@ -12771,6 +12874,18 @@ fn lista_do(v: &serde_json::Value, chave: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn inteiro_do(v: &serde_json::Value, chave: &str) -> i32 {
+    v.get(chave)
+        .and_then(|x| x.as_i64())
+        .and_then(|n| i32::try_from(n).ok())
+        .unwrap_or(0)
+}
+
+/// Lê um booleano do corpo; ausente é `false`.
+fn logico_do(v: &serde_json::Value, chave: &str) -> bool {
+    v.get(chave).and_then(|x| x.as_bool()).unwrap_or(false)
+}
+
 fn texto_do(v: &serde_json::Value, chave: &str) -> String {
     v.get(chave)
         .and_then(|x| x.as_str())
@@ -13176,7 +13291,43 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         na_lista_branca: v.get("na_lista_branca").and_then(|x| x.as_bool()),
         // D1 (plano 44) — vazio = legado.
         origem: texto("origem"),
+        // F1 (plano 47)
+        setor: texto("setor"),
+        emails: emails_do_json(v),
+        numeros: numeros_do_json(v),
     }
+}
+
+/// F1 (plano 47) — a lista `emails` de uma resposta do `data_postgres`.
+fn emails_do_json(v: &serde_json::Value) -> Vec<EmailDoContato> {
+    let itens = v.get("emails").and_then(|x| x.as_array());
+    itens
+        .into_iter()
+        .flatten()
+        .map(|e| EmailDoContato {
+            id: inteiro_do(e, "id"),
+            email: texto_do(e, "email"),
+            rotulo: texto_do(e, "rotulo"),
+            principal: logico_do(e, "principal"),
+            pela_ia: logico_do(e, "pela_ia"),
+        })
+        .collect()
+}
+
+/// F1 (plano 47) — a lista `numeros` de uma resposta do `data_postgres`.
+fn numeros_do_json(v: &serde_json::Value) -> Vec<NumeroDoContato> {
+    let itens = v.get("numeros").and_then(|x| x.as_array());
+    itens
+        .into_iter()
+        .flatten()
+        .map(|n| NumeroDoContato {
+            id: inteiro_do(n, "id"),
+            telefone: texto_do(n, "telefone"),
+            rotulo: texto_do(n, "rotulo"),
+            principal: logico_do(n, "principal"),
+            tipo: texto_do(n, "tipo"),
+        })
+        .collect()
 }
 
 /// Converte o fluxo do JSON interno no tipo do contrato.

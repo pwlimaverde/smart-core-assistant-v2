@@ -2,8 +2,12 @@
 //! O handler depende SOMENTE desta trait; a transação vive no adapter (DIP).
 
 use async_trait::async_trait;
+use domain_contatos::cursor::CursorDaLista;
+use infrastructure_postgres::clientes::contato_emails::{
+    DesfechoEmail, EdicaoEmail, EmailDoContato,
+};
 use infrastructure_postgres::clientes::contatos::{
-    Contato, ContatoDaLista, DesfechoIaLote, EdicaoContato,
+    Contato, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
 };
 use infrastructure_postgres::{DbError, RequestContext};
 
@@ -39,26 +43,57 @@ pub trait ClienteStore: Send + Sync {
         nome: Option<String>,
     ) -> Result<Contato, DbError>;
 
-    /// Lista os contatos do tenant, mais recentes primeiro. `busca` é owned
-    /// pelo mesmo motivo de `nome` acima.
+    /// Uma página dos contatos do tenant, mais recentes primeiro. `busca` é
+    /// owned pelo mesmo motivo de `nome` acima; sem `cursor`, a primeira.
     async fn listar_contatos(
         &self,
         ctx: &RequestContext,
         busca: Option<String>,
         limite: i64,
-    ) -> Result<Vec<ContatoDaLista>, DbError>;
+        cursor: Option<CursorDaLista>,
+    ) -> Result<PaginaDeContatos, DbError>;
+
+    /// F1 (plano 47) — acrescenta um e-mail ao contato. Devolve o desfecho e
+    /// a lista como ficou.
+    async fn adicionar_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email: String,
+        rotulo: String,
+        principal: bool,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError>;
+
+    /// F1 — corrige endereço ou rótulo, ou torna principal.
+    async fn atualizar_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email_id: i32,
+        edicao: EdicaoEmail,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError>;
+
+    /// F1 — remove um e-mail; o principal removido promove o seguinte.
+    async fn remover_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email_id: i32,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError>;
 
     /// Cadastra um contato antes de qualquer mensagem (C4).
     ///
     /// Telefone repetido volta como `DbError::UniqueViolation`: cadastrar por
     /// engano o número de outra pessoa e receber a ficha dela em silêncio é
-    /// pior que a recusa.
+    /// pior que a recusa. `ficha` leva cargo, setor, segmento e observações,
+    /// gravados na mesma transação.
     async fn criar_contato(
         &self,
         ctx: &RequestContext,
         telefone: String,
         nome: Option<String>,
         email: Option<String>,
+        ficha: EdicaoContato,
     ) -> Result<Contato, DbError>;
 
     /// Edita o cadastro.

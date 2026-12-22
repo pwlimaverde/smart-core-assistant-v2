@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use domain_contatos::cursor::CursorDaLista;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -8,16 +9,55 @@ use crate::{errors::DbError, security::RequestContext};
 /// F6 — o `WHERE` da busca da tela de contatos, único para a lista e o lote.
 ///
 /// `$1` = tenant, `$2` = texto da busca (`NULL` = sem filtro). Excluídos nunca
-/// entram. Macro, e não `const`: o `sqlx` só aceita SQL estático
+/// entram. A tabela entra com o apelido `c`.
+///
+/// F1 (plano 47) — casa nome, nome do WhatsApp, empresa ligada, qualquer
+/// e-mail e o telefone, sem depender de acento, caixa, máscara ou nono dígito
+/// (`texto_de_busca` e `telefone_casa_busca`, migração 0071). Macro, e não `const`: o `sqlx` só aceita SQL estático
 /// (`&'static str`) e `concat!` monta a consulta em tempo de compilação — o
 /// dado do usuário segue sempre como parâmetro (`$2`).
 macro_rules! filtro_da_busca {
     () => {
-        "tenant_id = $1 AND excluido_em IS NULL
+        "c.tenant_id = $1 AND c.excluido_em IS NULL
                  AND ($2::text IS NULL
-                      OR nome_contato ILIKE '%' || $2 || '%'
-                      OR telefone ILIKE '%' || $2 || '%'
-                      OR nome_perfil_whatsapp ILIKE '%' || $2 || '%')"
+                      OR strpos(texto_de_busca(c.nome_contato), texto_de_busca($2)) > 0
+                      OR strpos(texto_de_busca(c.nome_perfil_whatsapp), texto_de_busca($2)) > 0
+                      OR telefone_casa_busca(c.telefone, $2)
+                      OR EXISTS (SELECT 1 FROM oraculo_contato_email be
+                                  WHERE be.tenant_id = c.tenant_id AND be.contato_id = c.id
+                                    AND strpos(texto_de_busca(be.email), texto_de_busca($2)) > 0)
+                      OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
+                                   JOIN oraculo_cliente bc
+                                     ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
+                                  WHERE bv.tenant_id = c.tenant_id AND bv.contato_id = c.id
+                                    AND bc.excluido_em IS NULL
+                                    AND (strpos(texto_de_busca(bc.nome_fantasia), texto_de_busca($2)) > 0
+                                         OR strpos(texto_de_busca(bc.razao_social), texto_de_busca($2)) > 0)))"
+    };
+}
+
+/// F1 (plano 47) — os e-mails do contato `c`, o principal primeiro, em JSON.
+#[macro_export]
+macro_rules! emails_do_contato {
+    () => {
+        "(SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                         'id', le.id, 'email', le.email, 'rotulo', le.rotulo,
+                         'principal', le.principal, 'pela_ia', le.pela_ia)
+                     ORDER BY le.principal DESC, le.id), '[]'::jsonb)
+            FROM oraculo_contato_email le
+           WHERE le.tenant_id = c.tenant_id AND le.contato_id = c.id)"
+    };
+}
+
+/// F1 (plano 47) — os números do contato `c`, em JSON. Até a tabela de números
+/// existir (F3), é só o da coluna.
+#[macro_export]
+macro_rules! numeros_do_contato {
+    () => {
+        "(CASE WHEN COALESCE(c.telefone, '') = '' THEN '[]'::jsonb
+               ELSE jsonb_build_array(jsonb_build_object(
+                    'id', 0, 'telefone', c.telefone, 'rotulo', 'celular',
+                    'tipo', 'telefone', 'principal', TRUE)) END)"
     };
 }
 
@@ -69,6 +109,22 @@ pub struct ContatoDaLista {
     /// D1 (plano 44) — de onde o contato veio (`mensagem`, `manual`,
     /// `agenda_whatsapp`, `arquivo`); `None` = legado.
     pub origem: Option<String>,
+    /// F1 (plano 47) — o setor da pessoa na empresa dela.
+    pub setor: Option<String>,
+    /// F1 — todos os e-mails, o principal primeiro.
+    pub emails: serde_json::Value,
+    /// F1 — os números; até a F3, só o principal.
+    pub numeros: serde_json::Value,
+}
+
+/// F1 (plano 47) — uma página da lista.
+#[derive(Debug, Clone)]
+pub struct PaginaDeContatos {
+    pub itens: Vec<ContatoDaLista>,
+    /// `None` = acabou.
+    pub proximo: Option<CursorDaLista>,
+    /// Quantos contatos casam com a busca, em todas as páginas.
+    pub total: i64,
 }
 
 impl std::ops::Deref for ContatoDaLista {
@@ -90,6 +146,7 @@ pub struct EdicaoContato {
     pub email: Option<String>,
     pub telefone: Option<String>,
     pub cargo: Option<String>,
+    pub setor: Option<String>,
     pub segmento: Option<String>,
     pub observacoes: Option<String>,
 }
@@ -98,12 +155,20 @@ pub struct EdicaoContato {
 ///
 /// Campo ausente na edição (`None`) não conta: é "não mexe". Vazio contra
 /// nulo também não: apagar o que já estava vazio não é mudança.
-pub fn campos_alterados(antes: &Contato, edicao: &EdicaoContato) -> Vec<&'static str> {
-    let pares: [(&'static str, &Option<String>, &Option<String>); 6] = [
+///
+/// `setor_antes` vem à parte porque o [`Contato`] é a linha das consultas
+/// conferidas em compilação, que não trazem essa coluna ([`setor_do_contato`]).
+pub fn campos_alterados(
+    antes: &Contato,
+    setor_antes: &Option<String>,
+    edicao: &EdicaoContato,
+) -> Vec<&'static str> {
+    let pares: [(&'static str, &Option<String>, &Option<String>); 7] = [
         ("nome_contato", &antes.nome_contato, &edicao.nome_contato),
         ("email", &antes.email, &edicao.email),
         ("telefone", &antes.telefone, &edicao.telefone),
         ("cargo", &antes.cargo, &edicao.cargo),
+        ("setor", setor_antes, &edicao.setor),
         ("segmento", &antes.segmento, &edicao.segmento),
         ("observacoes", &antes.observacoes, &edicao.observacoes),
     ];
@@ -217,6 +282,21 @@ pub trait ContatoRepository: Send + Sync {
         ctx: &RequestContext,
         contato_id: i32,
     ) -> Result<(), DbError>;
+}
+
+/// F1 (plano 47) — o setor gravado, para a auditoria comparar na edição.
+pub async fn setor_do_contato(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    id: i32,
+) -> Result<Option<String>, DbError> {
+    let linha: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT setor FROM oraculo_contato WHERE tenant_id = $1 AND id = $2")
+            .bind(ctx.tenant_id)
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(linha.and_then(|(s,)| s))
 }
 
 /// F0 — o telefone como está gravado no tenant, procurado pelas variantes.
@@ -396,8 +476,8 @@ impl ContatoRepository for PostgresContatoRepository {
         }
         // `COALESCE($n, coluna)` faz o `None` significar "não mexe" num
         // statement só. A alternativa seria montar o UPDATE por concatenação,
-        // que é exatamente o que `query_as!` existe para evitar.
-        let afetadas = sqlx::query!(
+        // que é exatamente o que o parâmetro existe para evitar.
+        let afetadas = sqlx::query(
             r#"UPDATE oraculo_contato
                   SET nome_contato = COALESCE($3::text, nome_contato),
                       email        = COALESCE($4::text, email),
@@ -405,20 +485,22 @@ impl ContatoRepository for PostgresContatoRepository {
                       cargo        = COALESCE($6::text, cargo),
                       segmento     = COALESCE($7::text, segmento),
                       observacoes  = COALESCE($8::text, observacoes),
+                      setor        = COALESCE($9::text, setor),
                       campos_pela_ia = CASE
                           WHEN $4::text IS NOT NULL AND $4::text IS DISTINCT FROM email
                           THEN array_remove(campos_pela_ia, 'email')
                           ELSE campos_pela_ia END
                 WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL"#,
-            ctx.tenant_id,
-            id,
-            edicao.nome_contato,
-            edicao.email,
-            edicao.telefone,
-            edicao.cargo,
-            edicao.segmento,
-            edicao.observacoes
         )
+        .bind(ctx.tenant_id)
+        .bind(id)
+        .bind(edicao.nome_contato)
+        .bind(edicao.email)
+        .bind(edicao.telefone)
+        .bind(edicao.cargo)
+        .bind(edicao.segmento)
+        .bind(edicao.observacoes)
+        .bind(edicao.setor)
         .execute(&mut **tx)
         .await
         .map_err(DbError::from_sqlx_unique)?
@@ -566,70 +648,167 @@ impl ContatoRepository for PostgresContatoRepository {
         busca: Option<&str>,
         limite: i64,
     ) -> Result<Vec<ContatoDaLista>, DbError> {
-        ctx.exigir_qualquer(&["clientes:read", "atendimentos:read", "tenant:admin"])?;
-        // `$2 IS NULL` no mesmo statement em vez de dois SQLs: a diferença é um
-        // filtro, não uma consulta diferente.
-        //
-        // Inativos aparecem (com o selo, e podem ser reativados); excluídos não
-        // aparecem nunca — seguem no banco só para a auditoria.
-        //
-        // F6: o filtro é o `filtro_da_busca!`, o mesmo do lote de IA — o que a
-        // tela mostra é exatamente o que "todos desta busca" alcança.
-        //
-        // F4: a miniatura é a última imagem que o próprio contato mandou, já
-        // no R2 e não purgada, numa conversa não excluída de fluxo que quem
-        // lista pode ver (sem fluxo atribuído = visível, como no quadro). Usa
-        // a miniatura JPEG da F5 quando existe: a lista mostra 40x40 e não
-        // precisa da foto inteira.
-        // Quem só tem `clientes:read` vê a lista sem miniatura: a imagem é
-        // conteúdo de conversa, não cadastro.
-        let pode_ver_conversas =
-            ctx.has_permission("atendimentos:read") || ctx.has_permission("tenant:admin");
-        let todos_os_fluxos =
-            ctx.has_permission("tenant:admin") || ctx.has_permission("kanban:admin");
-        let sql = concat!(
-            "SELECT id, tenant_id, telefone, nome_contato, slug, email,
-                      nome_perfil_whatsapp, data_cadastro, ultima_interacao,
-                      ativo, metadados, foto_perfil, foto_perfil_url_origem, cargo, segmento, observacoes,
-                      foto_verificada_em, ia_ativa, mi.miniatura_chave, ",
-            crate::contato_na_lista_branca!(),
-            " AS na_lista_branca, c.origem
-               FROM oraculo_contato c
-               LEFT JOIN LATERAL (
-                   SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave
-                     FROM oraculo_mensagem m
-                     JOIN oraculo_atendimento a
-                       ON a.id = m.atendimento_id AND a.tenant_id = m.tenant_id
-                    WHERE $4
-                      AND m.tenant_id = c.tenant_id
-                      AND a.contato_id = c.id
-                      AND a.excluido_em IS NULL
-                      AND m.tipo = 'imagem'
-                      AND m.remetente NOT IN ('atendente', 'bot')
-                      AND m.arquivo_midia IS NOT NULL
-                      AND m.midia_purgada_em IS NULL
-                      AND ($5 OR a.fluxo_atendimento_id IS NULL
-                           OR a.fluxo_atendimento_id = ANY($6::int[]))
-                    ORDER BY m.timestamp DESC, m.id DESC
-                    LIMIT 1
-               ) mi ON TRUE
-               WHERE ",
-            filtro_da_busca!(),
-            "
-               ORDER BY ultima_interacao DESC
-               LIMIT $3"
-        );
-        let rows = sqlx::query_as::<_, ContatoDaLista>(sql)
-            .bind(ctx.tenant_id)
-            .bind(busca)
-            .bind(limite)
-            .bind(pode_ver_conversas)
-            .bind(todos_os_fluxos)
-            .bind(&ctx.flow_permissions)
-            .fetch_all(&mut **tx)
-            .await?;
-        Ok(rows)
+        Ok(listar_pagina(tx, ctx, busca, limite, None).await?.itens)
     }
+}
+
+/// F1 (plano 47) — folga do instante inicial da rolagem: cobre a mensagem cuja
+/// transação começou antes da primeira página e terminou depois dela. Quem cai
+/// na folga sem ter mudado volta repetido na última página, e o app junta por
+/// id.
+const FOLGA_DO_INICIO_SEGUNDOS: i64 = 120;
+
+/// F1 — teto de contatos que se mexeram durante a rolagem devolvidos na última
+/// página.
+const TETO_DOS_QUE_SE_MEXERAM: i64 = 200;
+
+/// F1 (plano 47) — uma página da lista de contatos.
+///
+/// A ordem é a última interação, da mais nova para a mais antiga, com o id de
+/// desempate. O cursor aponta o último da página anterior; a última página
+/// traz também quem recebeu mensagem desde o começo da rolagem (ver
+/// [`CursorDaLista`]). Sem cursor, é a primeira página — a resposta de sempre.
+#[tracing::instrument(skip_all, fields(pagina = cursor.is_some(), qtd = tracing::field::Empty))]
+pub async fn listar_pagina(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    busca: Option<&str>,
+    limite: i64,
+    cursor: Option<&CursorDaLista>,
+) -> Result<PaginaDeContatos, DbError> {
+    ctx.exigir_qualquer(&["clientes:read", "atendimentos:read", "tenant:admin"])?;
+    let total: i64 = sqlx::query_scalar(concat!(
+        "SELECT COUNT(*) FROM oraculo_contato c WHERE ",
+        filtro_da_busca!()
+    ))
+    .bind(ctx.tenant_id)
+    .bind(busca)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let inicio = match cursor {
+        Some(c) => c.inicio_micros,
+        None => {
+            let agora: DateTime<Utc> = sqlx::query_scalar("SELECT NOW()")
+                .fetch_one(&mut **tx)
+                .await?;
+            agora.timestamp_micros() - FOLGA_DO_INICIO_SEGUNDOS * 1_000_000
+        }
+    };
+    let instante = |micros: i64| DateTime::<Utc>::from_timestamp_micros(micros);
+    let depois_de = cursor.map(|c| (instante(c.interacao_micros), c.contato_id));
+
+    // Um a mais que o pedido: é ele que diz se há outra página.
+    let mut itens = linhas_da_lista(tx, ctx, busca, limite + 1, depois_de, None).await?;
+    let ha_mais = itens.len() as i64 > limite;
+    itens.truncate(limite.max(0) as usize);
+    let proximo = itens.last().filter(|_| ha_mais).map(|u| CursorDaLista {
+        interacao_micros: u.ultima_interacao.timestamp_micros(),
+        contato_id: u.id,
+        inicio_micros: inicio,
+    });
+    if proximo.is_none() && cursor.is_some() {
+        let vistos: std::collections::HashSet<i32> = itens.iter().map(|c| c.id).collect();
+        let mexidos = linhas_da_lista(
+            tx,
+            ctx,
+            busca,
+            TETO_DOS_QUE_SE_MEXERAM,
+            None,
+            instante(inicio),
+        )
+        .await?;
+        itens.extend(mexidos.into_iter().filter(|c| !vistos.contains(&c.id)));
+    }
+    tracing::Span::current().record("qtd", itens.len());
+    Ok(PaginaDeContatos {
+        itens,
+        proximo,
+        total,
+    })
+}
+
+/// As linhas da lista, na ordem da tela. `depois_de` continua de uma posição;
+/// `desde` traz só quem interagiu a partir daquele instante.
+async fn linhas_da_lista(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    busca: Option<&str>,
+    limite: i64,
+    depois_de: Option<(Option<DateTime<Utc>>, i32)>,
+    desde: Option<DateTime<Utc>>,
+) -> Result<Vec<ContatoDaLista>, DbError> {
+    // `$2 IS NULL` no mesmo statement em vez de dois SQLs: a diferença é um
+    // filtro, não uma consulta diferente.
+    //
+    // Inativos aparecem (com o selo, e podem ser reativados); excluídos não
+    // aparecem nunca — seguem no banco só para a auditoria.
+    //
+    // F6: o filtro é o `filtro_da_busca!`, o mesmo do lote de IA — o que a
+    // tela mostra é exatamente o que "todos desta busca" alcança.
+    //
+    // F4: a miniatura é a última imagem que o próprio contato mandou, já
+    // no R2 e não purgada, numa conversa não excluída de fluxo que quem
+    // lista pode ver (sem fluxo atribuído = visível, como no quadro). Usa
+    // a miniatura JPEG da F5 quando existe: a lista mostra 40x40 e não
+    // precisa da foto inteira.
+    // Quem só tem `clientes:read` vê a lista sem miniatura: a imagem é
+    // conteúdo de conversa, não cadastro.
+    let pode_ver_conversas =
+        ctx.has_permission("atendimentos:read") || ctx.has_permission("tenant:admin");
+    let todos_os_fluxos = ctx.has_permission("tenant:admin") || ctx.has_permission("kanban:admin");
+    let sql = concat!(
+        "SELECT c.id, c.tenant_id, c.telefone, c.nome_contato, c.slug, c.email,
+                  c.nome_perfil_whatsapp, c.data_cadastro, c.ultima_interacao,
+                  c.ativo, c.metadados, c.foto_perfil, c.foto_perfil_url_origem,
+                  c.cargo, c.segmento, c.observacoes,
+                  c.foto_verificada_em, c.ia_ativa, mi.miniatura_chave, ",
+        crate::contato_na_lista_branca!(),
+        " AS na_lista_branca, c.origem, c.setor, ",
+        crate::emails_do_contato!(),
+        " AS emails, ",
+        crate::numeros_do_contato!(),
+        " AS numeros
+           FROM oraculo_contato c
+           LEFT JOIN LATERAL (
+               SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave
+                 FROM oraculo_mensagem m
+                 JOIN oraculo_atendimento a
+                   ON a.id = m.atendimento_id AND a.tenant_id = m.tenant_id
+                WHERE $4
+                  AND m.tenant_id = c.tenant_id
+                  AND a.contato_id = c.id
+                  AND a.excluido_em IS NULL
+                  AND m.tipo = 'imagem'
+                  AND m.remetente NOT IN ('atendente', 'bot')
+                  AND m.arquivo_midia IS NOT NULL
+                  AND m.midia_purgada_em IS NULL
+                  AND ($5 OR a.fluxo_atendimento_id IS NULL
+                       OR a.fluxo_atendimento_id = ANY($6::int[]))
+                ORDER BY m.timestamp DESC, m.id DESC
+                LIMIT 1
+           ) mi ON TRUE
+           WHERE ",
+        filtro_da_busca!(),
+        "
+             AND ($7::timestamptz IS NULL OR (c.ultima_interacao, c.id) < ($7, $8))
+             AND ($9::timestamptz IS NULL OR c.ultima_interacao >= $9)
+           ORDER BY c.ultima_interacao DESC, c.id DESC
+           LIMIT $3"
+    );
+    let (posicao, posicao_id) = depois_de.unwrap_or((None, 0));
+    Ok(sqlx::query_as::<_, ContatoDaLista>(sql)
+        .bind(ctx.tenant_id)
+        .bind(busca)
+        .bind(limite)
+        .bind(pode_ver_conversas)
+        .bind(todos_os_fluxos)
+        .bind(&ctx.flow_permissions)
+        .bind(posicao)
+        .bind(posicao_id)
+        .bind(desde)
+        .fetch_all(&mut **tx)
+        .await?)
 }
 
 /// F6 — teto de contatos alterados por lote. Acima disso nada muda e a tela
@@ -755,7 +934,7 @@ pub async fn ia_em_lote(
         "UPDATE oraculo_contato c SET ia_ativa = $3
           WHERE ",
         filtro_da_busca!(),
-        " AND ativo AND ia_ativa <> $3 AND NOT ",
+        " AND c.ativo AND c.ia_ativa <> $3 AND NOT ",
         crate::contato_na_lista_branca!(),
         "
       RETURNING id"
@@ -1130,17 +1309,18 @@ mod testes_campos_alterados {
             email: Some("ana@exemplo.com".into()),
             telefone: None,
             cargo: Some(String::new()),
+            setor: Some("Financeiro".into()),
             segmento: Some(String::new()),
             observacoes: Some("prefere e-mail".into()),
         };
         assert_eq!(
-            campos_alterados(&contato(), &edicao),
-            vec!["email", "cargo", "observacoes"]
+            campos_alterados(&contato(), &None, &edicao),
+            vec!["email", "cargo", "setor", "observacoes"]
         );
     }
 
     #[test]
     fn campo_ausente_nao_e_mudanca() {
-        assert!(campos_alterados(&contato(), &EdicaoContato::default()).is_empty());
+        assert!(campos_alterados(&contato(), &None, &EdicaoContato::default()).is_empty());
     }
 }

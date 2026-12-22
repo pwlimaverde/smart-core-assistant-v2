@@ -10,6 +10,8 @@
 
 pub mod agenda;
 pub mod classificar;
+pub mod cursor;
+pub mod email;
 pub mod item;
 pub mod leitura;
 pub mod planilha;

@@ -226,13 +226,13 @@ def registrar(
             Field(
                 default="",
                 description=(
-                    "Trecho de nome ou telefone para filtrar. "
+                    "Trecho de nome, empresa, e-mail ou telefone para filtrar. "
                     "Vazio traz os mais recentes."
                 ),
             ),
         ] = "",
     ) -> list[dict[str, object]]:
-        """Busca contatos (clientes) do negócio por nome ou telefone.
+        """Busca contatos (clientes) do negócio por nome, empresa, e-mail ou telefone.
 
         Use para encontrar o `contato_id` de alguém antes de olhar o histórico.
 
@@ -250,6 +250,8 @@ def registrar(
                 "nome": c.nome_contato or c.nome_perfil_whatsapp,
                 "telefone": c.telefone,
                 "email": c.email,
+                "cargo": c.cargo,
+                "setor": c.setor,
                 "ativo": c.ativo,
             }
             for c in limitar_itens(list(resposta.contatos), teto)

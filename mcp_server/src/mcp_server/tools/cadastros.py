@@ -54,6 +54,10 @@ def registrar(mcp, registro: Registro, executor: Executor, teto: int = 50) -> No
         ],
         nome: Annotated[str, Field(default="", description="Nome do contato.")] = "",
         email: Annotated[str, Field(default="", description="E-mail.")] = "",
+        cargo: Annotated[str, Field(default="", description="Cargo.")] = "",
+        setor: Annotated[
+            str, Field(default="", description="Setor na empresa dele.")
+        ] = "",
         dry_run: Annotated[bool, DRY_RUN] = False,
     ) -> str:
         """Cadastra um contato (pessoa com quem o negócio conversa no WhatsApp).
@@ -66,7 +70,11 @@ def registrar(mcp, registro: Registro, executor: Executor, teto: int = 50) -> No
             "create_contato",
             "CreateMyContato",
             pb.CreateMyContatoRequest(
-                telefone=telefone, nome_contato=nome, email=email
+                telefone=telefone,
+                nome_contato=nome,
+                email=email,
+                cargo=cargo,
+                setor=setor,
             ),
         )
         return f"Contato cadastrado com o id {r.contato.id}."
@@ -92,6 +100,10 @@ def registrar(mcp, registro: Registro, executor: Executor, teto: int = 50) -> No
         cargo: Annotated[
             str | None, Field(default=None, description="Cargo; '' apaga.")
         ] = None,
+        setor: Annotated[
+            str | None,
+            Field(default=None, description="Setor na empresa dele; '' apaga."),
+        ] = None,
         segmento: Annotated[
             str | None, Field(default=None, description="Segmento; '' apaga.")
         ] = None,
@@ -116,6 +128,7 @@ def registrar(mcp, registro: Registro, executor: Executor, teto: int = 50) -> No
             "telefone": telefone,
             "email": email,
             "cargo": cargo,
+            "setor": setor,
             "segmento": segmento,
             "observacoes": observacoes,
         }
