@@ -6,12 +6,12 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:tenant_module/src/features/contatos/data/datasources/contatos_datasources.dart';
-import 'package:tenant_module/src/features/contatos/data/repositories/contatos_repositories.dart';
 import 'package:tenant_module/src/features/contatos/domain/services/juncao_de_contatos.dart';
-import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_usecases.dart';
+import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_duplicados.dart';
 import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_juncoes.dart';
 import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_juntar.dart';
+
+import 'support/juncao.dart';
 
 class _MockAdminClient extends Mock implements proto.AdminServiceClient {}
 
@@ -24,31 +24,12 @@ void main() {
     registerFallbackValue(proto.JuntarContatosRequest());
     registerFallbackValue(proto.ListarUnioesDeContatosRequest());
     registerFallbackValue(proto.DesfazerUniaoDeContatosRequest());
+    registerFallbackValue(proto.ListarSugestoesDeUniaoRequest());
+    registerFallbackValue(proto.MarcarContatosDistintosRequest());
   });
   setUp(() => client = _MockAdminClient());
 
-  JuncaoDeContatos juncao() => JuncaoDeContatos(
-    prever: PreverUniaoUsecase(
-      repository: PreverUniaoRepository(
-        datasource: PreverUniaoDatasource(client: client),
-      ),
-    ),
-    juntar: JuntarContatosUsecase(
-      repository: JuntarContatosRepository(
-        datasource: JuntarContatosDatasource(client: client),
-      ),
-    ),
-    listar: ListarUnioesUsecase(
-      repository: ListarUnioesRepository(
-        datasource: ListarUnioesDatasource(client: client),
-      ),
-    ),
-    desfazer: DesfazerUniaoUsecase(
-      repository: DesfazerUniaoRepository(
-        datasource: DesfazerUniaoDatasource(client: client),
-      ),
-    ),
-  );
+  JuncaoDeContatos juncao() => juncaoCom(client);
 
   Int64 ms(DateTime d) => Int64(d.millisecondsSinceEpoch);
 
@@ -287,8 +268,9 @@ void main() {
     testWidgets('a recusa do servidor aparece na janela', (tester) async {
       respondeLista();
       when(() => client.desfazerUniaoDeContatos(any())).thenAnswer(
-        (_) =>
-            falhaGrpc(proto.GrpcError.failedPrecondition('há uma junção mais nova')),
+        (_) => falhaGrpc(
+          proto.GrpcError.failedPrecondition('há uma junção mais nova'),
+        ),
       );
       final mudou = await abrir(tester, (c) => abrirJuncoes(c, juncao()));
       await tester.tap(find.byKey(const ValueKey('desfazer-juncao-5')));
@@ -300,6 +282,73 @@ void main() {
       await tester.tap(find.text('Fechar'));
       await tester.pumpAndSettle();
       expect(mudou(), isFalse);
+    });
+  });
+
+  group('Possíveis duplicados', () {
+    void respondeSugestoes() =>
+        when(() => client.listarSugestoesDeUniao(any())).thenAnswer(
+          (_) => respostaGrpc(
+            proto.ListarSugestoesDeUniaoResponse(
+              itens: [
+                proto.SugestaoDeUniao(
+                  a: pessoa(1),
+                  b: pessoa(2),
+                  motivos: ['mesmo_nome', 'mesma_importacao'],
+                  forte: true,
+                ),
+              ],
+            ),
+          ),
+        );
+
+    testWidgets('diz o motivo, e o par recusado sai da lista', (tester) async {
+      respondeSugestoes();
+      when(
+        () => client.marcarContatosDistintos(any()),
+      ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+      final juntou = await abrir(tester, (c) => abrirDuplicados(c, juncao()));
+      expect(
+        find.text(
+          'Muito provável: mesmo nome, vieram juntos no mesmo cartão '
+          'importado.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('distintos-1-2')));
+      await tester.pumpAndSettle();
+      final enviado =
+          verify(() => client.marcarContatosDistintos(captureAny()))
+                  .captured
+                  .single
+              as proto.MarcarContatosDistintosRequest;
+      expect((enviado.contatoAId, enviado.contatoBId), (1, 2));
+      expect(find.byKey(const ValueKey('duplicado-1-2')), findsNothing);
+      await tester.tap(find.text('Fechar'));
+      await tester.pumpAndSettle();
+      expect(juntou(), isFalse);
+    });
+
+    testWidgets('juntar passa pela prévia e recarrega os pares', (
+      tester,
+    ) async {
+      respondeSugestoes();
+      respondePrevia();
+      when(() => client.juntarContatos(any())).thenAnswer(
+        (_) => respostaGrpc(proto.JuntarContatosResponse(uniaoId: 5)),
+      );
+      final juntou = await abrir(tester, (c) => abrirDuplicados(c, juncao()));
+      await tester.tap(find.byKey(const ValueKey('juntar-par-1-2')));
+      await tester.pumpAndSettle();
+      verifyNever(() => client.juntarContatos(any()));
+      await tester.tap(find.byKey(const ValueKey('confirmar-juncao')));
+      await tester.pumpAndSettle();
+
+      verify(() => client.listarSugestoesDeUniao(any())).called(2);
+      await tester.tap(find.text('Fechar'));
+      await tester.pumpAndSettle();
+      expect(juntou(), isTrue);
     });
   });
 }

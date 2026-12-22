@@ -335,3 +335,19 @@ final class DesfazerUniaoParameters extends Parameters {
 
   const DesfazerUniaoParameters({required this.uniaoId});
 }
+
+/// F5c (plano 47) — os possíveis duplicados.
+final class ListarSugestoesParameters extends Parameters {
+  const ListarSugestoesParameters();
+}
+
+/// F5c — "Não são a mesma pessoa".
+final class MarcarDistintosParameters extends Parameters {
+  final int contatoA;
+  final int contatoB;
+
+  const MarcarDistintosParameters({
+    required this.contatoA,
+    required this.contatoB,
+  });
+}

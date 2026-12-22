@@ -21,6 +21,8 @@ import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_use
 import 'package:tenant_module/src/features/contatos/presentation/controllers/contatos_controllers.dart';
 import 'package:tenant_module/src/features/contatos/presentation/pages/contatos_page.dart';
 
+import 'support/juncao.dart';
+
 class _MockAdminClient extends Mock implements proto.AdminServiceClient {}
 
 class _MockAuthService extends Mock implements AuthService {}
@@ -32,6 +34,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(proto.ListMyContatosRequest());
     registerFallbackValue(proto.PreverUniaoDeContatosRequest());
+    registerFallbackValue(proto.ListarSugestoesDeUniaoRequest());
     registerFallbackValue(proto.DefinirIaDoContatoRequest());
     registerFallbackValue(proto.DefinirIaDosContatosEmLoteRequest());
     registerFallbackValue(proto.DefinirListaBrancaDoContatoRequest());
@@ -210,30 +213,56 @@ void main() {
     }
 
     /// F5 (plano 47).
-    void registrarJuncao() => getIt.registerSingleton<JuncaoDeContatos>(
-      JuncaoDeContatos(
-        prever: PreverUniaoUsecase(
-          repository: PreverUniaoRepository(
-            datasource: PreverUniaoDatasource(client: client),
-          ),
+    void registrarJuncao({List<proto.SugestaoDeUniao> duplicados = const []}) {
+      when(() => client.listarSugestoesDeUniao(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.ListarSugestoesDeUniaoResponse(itens: duplicados),
         ),
-        juntar: JuntarContatosUsecase(
-          repository: JuntarContatosRepository(
-            datasource: JuntarContatosDatasource(client: client),
+      );
+      getIt.registerSingleton<JuncaoDeContatos>(juncaoCom(client));
+    }
+
+    testWidgets('F5: a faixa de duplicados só aparece quando há algum', (
+      tester,
+    ) async {
+      responde([pb(nome: 'Ana', telefone: '5511999998888')]);
+      registrar(escopos: ['clientes:write', 'operacional:admin']);
+      registrarJuncao(
+        duplicados: [
+          proto.SugestaoDeUniao(
+            a: proto.ContatoDaUniao(id: 1, nome: 'Ana'),
+            b: proto.ContatoDaUniao(id: 2, nome: 'Ana'),
+            motivos: ['mesmo_nome'],
           ),
+        ],
+      );
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Possíveis duplicados: 1'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('faixa-duplicados')),
+          matching: find.text('Revisar'),
         ),
-        listar: ListarUnioesUsecase(
-          repository: ListarUnioesRepository(
-            datasource: ListarUnioesDatasource(client: client),
-          ),
-        ),
-        desfazer: DesfazerUniaoUsecase(
-          repository: DesfazerUniaoRepository(
-            datasource: DesfazerUniaoDatasource(client: client),
-          ),
-        ),
-      ),
-    );
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('duplicado-1-2')), findsOneWidget);
+    });
+
+    testWidgets('F5: no teto do servidor, a faixa diz "ou mais"', (
+      tester,
+    ) async {
+      responde([pb(nome: 'Ana', telefone: '5511999998888')]);
+      registrar(escopos: ['clientes:write', 'operacional:admin']);
+      registrarJuncao(
+        duplicados: List.filled(50, proto.SugestaoDeUniao()),
+      );
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('50 ou mais'), findsOneWidget);
+    });
 
     testWidgets('F5: marcar dois contatos abre a prévia da junção', (
       tester,
@@ -276,6 +305,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('juntar-1')), findsNothing);
       expect(find.byKey(const ValueKey('juncoes')), findsNothing);
+      verifyNever(() => client.listarSugestoesDeUniao(any()));
     });
 
     testWidgets('lista os contatos', (tester) async {

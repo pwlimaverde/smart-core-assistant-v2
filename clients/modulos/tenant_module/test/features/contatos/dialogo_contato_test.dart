@@ -13,6 +13,8 @@ import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_use
 import 'package:tenant_module/src/features/contatos/presentation/controllers/contatos_controllers.dart';
 import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_contato.dart';
 
+import 'support/juncao.dart';
+
 class _MockAdminClient extends Mock implements proto.AdminServiceClient {}
 
 /// C4 — cadastrar e corrigir cliente pela tela.
@@ -568,30 +570,7 @@ void main() {
     testWidgets('F5: número de outro contato oferece juntar os dois', (
       tester,
     ) async {
-      GetIt.instance.registerSingleton<JuncaoDeContatos>(
-        JuncaoDeContatos(
-          prever: PreverUniaoUsecase(
-            repository: PreverUniaoRepository(
-              datasource: PreverUniaoDatasource(client: client),
-            ),
-          ),
-          juntar: JuntarContatosUsecase(
-            repository: JuntarContatosRepository(
-              datasource: JuntarContatosDatasource(client: client),
-            ),
-          ),
-          listar: ListarUnioesUsecase(
-            repository: ListarUnioesRepository(
-              datasource: ListarUnioesDatasource(client: client),
-            ),
-          ),
-          desfazer: DesfazerUniaoUsecase(
-            repository: DesfazerUniaoRepository(
-              datasource: DesfazerUniaoDatasource(client: client),
-            ),
-          ),
-        ),
-      );
+      GetIt.instance.registerSingleton<JuncaoDeContatos>(juncaoCom(client));
       addTearDown(GetIt.instance.reset);
       when(() => client.adicionarNumeroDoContato(any())).thenAnswer(
         (_) => respostaGrpc(
@@ -620,9 +599,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final pedido =
-          verify(
-                () => client.preverUniaoDeContatos(captureAny()),
-              ).captured.first
+          verify(() => client.preverUniaoDeContatos(captureAny()))
+                  .captured
+                  .first
               as proto.PreverUniaoDeContatosRequest;
       expect((pedido.principalId, pedido.unidoId), (1, 9));
       // O cadastro aberto ficou velho: a janela fecha e a lista recarrega.
