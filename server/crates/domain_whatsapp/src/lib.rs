@@ -50,7 +50,13 @@ pub struct NormalizedMessage {
     pub message_id: String,
     pub tenant_id: Uuid,
     pub instance_id: i32,
+    /// Os dígitos de quem fala na conversa: o telefone ou, quando o provedor só
+    /// mandou o LID, o próprio [`Self::lid`] (ver [`Self::sender_e_lid`]).
     pub sender: String,
+    /// O identificador interno do WhatsApp (`…@lid`) da conversa, quando veio.
+    /// Não é telefone. Com o telefone junto, é o par que liga os dois.
+    #[serde(default)]
+    pub lid: Option<String>,
     pub push_name: String,
     pub timestamp: DateTime<Utc>,
     pub media_type: MediaType,
@@ -150,7 +156,22 @@ fn jid_do_chat(key: &serde_json::Value) -> &str {
     }
 }
 
+/// Os dígitos do LID da conversa, no `remoteJid` ou no alternativo.
+fn lid_do_chat(key: &serde_json::Value) -> Option<String> {
+    ["remoteJid", "remoteJidAlt"]
+        .into_iter()
+        .filter_map(|campo| key.get(campo).and_then(|j| j.as_str()))
+        .find(|j| j.ends_with("@lid"))
+        .map(telefone::do_jid)
+        .filter(|l| !l.is_empty())
+}
+
 impl NormalizedMessage {
+    /// O provedor não disse o telefone: `sender` é só o LID.
+    pub fn sender_e_lid(&self) -> bool {
+        self.lid.as_deref() == Some(self.sender.as_str())
+    }
+
     pub fn parse(
         raw: &serde_json::Value,
         tenant_id: Uuid,
@@ -192,6 +213,8 @@ impl NormalizedMessage {
                 "Identificador do remetente (sender/remoteJid) inválido ou vazio".to_string(),
             );
         }
+
+        let lid = if is_group { None } else { lid_do_chat(key) };
 
         let push_name = data
             .get("pushName")
@@ -489,6 +512,7 @@ impl NormalizedMessage {
             tenant_id,
             instance_id,
             sender,
+            lid,
             push_name,
             timestamp,
             media_type,
@@ -595,6 +619,8 @@ mod tests {
         let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
 
         assert_eq!(msg.sender, "558899990000");
+        assert_eq!(msg.lid.as_deref(), Some("82506422431828"));
+        assert!(!msg.sender_e_lid());
     }
 
     /// Sem o alternativo, o comportamento anterior continua (não inventa número).
@@ -610,6 +636,7 @@ mod tests {
         let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
 
         assert_eq!(msg.sender, "82506422431828");
+        assert!(msg.sender_e_lid(), "a origem segue marcada: não é telefone");
     }
 
     /// Conversa já por telefone: o alternativo (que seria o LID) não troca nada.
@@ -629,6 +656,8 @@ mod tests {
         let msg = NormalizedMessage::parse(&payload, Uuid::new_v4(), 1).unwrap();
 
         assert_eq!(msg.sender, "558899990000");
+        assert_eq!(msg.lid.as_deref(), Some("82506422431828"));
+        assert!(!msg.sender_e_lid());
     }
 
     #[test]

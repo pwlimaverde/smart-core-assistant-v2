@@ -496,3 +496,30 @@ impl WhatsappContactRepository for PostgresWhatsappContactRepository {
         Ok(row)
     }
 }
+
+/// Guarda o par LID e telefone que o provedor mandou junto. É ele que leva a
+/// mensagem que traz só o LID ao contato certo, e à lista de números ignorados.
+/// Cria a linha se o número ainda não escreveu por esta conexão.
+#[tracing::instrument(skip_all, fields(instance_id = instance_id))]
+pub async fn registrar_lid(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    instance_id: i32,
+    jid: &str,
+    lid: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "INSERT INTO whatsapp_contact (tenant_id, instance_id, jid, lid)
+         SELECT wi.tenant_id, wi.id, $3, $4 FROM whatsapp_instance wi
+          WHERE wi.tenant_id = $1 AND wi.id = $2
+         ON CONFLICT (tenant_id, instance_id, jid) DO UPDATE SET lid = EXCLUDED.lid
+          WHERE whatsapp_contact.lid IS DISTINCT FROM EXCLUDED.lid",
+    )
+    .bind(ctx.tenant_id)
+    .bind(instance_id)
+    .bind(jid)
+    .bind(lid)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

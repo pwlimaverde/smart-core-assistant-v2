@@ -284,18 +284,35 @@ impl WhatsappStore for PgWhatsappStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, phone_number = phone_number))]
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn verificar_telefone_whitelist(
         &self,
         ctx: &RequestContext,
-        phone_number: &str,
+        telefone: Option<String>,
+        lid: Option<String>,
+        instance_id: Option<i32>,
     ) -> Result<bool, DbError> {
+        use infrastructure_postgres::clientes::contato_numeros::telefone_do_lid;
+        use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
         let repo = PostgresWhiteListRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
-        let phone_number = phone_number.to_string();
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let res = repo.esta_na_lista(&mut tx, &ctx, &phone_number).await?;
+            // Vale o telefone, o LID (entrada feita quando só se conhecia ele) ou
+            // o telefone já conhecido do LID.
+            let conhecido = match (&telefone, &lid) {
+                (None, Some(l)) => telefone_do_lid(&mut tx, &ctx, l).await?,
+                _ => None,
+            };
+            let mut res = false;
+            for numero in [&telefone, &lid, &conhecido].into_iter().flatten() {
+                res = res || repo.esta_na_lista(&mut tx, &ctx, numero).await?;
+            }
+            // Mensagem de ignorado para aqui e não chega a quem guarda o par.
+            // Sem guardá-lo, a próxima, só com o LID, passaria pela lista.
+            if let (true, Some(t), Some(l), Some(instancia)) = (res, &telefone, &lid, instance_id) {
+                registrar_lid(&mut tx, &ctx, instancia, t, l).await?;
+            }
             Ok((res, tx))
         })
         .await
@@ -441,6 +458,7 @@ impl WhatsappStore for PgWhatsappStore {
         ctx: &RequestContext,
         instance_id: i32,
         jid: &str,
+        lid: Option<String>,
         contato_id: i32,
     ) -> Result<(), DbError> {
         let repo = PostgresWhatsappContactRepository;
@@ -450,6 +468,16 @@ impl WhatsappStore for PgWhatsappStore {
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
             repo.criar_ou_atualizar(&mut tx, &ctx, instance_id, &jid, Some(contato_id))
                 .await?;
+            if let Some(lid) = lid {
+                infrastructure_postgres::integracoes::whatsapp::registrar_lid(
+                    &mut tx,
+                    &ctx,
+                    instance_id,
+                    &jid,
+                    &lid,
+                )
+                .await?;
+            }
             Ok(((), tx))
         })
         .await

@@ -165,6 +165,26 @@ pub fn registrar_contato_foto(resultado: &'static str) {
     contador_contato_foto().add(1, &[KeyValue::new("resultado", resultado)]);
 }
 
+/// F3c (plano 47) — conversas em que o provedor só mandou o LID e o telefone
+/// não é conhecido. Conta a marca nova, não cada mensagem.
+fn contador_contato_so_lid() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_contato_so_lid_total")
+            .with_description("Contatos criados só com o identificador do WhatsApp")
+            .init()
+    })
+}
+
+/// Soma ao contador de contatos sem telefone conhecido (só LID).
+///
+/// `0` na subida do serviço cria a série: sem ela, o primeiro caso não aparece
+/// no `increase()` do alerta.
+pub fn registrar_contato_so_lid(quantidade: u64) {
+    contador_contato_so_lid().add(quantidade, &[]);
+}
+
 /// Mensagens do histórico do aparelho (`HistorySync`), por desfecho.
 fn contador_historico_whatsapp() -> &'static Counter<u64> {
     static C: OnceLock<Counter<u64>> = OnceLock::new();

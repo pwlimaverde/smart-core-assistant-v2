@@ -557,8 +557,11 @@ mod tests {
 
         // E os extratores do pipeline comum (whitelist, idempotência).
         assert_eq!(
-            crate::extrair_sender(ev.evento, &ev.raw).as_deref(),
-            Some("5588999990000")
+            crate::extrair_sender(ev.evento, &ev.raw),
+            Some(crate::Remetente {
+                telefone: Some("5588999990000".into()),
+                lid: None
+            })
         );
         assert_eq!(
             crate::extrair_message_id(ev.evento, &ev.raw).as_deref(),

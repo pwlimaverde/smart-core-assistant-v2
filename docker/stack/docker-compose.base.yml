@@ -111,6 +111,9 @@ services:
   # ---------- DADOS ----------
   postgres:
     image: pgvector/pgvector:pg16
+    # `terse`: sem a linha DETAIL, que traria o valor recusado (telefone, e-mail)
+    # para o log do container e, dele, para o Loki.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}

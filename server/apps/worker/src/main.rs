@@ -2901,6 +2901,9 @@ async fn processar_mensagem_recebida(
     // 1. Resolve atendimento para contato
     let resolve_payload = serde_json::json!({
         "phone": msg_normalized.sender,
+        // Igual ao `phone` quando o provedor não informou o telefone; junto com
+        // ele, é o par que liga os dois (F3c do plano 47).
+        "lid": msg_normalized.lid,
         // Mensagem que o próprio aparelho enviou traz o nome de perfil do DONO
         // do número, não o do cliente: usá-lo cadastrava o cliente com o nome
         // de quem atende.
@@ -3312,7 +3315,7 @@ async fn processar_mensagem_recebida(
         tenant_str: envelope.tenant_id.to_string(),
         atendimento_id,
         instance_id,
-        sender: msg_normalized.sender.clone(),
+        sender: destino_do_bot(&resolve_body, &msg_normalized.sender),
         event_id: envelope.event_id.to_string(),
         traceparent: envelope.traceparent.clone(),
         bot_pode_atender: resolve_body
@@ -3417,7 +3420,7 @@ async fn processar_mensagem_recebida(
     let na_janela = buffer_mensagens::enfileirar(
         state.redis_conn.as_ref(),
         tenant_uuid,
-        &msg_normalized.sender,
+        &contexto_bot.sender,
         &buffer_mensagens::MensagemBufferizada {
             message_id: msg_normalized.message_id.clone(),
             texto: texto_do_contato.clone().unwrap_or_default(),
@@ -3443,7 +3446,7 @@ async fn processar_mensagem_recebida(
         // não depende disto — a persistência da mensagem já aconteceu acima.
         buffer_mensagens::Enfileiramento::Agendador => {
             let state_janela = state.clone();
-            let sender = msg_normalized.sender.clone();
+            let sender = contexto_bot.sender.clone();
             let texto_da_abertura = texto_do_contato;
             tokio::spawn(async move {
                 tokio::time::sleep(janela).await;
@@ -3673,6 +3676,36 @@ async fn tentar_registrar_avaliacao(
             tracing::warn!(erro = %e, "falha ao registrar avaliação; mensagem segue o fluxo normal");
             false
         }
+    }
+}
+
+/// Para onde o bot responde: o `destino` que o `data_postgres` resolveu ou, sem
+/// ele, quem escreveu. Com só o LID, os dígitos sozinhos seriam lidos pelo
+/// provedor como o telefone de outra pessoa.
+fn destino_do_bot(resolucao: &serde_json::Value, remetente: &str) -> String {
+    resolucao
+        .get("destino")
+        .and_then(|v| v.as_str())
+        .filter(|d| !d.is_empty())
+        .unwrap_or(remetente)
+        .to_string()
+}
+
+#[cfg(test)]
+mod testes_destino_do_bot {
+    use super::destino_do_bot;
+
+    #[test]
+    fn responde_ao_destino_resolvido_e_nao_aos_digitos_do_lid() {
+        let lid = "82506422431828";
+        for destino in ["558899990000", "82506422431828@lid"] {
+            let r = serde_json::json!({ "destino": destino });
+            assert_eq!(destino_do_bot(&r, lid), destino);
+        }
+        assert_eq!(
+            destino_do_bot(&serde_json::json!({}), "558899990000"),
+            "558899990000"
+        );
     }
 }
 
