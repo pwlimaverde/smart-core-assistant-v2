@@ -84,12 +84,11 @@ final class SugestaoEscritaController extends Cubit<SugestaoEscritaEstado> {
     required ObterSugestaoEscritaUsecase obterUsecase,
     required DefinirSugestaoEscritaUsecase definirUsecase,
     required SugerirEscritaUsecase sugerirUsecase,
-    bool avisoVisto = false,
+    this._avisoVisto = false,
     this._aoEntenderAviso,
   }) : _obter = obterUsecase,
        _definir = definirUsecase,
        _sugerir = sugerirUsecase,
-       _avisoVisto = avisoVisto,
        super(const SugestaoEscritaEstado());
 
   /// Pergunta ao servidor o que vale nesta conversa. Falhou, o controle não
