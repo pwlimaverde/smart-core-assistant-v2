@@ -12123,6 +12123,7 @@ async fn handler_update_config_avancada(
             .map(|v| v as i32),
         transcription_enabled: booleano("transcription_enabled"),
         ia_contato_novo: booleano("ia_contato_novo"),
+        sugestao_escrita_modo: texto("sugestao_escrita_modo"),
     };
     // Prompt inválido é erro de quem pediu, não do banco: valida antes.
     if let Err(msg) = ca::mesclar_prompts(&serde_json::json!({}), &pedido.prompts) {

@@ -87,3 +87,12 @@ titular precisa alcançar também essas linhas.
 Os gatilhos de espelho não agem quando a transação liga `app.sem_espelho`
 (`set_config(..., true)`). Só `clientes/uniao.rs` usa isso, e grava os dois
 lados: ligar em outro lugar deixa a coluna e a tabela diferentes.
+
+### `0075_sugestao_de_escrita.sql` — nasce bloqueada
+
+`tenants_tenantconfig.sugestao_escrita_modo` nula herda o global
+`SUGESTAO_ESCRITA_MODO`, que nasce `bloqueada`: a sugestão chama um provedor de
+IA pago, então ligar é decisão de um administrador. `oraculo_sugestao_escrita_pref`
+guarda só se o atendente quer a sugestão, nunca o texto digitado, e some com a
+conversa ou com o usuário. Voltar para uma imagem anterior a esta migration não
+funciona (o sqlx recusa subir); prefira corrigir com uma versão nova.

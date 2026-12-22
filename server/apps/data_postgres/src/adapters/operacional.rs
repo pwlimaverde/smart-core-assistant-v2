@@ -299,7 +299,8 @@ impl OperacionalStore for PgOperacionalStore {
              vector_distance_threshold, confianca_minima_transferencia, confianca_minima_automatica, api_keys, \
              entity_types, prompts, brand_name, primary_color, secondary_color, timezone, language_code, \
              analise_previa_habilitada, pesquisa_satisfacao_ativa, msg_pesquisa_satisfacao, \
-             minutos_inatividade_encerra, transcription_enabled, ia_contato_novo \
+             minutos_inatividade_encerra, transcription_enabled, ia_contato_novo, \
+             sugestao_escrita_modo \
              FROM tenants_tenantconfig WHERE tenant_id = $1",
         )
         .bind(tenant_id)
@@ -371,6 +372,13 @@ impl OperacionalStore for PgOperacionalStore {
             "TRANSCRIPTION_ENABLED",
         );
 
+        let sugestao_escrita_modo = row.get::<Option<String>, _>("sugestao_escrita_modo");
+        let sugestao_escrita_efetivo =
+            infrastructure_postgres::tenants::sugestao_escrita::ModoSugestao::resolver(
+                sugestao_escrita_modo.as_deref(),
+                &core_settings,
+            );
+
         Ok(Some(serde_json::json!({
             "dados_empresa": s("dados_empresa"),
             "persona_bot": s("persona_bot"),
@@ -414,6 +422,9 @@ impl OperacionalStore for PgOperacionalStore {
             "transcricao_efetiva": transcricao_efetiva,
             // F2 (decisão 13) — padrão da IA no contato novo.
             "ia_contato_novo": row.get::<bool, _>("ia_contato_novo"),
+            // Plano 46 — null = herda o global; o efetivo é o que vale.
+            "sugestao_escrita_modo": sugestao_escrita_modo,
+            "sugestao_escrita_modo_efetivo": sugestao_escrita_efetivo.as_str(),
         })))
     }
 

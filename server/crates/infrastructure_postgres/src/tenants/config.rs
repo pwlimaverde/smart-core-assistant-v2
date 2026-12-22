@@ -150,6 +150,15 @@ pub async fn resolve_runtime_config(
     .await?;
     let regras_transferencia = regras_ativas(&mut tx, tenant_id).await?;
 
+    // Plano 46 — query de tempo de execução pelo mesmo motivo do B4.
+    let sugestao_modo: Option<String> = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT sugestao_escrita_modo FROM tenants_tenantconfig WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+
     tx.commit().await?;
 
     // Helper: usa campo do tenant se não nulo/vazio; senão usa o global
@@ -245,6 +254,15 @@ pub async fn resolve_runtime_config(
         prompts: serde_json::Value::Object(Default::default()),
     });
 
+    let llm_class = fallback(tc.llm_class, "LLM_CLASS");
+    let model = fallback(tc.model, "MODEL");
+    let sugestao_escrita = super::sugestao_escrita::ConfigSugestaoEscrita::resolver(
+        sugestao_modo.as_deref(),
+        &llm_class,
+        &model,
+        &core,
+    );
+
     Ok(RuntimeConfig {
         tenant_id,
         dados_empresa: tc.dados_empresa.unwrap_or_default(),
@@ -261,8 +279,8 @@ pub async fn resolve_runtime_config(
             tc.pesquisa_satisfacao_ativa,
             "PESQUISA_SATISFACAO_ATIVA",
         ),
-        llm_class: fallback(tc.llm_class, "LLM_CLASS"),
-        model: fallback(tc.model, "MODEL"),
+        llm_class,
+        model,
         llm_temperature: fallback_dec(tc.llm_temperature, "LLM_TEMPERATURE"),
         transcription_provider: fallback(tc.transcription_provider, "TRANSCRIPTION_PROVIDER"),
         transcription_model: fallback(tc.transcription_model, "TRANSCRIPTION_MODEL"),
@@ -336,6 +354,7 @@ pub async fn resolve_runtime_config(
             .unwrap_or_else(|| serde_json::json!({})),
         transferencia_fluxo_padrao_id: jev.as_ref().and_then(|j| j.transferencia_fluxo_padrao_id),
         regras_transferencia,
+        sugestao_escrita,
     })
 }
 
