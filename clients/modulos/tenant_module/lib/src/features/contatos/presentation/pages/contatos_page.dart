@@ -16,6 +16,7 @@ import '../../domain/services/cadastro_de_contato.dart';
 import '../../domain/services/juncao_de_contatos.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
+import '../widgets/dialogo_duplicados.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
 import '../widgets/dialogo_importacoes.dart';
 import '../widgets/dialogo_importar_arquivo.dart';
@@ -53,6 +54,9 @@ class _ContatosPageState extends State<ContatosPage> {
   /// F5 (plano 47) — a junção, para `operacional:admin`; `null` = não oferece.
   JuncaoDeContatos? _juncao;
 
+  /// F5c — quantos pares parecem ser a mesma pessoa.
+  int _duplicados = 0;
+
   /// O primeiro contato marcado; a lista espera a escolha do segundo.
   Contato? _marcado;
 
@@ -68,6 +72,7 @@ class _ContatosPageState extends State<ContatosPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.carregar();
       unawaited(_carregarConexoes());
+      unawaited(_contarDuplicados());
     });
   }
 
@@ -109,6 +114,22 @@ class _ContatosPageState extends State<ContatosPage> {
     await _carregarConexoes();
   }
 
+  /// F5c — sem resposta, a tela segue sem a faixa.
+  Future<void> _contarDuplicados() async {
+    final res = await _juncao?.sugestoes();
+    if (!mounted) return;
+    if (res case Success(:final value)) {
+      setState(() => _duplicados = value.length);
+    }
+  }
+
+  Future<void> _revisarDuplicados(JuncaoDeContatos juncao) async {
+    final juntou = await abrirDuplicados(context, juncao);
+    if (!mounted) return;
+    if (juntou) await _controller.carregar();
+    await _contarDuplicados();
+  }
+
   /// F5 — primeiro toque marca o contato; o segundo, em outro, abre a prévia.
   Future<void> _marcarParaJuntar(Contato contato) async {
     final juncao = _juncao;
@@ -127,6 +148,7 @@ class _ContatosPageState extends State<ContatosPage> {
     if (!juntou || !mounted) return;
     setState(() => _marcado = null);
     await _controller.carregar();
+    await _contarDuplicados();
   }
 
   /// B3 — a faixa "Sincronização pendente — revisar": faz a pergunta (se
@@ -275,10 +297,28 @@ class _ContatosPageState extends State<ContatosPage> {
             for (final c in _conexoes.where(
               (c) => c.perguntaPendente || c.sincronizacaoPendente,
             )) ...[
-              _FaixaDaAgenda(
+              _Faixa(
                 key: ValueKey('faixa-agenda-${c.id}'),
-                conexao: c,
+                chaveDoBotao: ValueKey('revisar-agenda-${c.id}'),
+                icone: Icons.sync_problem,
+                texto: c.perguntaPendente
+                    ? 'Sincronização pendente — a conexão "${c.nome}" '
+                          'pergunta se deseja sincronizar os contatos do '
+                          'celular.'
+                    : 'Sincronização pendente — revisar os contatos do '
+                          'celular da conexão "${c.nome}".',
                 aoRevisar: () => _revisarPendencia(c),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            if (_juncao case final juncao? when _duplicados > 0) ...[
+              _Faixa(
+                key: const ValueKey('faixa-duplicados'),
+                icone: Icons.people_outline,
+                texto:
+                    'Possíveis duplicados: $_duplicados. Confira se são a '
+                    'mesma pessoa antes de juntar.',
+                aoRevisar: () => _revisarDuplicados(juncao),
               ),
               const SizedBox(height: AppSpacing.md),
             ],
@@ -670,15 +710,19 @@ class _LinhaContato extends StatelessWidget {
   }
 }
 
-/// B3 (plano 44) — "Sincronização pendente — revisar".
-class _FaixaDaAgenda extends StatelessWidget {
-  final ConexaoComAgenda conexao;
+/// Um aviso no topo da lista, com o botão "Revisar".
+class _Faixa extends StatelessWidget {
+  final IconData icone;
+  final String texto;
+  final Key? chaveDoBotao;
   final VoidCallback aoRevisar;
 
-  const _FaixaDaAgenda({
+  const _Faixa({
     super.key,
-    required this.conexao,
+    required this.icone,
+    required this.texto,
     required this.aoRevisar,
+    this.chaveDoBotao,
   });
 
   @override
@@ -696,19 +740,11 @@ class _FaixaDaAgenda extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.sync_problem, color: cor),
+          Icon(icone, color: cor),
           const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              conexao.perguntaPendente
-                  ? 'Sincronização pendente — a conexão "${conexao.nome}" '
-                        'pergunta se deseja sincronizar os contatos do celular.'
-                  : 'Sincronização pendente — revisar os contatos do celular '
-                        'da conexão "${conexao.nome}".',
-            ),
-          ),
+          Expanded(child: Text(texto)),
           TextButton(
-            key: ValueKey('revisar-agenda-${conexao.id}'),
+            key: chaveDoBotao,
             onPressed: aoRevisar,
             child: const Text('Revisar'),
           ),

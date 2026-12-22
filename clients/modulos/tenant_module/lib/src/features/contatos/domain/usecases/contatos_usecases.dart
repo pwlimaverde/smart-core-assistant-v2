@@ -560,3 +560,50 @@ final class DesfazerUniaoUsecase
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('desfazer junção de contatos', e, s);
 }
+
+/// F5c (plano 47) — os possíveis duplicados.
+final class ListarSugestoesUsecase
+    extends
+        UsecaseBaseCallData<
+          List<SugestaoDeUniao>,
+          List<SugestaoDeUniao>,
+          ListarSugestoesParameters,
+          ContatosError
+        > {
+  const ListarSugestoesUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<SugestaoDeUniao>,
+    List<SugestaoDeUniao>,
+    ListarSugestoesParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('listar possíveis duplicados', e, s);
+}
+
+/// F5c (plano 47) — a dupla não volta como sugestão.
+final class MarcarDistintosUsecase
+    extends
+        UsecaseBaseCallData<
+          Unit,
+          Unit,
+          MarcarDistintosParameters,
+          ContatosError
+        > {
+  const MarcarDistintosUsecase({required super.repository});
+
+  @override
+  ProcessData<Unit, Unit, MarcarDistintosParameters, ContatosError>
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('marcar contatos como distintos', e, s);
+}

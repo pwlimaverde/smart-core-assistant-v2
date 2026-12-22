@@ -550,6 +550,16 @@ final class TenantModule extends AppModule {
             datasource: DesfazerUniaoDatasource(client: _adminClient()),
           ),
         ),
+        sugerir: ListarSugestoesUsecase(
+          repository: ListarSugestoesRepository(
+            datasource: ListarSugestoesDatasource(client: _adminClient()),
+          ),
+        ),
+        marcarDistintos: MarcarDistintosUsecase(
+          repository: MarcarDistintosRepository(
+            datasource: MarcarDistintosDatasource(client: _adminClient()),
+          ),
+        ),
       ),
     );
     // B3 (plano 44) — a agenda do celular (tela de contatos e pareamento).

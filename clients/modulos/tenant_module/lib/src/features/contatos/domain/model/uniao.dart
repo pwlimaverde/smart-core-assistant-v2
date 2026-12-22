@@ -141,3 +141,32 @@ const nomesDosCamposDaUniao = {
   'observacoes': 'Observações',
   'ia_ativa': 'IA',
 };
+
+/// F5 (plano 47) — dois contatos que parecem ser a mesma pessoa.
+@immutable
+class SugestaoDeUniao {
+  final PessoaDaUniao a;
+  final PessoaDaUniao b;
+
+  /// Os motivos como o servidor os nomeia; ver [motivosDaSugestao].
+  final List<String> motivos;
+  final bool forte;
+
+  const SugestaoDeUniao({
+    required this.a,
+    required this.b,
+    this.motivos = const [],
+    this.forte = false,
+  });
+}
+
+/// Os motivos escritos para a pessoa.
+const motivosDaSugestao = {
+  'mesmo_numero': 'mesmo número',
+  'mesmo_nome_e_empresa': 'mesmo nome e mesma empresa',
+  'mesmo_email': 'mesmo e-mail',
+  'mesmo_email_nome_diferente': 'mesmo e-mail, com nomes diferentes',
+  'mesmo_nome': 'mesmo nome',
+  'mesma_importacao': 'vieram juntos no mesmo cartão importado',
+  'mesma_whatsapp': 'o WhatsApp os trata como a mesma pessoa',
+};

@@ -340,3 +340,26 @@ final class DesfazerUniaoRepository
   ContatosError mapError(Object e, StackTrace s, DesfazerUniaoParameters p) =>
       _traduzir(e, 'desfazer junção de contatos');
 }
+
+final class ListarSugestoesRepository
+    extends
+        RepositoryBase<
+          List<SugestaoDeUniao>,
+          ListarSugestoesParameters,
+          ContatosError
+        > {
+  const ListarSugestoesRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, ListarSugestoesParameters p) =>
+      _traduzir(e, 'listar possíveis duplicados');
+}
+
+final class MarcarDistintosRepository
+    extends RepositoryBase<Unit, MarcarDistintosParameters, ContatosError> {
+  const MarcarDistintosRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, MarcarDistintosParameters p) =>
+      _traduzir(e, 'marcar contatos como distintos');
+}

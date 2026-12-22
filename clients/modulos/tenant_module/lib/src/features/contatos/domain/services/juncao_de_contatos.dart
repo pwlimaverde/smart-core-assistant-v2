@@ -14,12 +14,16 @@ final class JuncaoDeContatos {
   final JuntarContatosUsecase _juntar;
   final ListarUnioesUsecase _listar;
   final DesfazerUniaoUsecase _desfazer;
+  final ListarSugestoesUsecase _sugerir;
+  final MarcarDistintosUsecase _marcarDistintos;
 
   const JuncaoDeContatos({
     required this._prever,
     required this._juntar,
     required this._listar,
     required this._desfazer,
+    required this._sugerir,
+    required this._marcarDistintos,
   });
 
   Future<ReturnSuccessOrError<PreviaDaUniao, ContatosError>> prever({
@@ -39,4 +43,16 @@ final class JuncaoDeContatos {
   Future<ReturnSuccessOrError<ResultadoDesfazerUniao, ContatosError>> desfazer(
     int uniaoId,
   ) => _desfazer(DesfazerUniaoParameters(uniaoId: uniaoId));
+
+  /// F5c — os possíveis duplicados, os mais prováveis primeiro.
+  Future<ReturnSuccessOrError<List<SugestaoDeUniao>, ContatosError>>
+  sugestoes() => _sugerir(const ListarSugestoesParameters());
+
+  /// F5c — "Não são a mesma pessoa".
+  Future<ReturnSuccessOrError<Unit, ContatosError>> marcarDistintos(
+    int contatoA,
+    int contatoB,
+  ) => _marcarDistintos(
+    MarcarDistintosParameters(contatoA: contatoA, contatoB: contatoB),
+  );
 }

@@ -785,3 +785,52 @@ final class DesfazerUniaoDatasource
     );
   }
 }
+
+/// F5c (plano 47).
+final class ListarSugestoesDatasource
+    implements Datasource<List<SugestaoDeUniao>, ListarSugestoesParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ListarSugestoesDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<SugestaoDeUniao>> call(
+    ListarSugestoesParameters parameters,
+  ) async {
+    final resp = await _client.listarSugestoesDeUniao(
+      proto.ListarSugestoesDeUniaoRequest(),
+    );
+    return [
+      for (final s in resp.itens)
+        SugestaoDeUniao(
+          a: _contatoDaUniao(s.a),
+          b: _contatoDaUniao(s.b),
+          motivos: s.motivos.toList(),
+          forte: s.forte,
+        ),
+    ];
+  }
+}
+
+/// F5c (plano 47).
+final class MarcarDistintosDatasource
+    implements Datasource<Unit, MarcarDistintosParameters> {
+  final proto.AdminServiceClient _client;
+
+  const MarcarDistintosDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<Unit> call(MarcarDistintosParameters parameters) async {
+    await _client.marcarContatosDistintos(
+      proto.MarcarContatosDistintosRequest(
+        contatoAId: parameters.contatoA,
+        contatoBId: parameters.contatoB,
+      ),
+    );
+    return unit;
+  }
+}
