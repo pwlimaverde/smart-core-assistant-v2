@@ -49,8 +49,8 @@ class MiniBarraDaConversa extends StatelessWidget {
     final resumo = atendimento;
     final nome = resumo?.nomeParaExibir ?? 'Atendimento #$atendimentoId';
     final linhaDeBaixo = [
-      if (resumo != null && resumo.contatoTelefone.isNotEmpty)
-        resumo.contatoTelefone,
+      if (resumo != null && resumo.detalheDoContato.isNotEmpty)
+        resumo.detalheDoContato,
       if (resumo != null && resumo.naoLidas > 0)
         '${resumo.naoLidas} não lida(s)',
     ].join(' · ');

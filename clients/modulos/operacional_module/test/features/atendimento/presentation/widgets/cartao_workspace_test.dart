@@ -2,6 +2,7 @@ import 'package:design_system_module/design_system_module.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operacional_module/src/features/atendimento/domain/model/atendimento_resumo.dart';
+import 'package:operacional_module/src/features/atendimento/domain/model/encaminhamento.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/widgets/atendimento_card_content.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/widgets/mini_barra_da_conversa.dart';
 
@@ -15,6 +16,8 @@ void main() {
     String atendente = '',
     int naoLidas = 0,
     String prioridade = 'normal',
+    String nome = 'Ana Lima',
+    String empresa = '',
   }) => AtendimentoResumo(
     id: 3,
     contatoId: 3,
@@ -22,8 +25,9 @@ void main() {
     assunto: 'Orçamento',
     prioridade: prioridade,
     dataInicio: DateTime(2026, 1, 1),
-    contatoNome: 'Ana Lima',
+    contatoNome: nome,
     contatoTelefone: '5581999990000',
+    contatoEmpresa: empresa,
     ultimaMensagem: ultimaMensagem,
     ultimaMensagemTipo: tipo,
     ultimaMensagemRemetente: remetente,
@@ -95,6 +99,45 @@ void main() {
     expect(find.text('Paulo'), findsOneWidget);
     expect(find.byKey(const ValueKey('nao-lidas')), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
+  });
+
+  testWidgets('com empresa, ela fica no lugar do telefone', (tester) async {
+    await montar(
+      tester,
+      AtendimentoCardContent(atendimento: resumo(empresa: 'Gráfica Exemplo')),
+    );
+    expect(find.text('Ana Lima'), findsOneWidget);
+    expect(find.text('Gráfica Exemplo'), findsOneWidget);
+    expect(find.text('5581999990000'), findsNothing);
+  });
+
+  testWidgets('sem nome, o telefone é o título e não se repete', (
+    tester,
+  ) async {
+    await montar(tester, AtendimentoCardContent(atendimento: resumo(nome: '')));
+    expect(find.text('5581999990000'), findsOneWidget);
+  });
+
+  test('o destino do encaminhamento mostra a empresa, senão o telefone', () {
+    const com = DestinoDeEncaminhamento(
+      atendimentoId: 1,
+      nome: 'Ana',
+      telefone: '5581999990000',
+      empresa: 'Gráfica Exemplo',
+      status: 'fila',
+    );
+    const sem = DestinoDeEncaminhamento(
+      atendimentoId: 1,
+      nome: 'Ana',
+      telefone: '5581999990000',
+    );
+    const soNumero = DestinoDeEncaminhamento(
+      atendimentoId: 1,
+      telefone: '5581999990000',
+    );
+    expect(com.detalhes, 'Gráfica Exemplo · Na fila');
+    expect(sem.detalhes, '5581999990000');
+    expect(soNumero.detalhes, isEmpty);
   });
 
   testWidgets('sem atendente, o cartão diz isso', (tester) async {

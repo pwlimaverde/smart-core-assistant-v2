@@ -1746,6 +1746,14 @@ class _ItemDaTrilha extends StatelessWidget {
                         color: colors.fgStrong,
                       ),
                     ),
+                    // F2 (plano 47) — a empresa, como no cartão do quadro.
+                    if (a.contatoEmpresa.isNotEmpty)
+                      Text(
+                        a.contatoEmpresa,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: colors.fgMuted),
+                      ),
                     if (detalhe.isNotEmpty)
                       Text(
                         detalhe,

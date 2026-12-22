@@ -2080,6 +2080,8 @@ final class _SecaoContatoECliente extends StatelessWidget {
     final c = contato;
     if (c == null) return const SizedBox.shrink();
     final cadastro = CadastroDoContato.registrado;
+    // Sem registro (teste de tela), "pode": a barreira é o servidor.
+    final podeAlterar = cadastro?.podeAlterar() ?? true;
     final muted = context.colors.fgMuted;
     final estilo = Theme.of(
       context,
@@ -2093,12 +2095,10 @@ final class _SecaoContatoECliente extends StatelessWidget {
           ? null
           : IconButton(
               icon: Icon(
-                cadastro.podeAlterar()
-                    ? Icons.edit_outlined
-                    : Icons.visibility_outlined,
+                podeAlterar ? Icons.edit_outlined : Icons.visibility_outlined,
                 size: 16,
               ),
-              tooltip: cadastro.podeAlterar()
+              tooltip: podeAlterar
                   ? 'Editar contato'
                   : 'Ver cadastro do contato',
               visualDensity: VisualDensity.compact,
@@ -2140,43 +2140,45 @@ final class _SecaoContatoECliente extends StatelessWidget {
               child: Text(c.observacoes, style: estilo),
             ),
           const SizedBox(height: 10),
-          if (c.clienteId > 0)
+          for (final e in c.empresas)
             Row(
+              key: ValueKey('empresa-${e.clienteId}'),
               children: [
                 Icon(Icons.business_outlined, size: 16, color: muted),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    c.clienteNome.isEmpty
-                        ? 'Cliente #${c.clienteId}'
-                        : c.clienteNome,
+                    // Com uma só, dizer que é a principal seria ruído.
+                    e.principal && c.empresas.length > 1
+                        ? '${e.exibicao} · principal'
+                        : e.exibicao,
                     style: tituloCliente,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  tooltip: 'Editar cliente',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _editarCliente(context, c),
-                ),
-                TextButton(
-                  onPressed: () => _desvincular(context, c),
-                  child: const Text('Desvincular'),
-                ),
+                if (podeAlterar) _menuDaEmpresa(context, c, e, cadastro),
               ],
-            )
-          else
+            ),
+          if (cadastro != null && podeAlterar)
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
+                key: const ValueKey('vincular-cliente'),
                 icon: const Icon(Icons.link, size: 16),
-                label: const Text('Vincular a cliente'),
-                onPressed: () => _vincular(context, c),
+                label: Text(
+                  c.empresas.isEmpty
+                      ? 'Vincular a cliente'
+                      : 'Vincular a outro cliente',
+                ),
+                onPressed: () async {
+                  if (await cadastro.vincular(context, c.contatoId)) {
+                    aoMudar?.call();
+                  }
+                },
               ),
             ),
           if (CompletarPeloCnpj.registrado case final completar?
-              when c.clienteId > 0 && quadroPodeEscrever())
+              when c.clienteId > 0 && podeAlterar && quadroPodeEscrever())
             _BotaoCompletarPeloCnpj(
               key: ValueKey('completar-cnpj-${c.clienteId}'),
               controller: controller,
@@ -2185,7 +2187,7 @@ final class _SecaoContatoECliente extends StatelessWidget {
               documentos: documentos,
               aoMudar: aoMudar,
             ),
-          if (c.clienteId == 0 && documentos.isNotEmpty)
+          if (podeAlterar && c.clienteId == 0 && documentos.isNotEmpty)
             _SugestaoDeCliente(
               controller: controller,
               contato: c,
@@ -2206,6 +2208,41 @@ final class _SecaoContatoECliente extends StatelessWidget {
       ),
     );
   }
+
+  Widget _menuDaEmpresa(
+    BuildContext context,
+    ContatoDaConversa c,
+    EmpresaDaConversa e,
+    CadastroDoContato? cadastro,
+  ) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('menu-empresa-${e.clienteId}'),
+    iconSize: 18,
+    tooltip: 'Opções da empresa',
+    onSelected: (acao) => acao(),
+    itemBuilder: (_) => [
+      if (cadastro != null && !e.principal)
+        PopupMenuItem(
+          value: () async {
+            if (await cadastro.tornarPrincipal(
+              context,
+              c.contatoId,
+              e.clienteId,
+            )) {
+              aoMudar?.call();
+            }
+          },
+          child: const Text('Tornar principal'),
+        ),
+      PopupMenuItem(
+        value: () => _editarCliente(context, e.clienteId),
+        child: const Text('Editar cliente'),
+      ),
+      PopupMenuItem(
+        value: () => _desvincular(context, c, e.clienteId),
+        child: const Text('Desvincular'),
+      ),
+    ],
+  );
 
   Future<void> _naoAtender(BuildContext context, ContatoDaConversa c) async {
     final confirmado = await showDialog<bool>(
@@ -2259,20 +2296,19 @@ final class _SecaoContatoECliente extends StatelessWidget {
     ),
   );
 
-  Future<void> _editarCliente(BuildContext context, ContatoDaConversa c) async {
-    final (atual, erro) = await controller.obterCliente(c.clienteId);
+  Future<void> _editarCliente(BuildContext context, int clienteId) async {
+    final (atual, erro) = await controller.obterCliente(clienteId);
     if (!context.mounted) return;
     if (erro != null || atual == null) {
       _avisar(context, erro?.message ?? 'Cliente não encontrado.');
       return;
     }
-    await _formularioCliente(context, dados: atual, contatoId: c.contatoId);
+    await _formularioCliente(context, dados: atual);
   }
 
   Future<void> _formularioCliente(
     BuildContext context, {
     required ClienteDaConversa dados,
-    required int contatoId,
   }) async {
     final campos = <String, TextEditingController>{
       'nome': TextEditingController(text: dados.nomeFantasia),
@@ -2299,7 +2335,7 @@ final class _SecaoContatoECliente extends StatelessWidget {
         campos: campos.values.toList(),
         builder: (_) => StatefulBuilder(
           builder: (ctx, setDialog) => AlertDialog(
-            title: Text(dados.id > 0 ? 'Editar cliente' : 'Novo cliente'),
+            title: const Text('Editar cliente'),
             content: SizedBox(
               width: 420,
               child: SingleChildScrollView(
@@ -2435,18 +2471,6 @@ final class _SecaoContatoECliente extends StatelessWidget {
                     );
                     return;
                   }
-                  if (dados.id == 0 && contatoId > 0) {
-                    final erroVinculo = await controller.vincularCliente(
-                      clienteId: id,
-                      contatoId: contatoId,
-                      vincular: true,
-                    );
-                    if (!dialogContext.mounted) return;
-                    if (erroVinculo != null) {
-                      _avisar(context, erroVinculo.message);
-                      return;
-                    }
-                  }
                   Navigator.of(dialogContext).pop();
                   aoMudar?.call();
                 },
@@ -2459,106 +2483,11 @@ final class _SecaoContatoECliente extends StatelessWidget {
     );
   }
 
-  Future<void> _vincular(BuildContext context, ContatoDaConversa c) async {
-    final busca = TextEditingController();
-    var resultados = <ClienteDaConversa>[];
-    var buscando = false;
-    // Conta as buscas: cada tecla dispara uma, e a resposta de um termo
-    // antigo pode chegar depois da do termo atual. Só a mais recente mexe na
-    // lista — senão o atendente via (e vinculava) o resultado de outra busca.
-    var geracaoBusca = 0;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => DialogoComCampos(
-        campos: [busca],
-        builder: (_) => StatefulBuilder(
-          builder: (ctx, setDialog) => AlertDialog(
-            title: const Text('Vincular a cliente'),
-            content: SizedBox(
-              width: 380,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: busca,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome, CPF/CNPJ ou telefone',
-                      prefixIcon: Icon(Icons.search),
-                      isDense: true,
-                    ),
-                    onChanged: (termo) async {
-                      final geracao = ++geracaoBusca;
-                      setDialog(() => buscando = true);
-                      final (lista, erro) = await controller.buscarClientes(
-                        termo.trim(),
-                      );
-                      if (!ctx.mounted || geracao != geracaoBusca) return;
-                      setDialog(() {
-                        buscando = false;
-                        resultados = lista ?? <ClienteDaConversa>[];
-                      });
-                      if (erro != null) _avisar(context, erro.message);
-                    },
-                  ),
-                  if (buscando) const LinearProgressIndicator(),
-                  const SizedBox(height: 6),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 260),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final r in resultados)
-                          ListTile(
-                            dense: true,
-                            title: Text(r.nomeFantasia),
-                            subtitle: Text(r.cnpj.isNotEmpty ? r.cnpj : r.cpf),
-                            onTap: () async {
-                              final erro = await controller.vincularCliente(
-                                clienteId: r.id,
-                                contatoId: c.contatoId,
-                                vincular: true,
-                              );
-                              if (!dialogContext.mounted) return;
-                              if (erro != null) {
-                                _avisar(context, erro.message);
-                                return;
-                              }
-                              Navigator.of(dialogContext).pop();
-                              aoMudar?.call();
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  _formularioCliente(
-                    context,
-                    dados: const ClienteDaConversa(id: 0),
-                    contatoId: c.contatoId,
-                  );
-                },
-                child: const Text('Criar cliente'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Fechar'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _desvincular(BuildContext context, ContatoDaConversa c) async {
+  Future<void> _desvincular(
+    BuildContext context,
+    ContatoDaConversa c,
+    int clienteId,
+  ) async {
     final confirmado = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -2580,7 +2509,7 @@ final class _SecaoContatoECliente extends StatelessWidget {
     );
     if (confirmado != true || !context.mounted) return;
     final erro = await controller.vincularCliente(
-      clienteId: c.clienteId,
+      clienteId: clienteId,
       contatoId: c.contatoId,
       vincular: false,
     );

@@ -13,7 +13,24 @@ final class CadastroDoContato {
   /// abre só para leitura.
   final bool Function() podeAlterar;
 
-  const CadastroDoContato({required this.abrir, required this.podeAlterar});
+  /// F2 (plano 47) — escolhe (ou cria) um cliente e o liga ao contato. `true` =
+  /// ligou.
+  final Future<bool> Function(BuildContext context, int contatoId) vincular;
+
+  /// F2 — a empresa passa a ser a que aparece no cartão. `true` = trocou.
+  final Future<bool> Function(
+    BuildContext context,
+    int contatoId,
+    int clienteId,
+  )
+  tornarPrincipal;
+
+  const CadastroDoContato({
+    required this.abrir,
+    required this.podeAlterar,
+    required this.vincular,
+    required this.tornarPrincipal,
+  });
 
   /// `null` sem registro (teste de tela, app sem cadastro).
   static CadastroDoContato? get registrado =>

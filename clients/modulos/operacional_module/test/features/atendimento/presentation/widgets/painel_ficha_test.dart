@@ -11,6 +11,7 @@ import 'package:operacional_module/src/features/atendimento/domain/model/contato
 import 'package:operacional_module/src/features/atendimento/domain/model/ficha.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/ficha_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/usecases/atendimento_usecases.dart';
+import 'package:operacional_module/src/features/atendimento/presentation/cadastro_do_contato.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/completar_pelo_cnpj.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/controllers/ficha_controller.dart';
 import 'package:operacional_module/src/features/atendimento/presentation/widgets/painel_ficha.dart';
@@ -304,64 +305,135 @@ void main() {
       expect(gateway.acoesDoCadastro, contains('salvarCliente:0:Aninha'));
     });
 
-    testWidgets('busca antiga que responde depois não troca a lista de '
-        '"Vincular a cliente"', (tester) async {
-      final lenta = Completer<List<ClienteDaConversa>>();
-      final gateway = FakeAtendimentoGateway()
-        ..ficha = FichaAtendimento(
-          catalogo: const [],
-          aplicadas: const [],
-          notas: const [],
-        )
-        ..clientesDaBusca = const [
-          ClienteDaConversa(id: 9, nomeFantasia: 'Padaria Sol'),
-        ]
-        ..buscasSeguradas['pa'] = lenta;
-      tester.view.physicalSize = const Size(900, 1400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      final controller = controllerSobre(gateway);
-      addTearDown(controller.close);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: PainelFicha(
-              controller: controller,
-              contato: const ContatoDaConversa(
-                contatoId: 4,
-                nome: 'Ana',
-                telefone: '5588999912191',
-                fotoUrl: '',
+    group('empresas (plano 47, F2)', () {
+      const duas = ContatoDaConversa(
+        contatoId: 4,
+        nome: 'Ana',
+        telefone: '5588999912191',
+        fotoUrl: '',
+        clienteId: 9,
+        clienteNome: 'Padaria Sol',
+        empresas: [
+          EmpresaDaConversa(clienteId: 9, nome: 'Padaria Sol', principal: true),
+          EmpresaDaConversa(clienteId: 3, nome: 'Papelaria Lua'),
+        ],
+      );
+      tearDown(GetIt.instance.reset);
+
+      Future<({List<String> chamadas, FakeAtendimentoGateway gateway})> montar(
+        WidgetTester tester, {
+        required ContatoDaConversa contato,
+        bool podeAlterar = true,
+      }) async {
+        final chamadas = <String>[];
+        GetIt.instance.registerSingleton<CadastroDoContato>(
+          CadastroDoContato(
+            abrir: (_, _) async => false,
+            podeAlterar: () => podeAlterar,
+            vincular: (_, contatoId) async {
+              chamadas.add('vincular:$contatoId');
+              return true;
+            },
+            tornarPrincipal: (_, contatoId, clienteId) async {
+              chamadas.add('principal:$contatoId:$clienteId');
+              return true;
+            },
+          ),
+        );
+        final gateway = FakeAtendimentoGateway()
+          ..ficha = FichaAtendimento(
+            catalogo: const [],
+            aplicadas: const [],
+            notas: const [],
+          );
+        tester.view.physicalSize = const Size(900, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        final controller = controllerSobre(gateway);
+        addTearDown(controller.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PainelFicha(
+                controller: controller,
+                contato: contato,
+                documentos: const ['52998224725'],
+                aoMudarContato: () => chamadas.add('mudou'),
               ),
             ),
           ),
-        ),
-      );
-      await controller.abrir(7);
-      await tester.pumpAndSettle();
+        );
+        await controller.abrir(7);
+        await tester.pumpAndSettle();
+        return (chamadas: chamadas, gateway: gateway);
+      }
 
-      await tester.tap(find.text('Vincular a cliente'));
-      await tester.pumpAndSettle();
-      final campoDeBusca = find.widgetWithText(
-        TextField,
-        'Nome, CPF/CNPJ ou telefone',
-      );
-      expect(campoDeBusca, findsOneWidget);
+      testWidgets('mostra todas, marca a principal e troca por outra', (
+        tester,
+      ) async {
+        final m = await montar(tester, contato: duas);
 
-      // "pa" fica presa; "pad" responde na hora.
-      await tester.enterText(campoDeBusca, 'pa');
-      await tester.pump();
-      await tester.enterText(campoDeBusca, 'pad');
-      await tester.pumpAndSettle();
-      expect(find.text('Padaria Sol'), findsOneWidget);
+        expect(find.text('Padaria Sol · principal'), findsOneWidget);
+        expect(find.text('Papelaria Lua'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('menu-empresa-3')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Tornar principal'));
+        await tester.pumpAndSettle();
+        expect(m.chamadas, ['principal:4:3', 'mudou']);
+      });
 
-      // A resposta de "pa" chega atrasada, com outro cliente: é descartada.
-      lenta.complete(const [
-        ClienteDaConversa(id: 3, nomeFantasia: 'Papelaria Lua'),
-      ]);
-      await tester.pumpAndSettle();
-      expect(find.text('Padaria Sol'), findsOneWidget);
-      expect(find.text('Papelaria Lua'), findsNothing);
+      testWidgets('desvincular tira a empresa escolhida, não a principal', (
+        tester,
+      ) async {
+        final m = await montar(tester, contato: duas);
+
+        await tester.tap(find.byKey(const ValueKey('menu-empresa-3')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Desvincular'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Desvincular'));
+        await tester.pumpAndSettle();
+        expect(m.gateway.acoesDoCadastro, contains('vincular:3:4:false'));
+      });
+
+      testWidgets('sem empresa, vincular usa o seletor do app', (tester) async {
+        final m = await montar(
+          tester,
+          contato: const ContatoDaConversa(
+            contatoId: 4,
+            nome: 'Ana',
+            telefone: '5588999912191',
+            fotoUrl: '',
+          ),
+        );
+
+        await tester.tap(find.text('Vincular a cliente'));
+        await tester.pumpAndSettle();
+        expect(m.chamadas, ['vincular:4', 'mudou']);
+      });
+
+      testWidgets('sem clientes:write, nenhum botão de vínculo aparece', (
+        tester,
+      ) async {
+        await montar(
+          tester,
+          podeAlterar: false,
+          contato: const ContatoDaConversa(
+            contatoId: 4,
+            nome: 'Ana',
+            telefone: '5588999912191',
+            fotoUrl: '',
+          ),
+        );
+        expect(find.byKey(const ValueKey('vincular-cliente')), findsNothing);
+        expect(find.widgetWithText(TextButton, 'Criar'), findsNothing);
+        expect(find.byTooltip('Ver cadastro do contato'), findsOneWidget);
+
+        await GetIt.instance.reset();
+        await montar(tester, podeAlterar: false, contato: duas);
+        expect(find.text('Papelaria Lua'), findsOneWidget);
+        expect(find.byKey(const ValueKey('menu-empresa-3')), findsNothing);
+      });
     });
 
     // Documento válido sem cliente cadastrado: a sugestão oferece "Criar".

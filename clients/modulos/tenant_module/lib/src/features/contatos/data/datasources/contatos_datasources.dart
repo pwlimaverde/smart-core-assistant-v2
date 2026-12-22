@@ -46,7 +46,15 @@ Contato _contato(proto.MyContato c) => Contato(
               tipo: n.tipo,
             ),
         ],
+  empresas: _empresas(c.empresas),
 );
+
+/// O servidor manda a principal primeiro, mesmo quando nenhuma tem a marca (a
+/// principal foi excluída): a primeira é a que vale.
+List<EmpresaDeContato> _empresas(Iterable<proto.EmpresaDoContato> empresas) => [
+  for (final (i, e) in empresas.indexed)
+    EmpresaDeContato(clienteId: e.clienteId, nome: e.nome, principal: i == 0),
+];
 
 List<EmailDeContato> _emails(Iterable<proto.EmailDoContato> emails) => [
   for (final e in emails)
@@ -189,6 +197,43 @@ final class RemoverEmailDatasource
       ),
     );
     return _emails(resp.emails);
+  }
+}
+
+/// F2 (plano 47) — liga, desliga ou torna principal uma empresa; devolve a
+/// lista como ficou.
+final class AlterarEmpresaDatasource
+    implements Datasource<List<EmpresaDeContato>, AlterarEmpresaParameters> {
+  final proto.AdminServiceClient _client;
+
+  const AlterarEmpresaDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<EmpresaDeContato>> call(
+    AlterarEmpresaParameters parameters,
+  ) async {
+    if (parameters.acao == AcaoNaEmpresa.tornarPrincipal) {
+      final resp = await _client.definirEmpresaPrincipal(
+        proto.DefinirEmpresaPrincipalRequest(
+          contatoId: parameters.contatoId,
+          clienteId: parameters.clienteId,
+        ),
+      );
+      return _empresas(resp.empresas);
+    }
+    await _client.vincularMyContatoCliente(
+      proto.VincularMyContatoClienteRequest(
+        clienteId: parameters.clienteId,
+        contatoId: parameters.contatoId,
+        vincular: parameters.acao == AcaoNaEmpresa.ligar,
+      ),
+    );
+    final resp = await _client.listarClientesDoContato(
+      proto.ListarClientesDoContatoRequest(contatoId: parameters.contatoId),
+    );
+    return _empresas(resp.empresas);
   }
 }
 

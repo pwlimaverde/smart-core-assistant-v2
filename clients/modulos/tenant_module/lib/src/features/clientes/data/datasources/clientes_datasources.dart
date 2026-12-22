@@ -208,7 +208,12 @@ final class ListarContatosDoClienteDatasource
     );
     return resp.contatos
         .map(
-          (c) => ContatoDoCliente(id: c.id, nome: c.nome, telefone: c.telefone),
+          (c) => ContatoDoCliente(
+            id: c.id,
+            nome: c.nome,
+            telefone: c.telefone,
+            cargo: c.cargo,
+          ),
         )
         .toList(growable: false);
   }

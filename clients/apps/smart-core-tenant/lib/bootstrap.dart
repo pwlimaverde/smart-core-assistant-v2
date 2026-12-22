@@ -111,6 +111,8 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
         cadastroDoContato: const CadastroDoContato(
           abrir: abrirCadastroDoContatoPorId,
           podeAlterar: podeAlterarContatos,
+          vincular: vincularContatoACliente,
+          tornarPrincipal: tornarEmpresaPrincipal,
         ),
       ),
       TenantModule(),

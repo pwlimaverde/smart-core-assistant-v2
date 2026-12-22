@@ -67,11 +67,19 @@ final class ClientesController extends BaseController<List<Cliente>> {
     );
   }
 
+  /// F2 (plano 47) — procura sem mexer no estado da lista (o seletor de cliente
+  /// abre por cima de outras telas).
+  Future<ReturnSuccessOrError<List<Cliente>, ClientesError>> procurar(
+    String busca,
+  ) => _listar(ListarClientesParameters(busca: busca));
+
   /// Devolve o erro, ou `null` no sucesso — a janela mostra o erro dentro dela.
+  /// [aoGravar] recebe o id do cliente gravado.
   Future<ClientesError?> salvar({
     int? id,
     required DadosCliente dados,
     bool anexarCartaoCnpj = false,
+    void Function(int id)? aoGravar,
   }) async {
     final res = await _salvar(
       SalvarClienteParameters(
@@ -80,7 +88,12 @@ final class ClientesController extends BaseController<List<Cliente>> {
         anexarCartaoCnpj: anexarCartaoCnpj,
       ),
     );
-    if (res case Failure(:final error)) return error;
+    switch (res) {
+      case Failure(:final error):
+        return error;
+      case Success(:final value):
+        aoGravar?.call(value);
+    }
     await carregar();
     return null;
   }

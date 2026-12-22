@@ -244,6 +244,25 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
       ],
       clienteId: resp.clienteId,
       clienteNome: resp.clienteNome,
+      // Servidor anterior à lista: só a principal.
+      empresas: resp.empresas.isEmpty && resp.clienteId > 0
+          ? [
+              EmpresaDaConversa(
+                clienteId: resp.clienteId,
+                nome: resp.clienteNome,
+                principal: true,
+              ),
+            ]
+          : [
+              for (final (i, e) in resp.empresas.indexed)
+                EmpresaDaConversa(
+                  clienteId: e.clienteId,
+                  nome: e.nome,
+                  // A primeira é a que vale, mesmo sem marca (a principal foi
+                  // excluída).
+                  principal: i == 0,
+                ),
+            ],
       camposPelaIa: resp.camposPelaIa.toList(),
       // Servidor anterior ao campo: todo contato tinha a IA ligada.
       iaAtiva: resp.hasIaAtiva() ? resp.iaAtiva : true,
@@ -434,6 +453,7 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
           atendimentoId: d.atendimentoId,
           nome: d.contatoNome,
           telefone: d.contatoTelefone,
+          empresa: d.contatoEmpresa,
           fotoUrl: d.contatoFotoUrl,
           status: d.status,
           atendente: d.atendenteNome,
@@ -510,6 +530,7 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
         contatoNome: a.contatoNome,
         contatoTelefone: a.contatoTelefone,
         contatoFotoUrl: a.contatoFotoUrl,
+        contatoEmpresa: a.contatoEmpresa,
         revisaoPendente: a.revisaoPendente,
         ultimaMensagem: a.ultimaMensagem,
         ultimaMensagemTipo: a.ultimaMensagemTipo,

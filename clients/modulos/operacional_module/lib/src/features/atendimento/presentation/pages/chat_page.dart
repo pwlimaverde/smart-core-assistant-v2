@@ -161,7 +161,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   bool _jaPediuFotoNova = false;
 
   /// P6 — `contato.foto_atualizada` vindo do stream do chat.
-  StreamSubscription<int>? _fotoAtualizada;
+  StreamSubscription<int>? _contatoAtualizado;
 
   /// P2a — (mensagem, URL) cuja mídia já pediu recarga por estar vencida.
   /// Uma recarga por mensagem: se a URL que voltar ainda falhar, a bolha fica
@@ -251,8 +251,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     // P10 — a IA preencheu campo: a ficha aberta mostra sem precisar reabrir.
     _controller.camposAtualizados.addListener(_recarregarFicha);
     unawaited(_carregarContato());
-    _fotoAtualizada = _controller.fotoDoContatoAtualizada.listen(
-      _aoAtualizarFoto,
+    _contatoAtualizado = _controller.contatoAtualizado.listen(
+      _aoAtualizarContato,
     );
   }
 
@@ -277,10 +277,11 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     unawaited(_carregarContato());
   }
 
-  /// P6 — a foto do contato desta conversa mudou no storage: busca o contato
+  /// P6 — a foto do contato desta conversa mudou no storage, ou o cadastro dele
+  /// mudou (F2, plano 47): busca o contato
   /// de novo para pegar a URL do objeto novo. Foto de outro contato não custa
   /// nada.
-  void _aoAtualizarFoto(int contatoId) {
+  void _aoAtualizarContato(int contatoId) {
     final daConversa = _contato?.contatoId ?? widget.noQuadro?.resumo.contatoId;
     if (daConversa == null || daConversa != contatoId) return;
     // Foto nova pode falhar de novo e merece o seu pedido de recarga.
@@ -290,7 +291,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
 
   @override
   void dispose() {
-    unawaited(_fotoAtualizada?.cancel());
+    unawaited(_contatoAtualizado?.cancel());
     _controller.close();
     _ficha.close();
     _detalhesProprios.dispose();
@@ -393,6 +394,9 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                     resumo?.nomeParaExibir ??
                     'Atendimento #${widget.atendimentoId}',
                 telefone: contato?.telefone ?? resumo?.contatoTelefone ?? '',
+                empresa: contato == null
+                    ? resumo?.contatoEmpresa ?? ''
+                    : contato.empresas.firstOrNull?.exibicao ?? '',
                 fotoUrl: contato?.fotoUrl ?? resumo?.contatoFotoUrl ?? '',
                 mostrarTelefone:
                     (contato?.nome.isNotEmpty ?? false) ||
@@ -960,6 +964,9 @@ class _CabecalhoDoPainel extends StatelessWidget {
   final int atendimentoId;
   final String nome;
   final String telefone;
+
+  /// F2 (plano 47) — a empresa principal; vazia sem vínculo.
+  final String empresa;
   final String fotoUrl;
 
   /// O telefone só vai para a linha de baixo quando o nome não é ele mesmo.
@@ -975,6 +982,7 @@ class _CabecalhoDoPainel extends StatelessWidget {
     required this.atendimentoId,
     required this.nome,
     required this.telefone,
+    required this.empresa,
     required this.fotoUrl,
     required this.mostrarTelefone,
     required this.noQuadro,
@@ -991,6 +999,7 @@ class _CabecalhoDoPainel extends StatelessWidget {
     final resumo = noQuadro?.resumo;
     final estiloDaLinha = TextStyle(fontSize: 11, color: colors.fgMuted);
     final partes = <Widget>[
+      if (empresa.isNotEmpty) Text(empresa, style: estiloDaLinha),
       if (mostrarTelefone && telefone.isNotEmpty)
         Text(telefone, style: estiloDaLinha),
       if (noQuadro case final q? when q.etapaNome.isNotEmpty)

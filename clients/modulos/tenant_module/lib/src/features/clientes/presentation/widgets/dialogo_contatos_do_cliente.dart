@@ -149,7 +149,7 @@ class _DialogoContatosState extends State<_DialogoContatos> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.person_outline),
                     title: Text(c.exibicao),
-                    subtitle: c.telefone.isEmpty ? null : Text(c.telefone),
+                    subtitle: c.detalhes.isEmpty ? null : Text(c.detalhes),
                     trailing: widget.podeAlterar
                         ? IconButton(
                             icon: const Icon(Icons.link_off),

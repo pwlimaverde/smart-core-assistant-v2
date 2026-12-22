@@ -1,5 +1,23 @@
 import 'package:meta/meta.dart';
 
+/// F2 (plano 47) — uma empresa (cliente) ligada ao contato.
+@immutable
+final class EmpresaDaConversa {
+  final int clienteId;
+  final String nome;
+
+  /// A que aparece no cartão do quadro.
+  final bool principal;
+
+  const EmpresaDaConversa({
+    required this.clienteId,
+    this.nome = '',
+    this.principal = false,
+  });
+
+  String get exibicao => nome.isEmpty ? 'Cliente #$clienteId' : nome;
+}
+
 /// P13 — quem está do outro lado da conversa, para o cabeçalho.
 @immutable
 final class ContatoDaConversa {
@@ -24,7 +42,10 @@ final class ContatoDaConversa {
   /// Campos que a IA preencheu a partir da conversa (ex.: `email`).
   final List<String> camposPelaIa;
 
-  /// 0 = sem cliente vinculado.
+  /// F2 — todas as empresas, a principal primeiro.
+  final List<EmpresaDaConversa> empresas;
+
+  /// A empresa principal. 0 = sem cliente vinculado.
   final int clienteId;
   final String clienteNome;
 
@@ -48,6 +69,7 @@ final class ContatoDaConversa {
     this.camposPelaIa = const [],
     this.clienteId = 0,
     this.clienteNome = '',
+    this.empresas = const [],
     this.iaAtiva = true,
   });
 

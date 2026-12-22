@@ -4,6 +4,7 @@ import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 import '../../domain/services/cadastro_de_contato.dart';
+import '../../../../shared/vincular_contato_a_cliente.dart';
 import '../controllers/contatos_controllers.dart';
 
 /// Cadastra um contato antes de qualquer mensagem (C4). `true` = cadastrou.
@@ -90,6 +91,7 @@ class _DialogoContatoState extends State<DialogoContato> {
     text: _existente?.observacoes,
   );
   late List<EmailDeContato> _emails = _existente?.emails ?? const [];
+  late List<EmpresaDeContato> _empresas = _existente?.empresas ?? const [];
 
   bool _salvando = false;
   String? _erro;
@@ -186,10 +188,34 @@ class _DialogoContatoState extends State<DialogoContato> {
     return null;
   }
 
-  /// Grava uma mudança nos e-mails e troca a lista pela que o servidor devolve.
   Future<void> _mudarEmails(
     Future<ReturnSuccessOrError<List<EmailDeContato>, ContatosError>> Function()
     acao,
+  ) => _gravarNaHora(acao, (lista) => _emails = lista);
+
+  /// F2 (plano 47) — liga, desliga ou torna principal.
+  Future<void> _mudarEmpresa(int clienteId, AcaoNaEmpresa acao) =>
+      _gravarNaHora(
+        () => widget.cadastro.alterarEmpresa(
+          AlterarEmpresaParameters(
+            contatoId: _existente!.id,
+            clienteId: clienteId,
+            acao: acao,
+          ),
+        ),
+        (lista) => _empresas = lista,
+      );
+
+  Future<void> _vincularEmpresa() async {
+    final clienteId = await escolherCliente(context);
+    if (clienteId == null || !mounted) return;
+    await _mudarEmpresa(clienteId, AcaoNaEmpresa.ligar);
+  }
+
+  /// Grava uma mudança e troca a lista da tela pela que o servidor devolve.
+  Future<void> _gravarNaHora<T>(
+    Future<ReturnSuccessOrError<List<T>, ContatosError>> Function() acao,
+    void Function(List<T> lista) receber,
   ) async {
     setState(() {
       _salvando = true;
@@ -202,7 +228,7 @@ class _DialogoContatoState extends State<DialogoContato> {
       _salvando = false;
       switch (res) {
         case Success(:final value):
-          _emails = value;
+          receber(value);
         case Failure(:final error):
           _erro = error.message;
       }
@@ -283,6 +309,11 @@ class _DialogoContatoState extends State<DialogoContato> {
                   _campo('segmento', 'Segmento', _segmento),
                 ],
               ),
+              if (_editando)
+                _SecaoDoCadastro(
+                  titulo: 'Empresas',
+                  filhos: _secaoDeEmpresas(),
+                ),
               _SecaoDoCadastro(titulo: 'Números', filhos: _numeros()),
               _SecaoDoCadastro(titulo: 'E-mails', filhos: _secaoDeEmails()),
               _SecaoDoCadastro(
@@ -347,6 +378,48 @@ class _DialogoContatoState extends State<DialogoContato> {
         ),
     ];
   }
+
+  List<Widget> _secaoDeEmpresas() => [
+    if (_empresas.isEmpty) _nota('Nenhuma empresa ligada.'),
+    for (final e in _empresas)
+      ListTile(
+        key: ValueKey('empresa-${e.clienteId}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.business_outlined, size: 18),
+        title: Text(e.exibicao),
+        subtitle: e.principal ? const Text('principal') : null,
+        trailing: _le ? null : _menuDaEmpresa(e),
+      ),
+    if (!_le)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('vincular-empresa'),
+          icon: const Icon(Icons.link, size: 16),
+          label: const Text('Vincular a cliente'),
+          onPressed: _salvando ? null : _vincularEmpresa,
+        ),
+      ),
+  ];
+
+  Widget _menuDaEmpresa(EmpresaDeContato e) => PopupMenuButton<AcaoNaEmpresa>(
+    key: ValueKey('menu-empresa-${e.clienteId}'),
+    enabled: !_salvando,
+    tooltip: 'Opções da empresa',
+    onSelected: (acao) => _mudarEmpresa(e.clienteId, acao),
+    itemBuilder: (_) => [
+      if (!e.principal)
+        const PopupMenuItem(
+          value: AcaoNaEmpresa.tornarPrincipal,
+          child: Text('Tornar principal'),
+        ),
+      const PopupMenuItem(
+        value: AcaoNaEmpresa.desligar,
+        child: Text('Desvincular'),
+      ),
+    ],
+  );
 
   List<Widget> _secaoDeEmails() {
     if (!_editando) {

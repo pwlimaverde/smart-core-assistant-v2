@@ -48,6 +48,24 @@ class NumeroDeContato {
   bool get reconhecido => tipo == 'telefone';
 }
 
+/// F2 (plano 47) — uma empresa (cliente) ligada ao contato.
+@immutable
+class EmpresaDeContato {
+  final int clienteId;
+  final String nome;
+
+  /// A que aparece no cartão do quadro.
+  final bool principal;
+
+  const EmpresaDeContato({
+    required this.clienteId,
+    required this.nome,
+    this.principal = false,
+  });
+
+  String get exibicao => nome.isEmpty ? 'Cliente #$clienteId' : nome;
+}
+
 /// Quem fala com o tenant pelo WhatsApp.
 @immutable
 class Contato {
@@ -101,6 +119,9 @@ class Contato {
   final List<EmailDeContato> emails;
   final List<NumeroDeContato> numeros;
 
+  /// F2 — as empresas ligadas, a principal primeiro.
+  final List<EmpresaDeContato> empresas;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -121,6 +142,7 @@ class Contato {
     this.observacoes = '',
     this.emails = const [],
     this.numeros = const [],
+    this.empresas = const [],
   });
 
   /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
@@ -150,6 +172,7 @@ class Contato {
     observacoes: observacoes,
     emails: emails,
     numeros: numeros,
+    empresas: empresas,
   );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,
@@ -162,6 +185,9 @@ class Contato {
     }
     return telefone.isEmpty ? 'Sem identificação' : telefone;
   }
+
+  /// O nome da empresa principal; vazio sem vínculo.
+  String get empresa => empresas.firstOrNull?.exibicao ?? '';
 
   /// `true` quando só se conhece o número. Sinaliza o contato que entrou pelo
   /// WhatsApp e nunca foi cadastrado — é ele que o operador precisa completar.

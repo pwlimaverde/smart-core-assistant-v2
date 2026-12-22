@@ -748,7 +748,7 @@ void main() {
         await controller.abrir(5);
         final recargas = gateway.chamadasThread;
         final avisos = <int>[];
-        final sub = controller.fotoDoContatoAtualizada.listen(avisos.add);
+        final sub = controller.contatoAtualizado.listen(avisos.add);
 
         gateway.eventos.add(
           const AtendimentoEvento(

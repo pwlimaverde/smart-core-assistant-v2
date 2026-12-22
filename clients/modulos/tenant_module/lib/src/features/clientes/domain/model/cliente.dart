@@ -101,11 +101,21 @@ class ContatoDoCliente {
   final String nome;
   final String telefone;
 
+  /// F2 (plano 47) — o cargo dele na empresa; vazio = não informado.
+  final String cargo;
+
   const ContatoDoCliente({
     required this.id,
     required this.nome,
     required this.telefone,
+    this.cargo = '',
   });
+
+  /// "Compras · 5511999998888", ou só o que houver.
+  String get detalhes => [
+    cargo,
+    if (nome.trim().isNotEmpty) telefone,
+  ].where((p) => p.isNotEmpty).join(' · ');
 
   String get exibicao => nome.trim().isNotEmpty ? nome : telefone;
 }
