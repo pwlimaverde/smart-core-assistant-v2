@@ -298,6 +298,41 @@ impl StorageClient {
         Ok(req.uri().to_string())
     }
 
+    /// Copia um objeto do inquilino para outra chave do **mesmo** inquilino, sem
+    /// baixar o conteúdo. O `Content-Type` acompanha a cópia (diretiva `COPY`, o
+    /// padrão do S3). Repetir com o mesmo destino é seguro: sobrescreve.
+    #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id), err)]
+    pub async fn copiar(
+        &self,
+        tenant_id: Uuid,
+        origem: &str,
+        destino: &str,
+    ) -> Result<(), StorageError> {
+        // `x-amz-copy-source` viaja num cabeçalho e o S3 exige o valor codificado.
+        let copy_source = codificar_caminho(&format!(
+            "{}/{}",
+            self.bucket,
+            Self::chave(tenant_id, origem)
+        ));
+        self.client
+            .copy_object()
+            .bucket(&self.bucket)
+            .key(Self::chave(tenant_id, destino))
+            .copy_source(copy_source)
+            .send()
+            .await
+            .map_err(|e| {
+                // `CopyObject` não modela `NoSuchKey`; o que sobra é o código cru.
+                let svc = e.into_service_error();
+                if svc.meta().code() == Some("NoSuchKey") {
+                    StorageError::NotFound
+                } else {
+                    StorageError::S3(svc.to_string())
+                }
+            })?;
+        Ok(())
+    }
+
     /// Remove fisicamente um objeto do bucket. Idempotente (o S3 não falha se ausente).
     #[tracing::instrument(skip(self), fields(tenant_id = %tenant_id, file_name = %file_name), err)]
     pub async fn delete(&self, tenant_id: Uuid, file_name: &str) -> Result<(), StorageError> {
@@ -311,5 +346,89 @@ impl StorageClient {
             .map_err(|e| StorageError::S3(e.to_string()))?;
         tracing::info!("objeto removido do storage");
         Ok(())
+    }
+}
+
+/// Percent-encoding de um caminho `bucket/chave`, preservando as barras.
+fn codificar_caminho(caminho: &str) -> String {
+    let mut saida = String::with_capacity(caminho.len());
+    for b in caminho.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            saida.push(b as char);
+        } else {
+            saida.push_str(&format!("%{b:02X}"));
+        }
+    }
+    saida
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn cliente(endpoint: String) -> StorageClient {
+        let cfg = connection::S3Config {
+            endpoint,
+            region: "auto".to_string(),
+            access_key_id: "chave".to_string(),
+            secret_access_key: "segredo".to_string().into(),
+            bucket: "balde".to_string(),
+            force_path_style: true,
+        };
+        StorageClient::new(
+            connection::criar_cliente_com_config(&cfg),
+            cfg.bucket.clone(),
+        )
+    }
+
+    #[test]
+    fn codifica_o_que_nao_cabe_num_cabecalho_e_preserva_a_barra() {
+        assert_eq!(
+            codificar_caminho("balde/t/media/a b+ç%.jpg"),
+            "balde/t/media/a%20b%2B%C3%A7%25.jpg"
+        );
+    }
+
+    #[tokio::test]
+    async fn copiar_pede_a_copia_dentro_do_prefixo_do_tenant() {
+        let s3 = MockServer::start().await;
+        let tenant = Uuid::from_u128(7);
+        Mock::given(method("PUT"))
+            .and(path(format!("/balde/{tenant}/outbound/2/b")))
+            .and(header(
+                "x-amz-copy-source",
+                format!("balde/{tenant}/media/1/a%20b").as_str(),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                 <CopyObjectResult><ETag>&quot;x&quot;</ETag></CopyObjectResult>",
+            ))
+            .expect(1)
+            .mount(&s3)
+            .await;
+
+        cliente(s3.uri())
+            .copiar(tenant, "media/1/a b", "outbound/2/b")
+            .await
+            .expect("a cópia deve dar certo");
+    }
+
+    #[tokio::test]
+    async fn copiar_origem_ausente_e_not_found() {
+        let s3 = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(404).set_body_string(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                 <Error><Code>NoSuchKey</Code><Message>ausente</Message></Error>",
+            ))
+            .mount(&s3)
+            .await;
+
+        let r = cliente(s3.uri())
+            .copiar(Uuid::nil(), "media/1/a", "outbound/2/b")
+            .await;
+        assert!(matches!(r, Err(StorageError::NotFound)), "veio {r:?}");
     }
 }

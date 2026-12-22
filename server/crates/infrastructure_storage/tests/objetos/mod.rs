@@ -90,3 +90,41 @@ async fn get_de_objeto_inexistente_e_not_found() {
         "objeto inexistente deve retornar NotFound, foi {resultado:?}"
     );
 }
+
+#[tokio::test]
+async fn copia_tem_os_mesmos_bytes_e_sobrevive_a_origem() {
+    let Some(client) = cliente_teste().await else {
+        return;
+    };
+    let tenant = Uuid::new_v4();
+    let conteudo = b"bytes da midia de origem";
+    client
+        .put(tenant, "media/t/1/image/a", conteudo, Some("image/png"))
+        .await
+        .expect("put da origem");
+
+    // Duas vezes: repetir a cópia com a mesma chave não pode falhar.
+    for _ in 0..2 {
+        client
+            .copiar(tenant, "media/t/1/image/a", "outbound/2/b")
+            .await
+            .expect("cópia");
+    }
+    client
+        .delete(tenant, "media/t/1/image/a")
+        .await
+        .expect("delete da origem");
+
+    let copia = client.get(tenant, "outbound/2/b").await.expect("get");
+    assert_eq!(copia, conteudo.to_vec());
+
+    let sem_origem = client
+        .copiar(tenant, "media/t/1/image/a", "outbound/2/c")
+        .await;
+    assert!(matches!(sem_origem, Err(StorageError::NotFound)));
+
+    client
+        .delete(tenant, "outbound/2/b")
+        .await
+        .expect("limpeza");
+}
