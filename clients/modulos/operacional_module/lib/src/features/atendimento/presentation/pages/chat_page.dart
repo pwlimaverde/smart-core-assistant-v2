@@ -1825,34 +1825,41 @@ class _Compositor extends StatelessWidget {
                         aoDefinirSugestao(ligada: false, todas: true),
                   ),
           ),
-          Row(
-            children: [
-              _Aba(
-                rotulo: 'Mensagem',
-                icone: Icons.chat_outlined,
-                ativa: !modoNota,
-                aoTocar: () => aoTrocarModo(false),
-              ),
-              _Aba(
-                rotulo: 'Nota interna',
-                icone: Icons.lock_outline,
-                ativa: modoNota,
-                aoTocar: () => aoTrocarModo(true),
-              ),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: _comSugestao(
-                    (estado) => ControleDeSugestao(
-                      estado: estado,
-                      aoDefinir: aoDefinirSugestao,
-                      correcaoLigada: corretor != null,
-                      aoAlternarCorrecao: aoAlternarCorrecao,
+          // Em janela estreita, com a ficha aberta, o controle não cabe ao lado
+          // das abas: desce para a linha de baixo.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Aba(
+                      rotulo: 'Mensagem',
+                      icone: Icons.chat_outlined,
+                      ativa: !modoNota,
+                      aoTocar: () => aoTrocarModo(false),
                     ),
+                    _Aba(
+                      rotulo: 'Nota interna',
+                      icone: Icons.lock_outline,
+                      ativa: modoNota,
+                      aoTocar: () => aoTrocarModo(true),
+                    ),
+                  ],
+                ),
+                _comSugestao(
+                  (estado) => ControleDeSugestao(
+                    estado: estado,
+                    aoDefinir: aoDefinirSugestao,
+                    correcaoLigada: corretor != null,
+                    aoAlternarCorrecao: aoAlternarCorrecao,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Row(
