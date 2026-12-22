@@ -563,6 +563,35 @@ async fn atendimento_iniciado_pelo_painel_nasce_visivel_e_sem_bot() {
         Some(etapa.id),
         "nasceu sem etapa: não apareceria em coluna nenhuma do quadro"
     );
+
+    // Contato de outra empresa ou excluído: recusado igual, sem criar conversa.
+    let outro = criar_tenant_para_teste(&mut tx, "Tenant Manual Outro").await;
+    configurar_tenant_transacao(&mut tx, outro.id).await;
+    let ctx_outro = criar_contexto_teste(outro.id);
+    let alheio = PostgresContatoRepository
+        .salvar(&mut tx, &ctx_outro, "5511988886666", Some("Alheio"))
+        .await
+        .unwrap();
+    configurar_tenant_transacao(&mut tx, ctx.tenant_id).await;
+    let excluido = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511988885555", Some("Excluído"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE oraculo_contato SET excluido_em = NOW() WHERE id = $1")
+        .bind(excluido.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for id in [alheio.id, excluido.id] {
+        let r = PostgresAtendimentoRepository
+            .criar_manual(&mut tx, &ctx, id, fluxo.id, etapa.id, None, None, None)
+            .await;
+        assert!(matches!(r, Err(infrastructure_postgres::DbError::NotFound)));
+        let r =
+            infrastructure_postgres::clientes::contato_numeros::travar_principal(&mut tx, &ctx, id)
+                .await;
+        assert!(matches!(r, Err(infrastructure_postgres::DbError::NotFound)));
+    }
     assert!(
         !atendimento.bot_pode_atender,
         "a IA entraria numa conversa que uma pessoa começou"

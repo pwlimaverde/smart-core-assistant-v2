@@ -111,9 +111,44 @@ pub async fn registrar_nome_de_perfil(
     Ok(())
 }
 
+/// Trava todos os números destes contatos, e mais os `extras`, sempre na mesma
+/// ordem (a da chave), para duas operações não se travarem uma à outra. Depois
+/// dela nenhuma mensagem desses números abre conversa até o fim da transação.
+pub async fn travar_dos_contatos(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contatos: &[i32],
+    extras: &[String],
+) -> Result<(), DbError> {
+    let numeros: Vec<String> = sqlx::query_scalar(
+        "SELECT MIN(n.telefone)
+           FROM (SELECT t.telefone::text AS telefone FROM oraculo_contato_telefone t
+                  WHERE t.tenant_id = $1 AND t.contato_id = ANY($2::int[])
+                    AND t.excluido_em IS NULL
+                 UNION ALL
+                 SELECT c.telefone::text FROM oraculo_contato c
+                  WHERE c.tenant_id = $1 AND c.id = ANY($2::int[])
+                 UNION ALL
+                 SELECT unnest($3::text[])) n
+          WHERE COALESCE(n.telefone, '') <> ''
+          GROUP BY telefone_chave(n.telefone)
+          ORDER BY telefone_chave(n.telefone)",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contatos)
+    .bind(extras)
+    .fetch_all(&mut **tx)
+    .await?;
+    for telefone in numeros {
+        travar(tx, ctx, &telefone).await?;
+    }
+    Ok(())
+}
+
 /// Trava o número principal do contato e o devolve, relido depois da trava: se
 /// ele mudou enquanto se esperava, trava o novo também. `None` = contato sem
-/// telefone, excluído ou de outro tenant.
+/// telefone. Contato excluído ou de outro tenant é `NotFound`: os dois
+/// respondem igual.
 pub async fn travar_principal(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
@@ -144,5 +179,5 @@ async fn principal(
     .bind(contato_id)
     .fetch_optional(&mut **tx)
     .await?
-    .flatten())
+    .ok_or(DbError::NotFound)?)
 }

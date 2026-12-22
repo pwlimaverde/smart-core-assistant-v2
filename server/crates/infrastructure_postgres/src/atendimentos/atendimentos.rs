@@ -423,28 +423,37 @@ impl AtendimentoRepository for PostgresAtendimentoRepository {
         assunto: Option<&str>,
     ) -> Result<Atendimento, DbError> {
         ctx.exigir_qualquer(&["atendimentos:write", "tenant:admin"])?;
-        let row = sqlx::query_as!(
-            Atendimento,
+        // Os ids vêm da tela: o INSERT só acontece se todos forem do tenant e o
+        // contato estiver vivo. A FK sozinha aceitaria os de outra empresa.
+        let row = sqlx::query_as::<_, Atendimento>(
             r#"INSERT INTO oraculo_atendimento
                    (tenant_id, contato_id, departamento_id, fluxo_atendimento_id,
                     etapa_atual_id, atendente_humano_id, bot_pode_atender, assunto)
-               VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+               SELECT c.tenant_id, c.id, $3, f.id, e.id, $6, FALSE, $7
+                 FROM oraculo_contato c
+                 JOIN oraculo_fluxo_atendimento f ON f.tenant_id = c.tenant_id AND f.id = $4
+                 JOIN oraculo_etapa_fluxo e ON e.tenant_id = c.tenant_id AND e.id = $5
+                WHERE c.tenant_id = $1 AND c.id = $2 AND c.excluido_em IS NULL
+                  AND ($3::int IS NULL OR EXISTS (
+                        SELECT 1 FROM oraculo_departamento d
+                         WHERE d.tenant_id = c.tenant_id AND d.id = $3))
                RETURNING id, tenant_id, contato_id, departamento_id, fluxo_atendimento_id,
                          status, etapa_atual_id, data_inicio, data_fim, data_ultima_mensagem,
                          assunto, prioridade, atendente_humano_id, contexto_conversa,
                          historico_status, tags, avaliacao, feedback,
                          data_primeira_resposta, bot_pode_atender,
                          sentimento_nota, sentimento_label"#,
-            ctx.tenant_id,
-            contato_id,
-            departamento_id,
-            fluxo_id,
-            etapa_inicial_id,
-            atendente_id,
-            assunto
         )
-        .fetch_one(&mut **tx)
-        .await?;
+        .bind(ctx.tenant_id)
+        .bind(contato_id)
+        .bind(departamento_id)
+        .bind(fluxo_id)
+        .bind(etapa_inicial_id)
+        .bind(atendente_id)
+        .bind(assunto)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(DbError::NotFound)?;
         Ok(row)
     }
 
@@ -1093,11 +1102,11 @@ pub async fn listar_ativos_do_tenant(
              ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
            WHERE a.tenant_id = $1 AND a.status <> 'arquivado' AND a.excluido_em IS NULL
              AND ($2::int IS NULL OR a.departamento_id = $2)
-             AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
-                  OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
-                  OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.telefone_conversa, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
+             AND ($3 = '' OR strpos(lower(COALESCE(c.nome_contato, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(c.nome_perfil_whatsapp, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(c.telefone, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(a.telefone_conversa, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(a.assunto, '')), lower($3)) > 0
                   OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
                                JOIN oraculo_cliente bc
                                  ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
@@ -1518,11 +1527,11 @@ pub async fn exportar_quadro(
              ON e.id = a.etapa_atual_id AND e.tenant_id = a.tenant_id
            WHERE a.tenant_id = $1 AND a.status <> 'arquivado' AND a.excluido_em IS NULL
              AND ($2::int IS NULL OR a.departamento_id = $2)
-             AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
-                  OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
-                  OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.telefone_conversa, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
+             AND ($3 = '' OR strpos(lower(COALESCE(c.nome_contato, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(c.nome_perfil_whatsapp, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(c.telefone, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(a.telefone_conversa, '')), lower($3)) > 0
+                  OR strpos(lower(COALESCE(a.assunto, '')), lower($3)) > 0
                   OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
                                JOIN oraculo_cliente bc
                                  ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
