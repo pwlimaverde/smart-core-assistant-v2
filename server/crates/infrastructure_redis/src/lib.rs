@@ -21,15 +21,18 @@ pub use auth_tokens::{
     registrar_tentativa_login, registrar_tentativa_recurso, RefreshTokenStore, RegistroRefresh,
     TokenBlocklist,
 };
-pub use cache::{CachePermissoes, TTL_FLOW_PERMISSIONS_SEGUNDOS};
+pub use cache::{
+    CacheCartaoCnpj, CachePermissoes, TAMANHO_MAXIMO_CARTAO_CNPJ, TTL_FLOW_PERMISSIONS_SEGUNDOS,
+};
 pub use connection::{
     criar_cliente, criar_conexao_com_timeouts, criar_conexao_com_url, criar_conexao_redis, ping,
 };
 pub use contracts::TenantEnvelope;
 pub use errors::RedisError;
 pub use keys::{
-    chave_blocklist, chave_config_tenant, chave_flow_permissions, chave_rate_limit_login,
-    chave_refresh, chave_refresh_familia, chave_tenant, CANAL_CONFIG_INVALIDATE,
+    chave_blocklist, chave_cartao_cnpj, chave_config_tenant, chave_flow_permissions,
+    chave_rate_limit_login, chave_refresh, chave_refresh_familia, chave_tenant,
+    CANAL_CONFIG_INVALIDATE,
 };
 pub use transport::bus::{
     confirmar, consumir, garantir_consumer_group, publicar_evento, reprocessar_pendentes,

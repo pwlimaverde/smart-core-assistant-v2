@@ -53,6 +53,7 @@ TRANSCRIBE_PARAMS = TranscribeParameters(
     mimetype="audio/ogg",
     language="pt",
     transcription_provider=SPEC,
+    resumo_provider=SPEC,
 )
 
 

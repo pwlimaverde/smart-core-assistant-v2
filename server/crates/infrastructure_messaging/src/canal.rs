@@ -312,6 +312,7 @@ mod tests {
             _: &str,
             _: Option<&str>,
             _: Option<&str>,
+            _: bool,
         ) -> Result<SendMessageResult, MessagingProviderError> {
             Err(MessagingProviderError::Unsupported("send_media"))
         }

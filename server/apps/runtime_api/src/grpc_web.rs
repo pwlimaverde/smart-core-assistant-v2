@@ -90,9 +90,12 @@ use contracts::grpc::queries::{
     DeleteCoreSettingRequest,
     DeleteCoreSettingResponse,
     DesativarEtiquetaRequest,
+    DestinoDeEncaminhamento,
     DetalheAtendimentoResponse,
     DetalheDaConexaoRequest,
     DetalheDaConexaoResponse,
+    EncaminharMidiaRequest,
+    EncaminharMidiaResponse,
     EntidadeDaConversa,
     EnviarMidiaAtendimentoRequest,
     EnviarMidiaAtendimentoResponse,
@@ -200,6 +203,8 @@ use contracts::grpc::queries::{
     ListVouchersResponse,
     ListarAtendimentosDoContatoRequest,
     ListarAtendimentosDoContatoResponse,
+    ListarDestinosEncaminhamentoRequest,
+    ListarDestinosEncaminhamentoResponse,
     ListarMidiasAtendimentoRequest,
     ListarMidiasAtendimentoResponse,
     ListarTimelineRequest,
@@ -279,6 +284,7 @@ use contracts::grpc::queries::{
     RegistrarFeedbackTesteResponse,
     RemoverMyTreinamentoRequest,
     RemoverNotaRequest,
+    ResultadoDoEncaminhamento,
     RevokeInviteRequest,
     RevokeInviteResponse,
     RevokeMcpGrantRequest,
@@ -1264,6 +1270,20 @@ async fn resolver_flow_permissions_web(
     crate::flow_permissions::resolver(deps, tenant_id, user_id, traceparent).await
 }
 
+/// Tira o rótulo que o `Display` do `AppError` põe na frente da mensagem: ele
+/// serve ao log, e na tela sairia "Erro de validação: O arquivo não está…".
+fn sem_rotulo_do_erro(mensagem: String) -> String {
+    [
+        "Erro de validação: ",
+        "Limite de requisições excedido: ",
+        "Conflito de estado: ",
+    ]
+    .iter()
+    .find_map(|rotulo| mensagem.strip_prefix(rotulo))
+    .map(str::to_string)
+    .unwrap_or(mensagem)
+}
+
 /// Converte o `ErrorEnvelope` devolvido pelo serviço interno num `Status` gRPC
 /// coerente para o cliente (N3): permissão insuficiente vira PERMISSION_DENIED
 /// (antes tudo achatava em `internal`, e uma negação de RBAC parecia erro 500).
@@ -1274,9 +1294,137 @@ fn status_do_erro_interno(err: Option<contracts::ErrorEnvelope>) -> Status {
     match err.code.as_str() {
         "AUTH_INSUFFICIENT_SCOPE" => Status::permission_denied("errors.auth.forbidden"),
         "DB_RECORD_NOT_FOUND" => Status::not_found(err.message),
-        "VALIDATION_FAILED" => Status::invalid_argument(err.message),
-        "CONFLICT" | "DB_CONSTRAINT_VIOLATION" => Status::failed_precondition(err.message),
-        _ => Status::internal(format!("Erro no banco: {}", err.message)),
+        "VALIDATION_FAILED" => Status::invalid_argument(sem_rotulo_do_erro(err.message)),
+        "CONFLICT" | "DB_CONSTRAINT_VIOLATION" => {
+            Status::failed_precondition(sem_rotulo_do_erro(err.message))
+        }
+        "RATE_LIMIT_EXCEEDED" => Status::resource_exhausted(sem_rotulo_do_erro(err.message)),
+        // O texto do serviço interno pode citar SQL ou endereço: fica no log de
+        // quem falhou (`error_core::registrar_no_rpc`), nunca na resposta.
+        _ => Status::internal("Erro no serviço interno"),
+    }
+}
+
+/// O que o `data_storage` constatou no objeto que subiu. É a única fonte de
+/// `categoria` e `bytes`: o que o cliente declara não vale.
+#[derive(Debug)]
+struct MidiaConferida {
+    categoria: String,
+    bytes: i64,
+}
+
+/// N9/E1 — conferência do conteúdo no bucket (`InspecionarMidia`), comum ao
+/// anexo da conversa e ao arquivo de treinamento.
+///
+/// Arquivo recusado é erro do cliente (`invalid_argument`, com o motivo pronto
+/// para a tela); upload não concluído é `failed_precondition`; storage com
+/// problema é `unavailable`, para a tela não culpar o arquivo.
+async fn conferir_midia_no_storage(
+    storage: &transport::MuxClient,
+    pedido: Envelope,
+) -> Result<MidiaConferida, Status> {
+    let inspecao = storage
+        .call(pedido, std::time::Duration::from_secs(10))
+        .await
+        .map_err(|e| {
+            tracing::warn!(erro = %e, "conferência da mídia não respondeu");
+            Status::unavailable("não foi possível conferir o arquivo agora; tente de novo")
+        })?;
+    if inspecao.kind == MessageKind::Error as i32 {
+        let err = inspecao.error.unwrap_or_default();
+        if err.code == "VALIDATION_FAILED" {
+            return Err(Status::failed_precondition(sem_rotulo_do_erro(err.message)));
+        }
+        // Sem o texto do storage na resposta: pode carregar a chave do objeto.
+        tracing::warn!(error_code = %err.code, "conferência da mídia falhou no storage");
+        return Err(Status::unavailable(
+            "não foi possível conferir o arquivo agora; tente de novo",
+        ));
+    }
+    let veredito: serde_json::Value =
+        serde_json::from_slice(&inspecao.payload).map_err(|e| Status::internal(e.to_string()))?;
+    if veredito.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        let motivo = veredito
+            .get("motivo")
+            .and_then(|v| v.as_str())
+            .unwrap_or("arquivo recusado na conferência");
+        return Err(Status::invalid_argument(motivo));
+    }
+    Ok(MidiaConferida {
+        categoria: veredito
+            .get("categoria")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        bytes: veredito.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0),
+    })
+}
+
+/// A chave que volta no passo 3 é a que o passo 1 gerou para ESTE atendimento
+/// (`outbound/{atendimento_id}/{uuid}`)? O cliente a devolve, então poderia
+/// apontar para a mídia de outra conversa do tenant e mandá-la a este contato.
+fn chave_de_upload_do_atendimento(chave: &str, atendimento_id: i32) -> bool {
+    chave
+        .strip_prefix(&format!("outbound/{atendimento_id}/"))
+        .is_some_and(|resto| Uuid::parse_str(resto).is_ok())
+}
+
+/// Resultados por destino, do JSON do `data_postgres` para o contrato.
+fn resultados_do_encaminhamento(corpo: &serde_json::Value) -> Vec<ResultadoDoEncaminhamento> {
+    let numero = |v: &serde_json::Value, campo: &str| {
+        v.get(campo).and_then(|x| x.as_i64()).unwrap_or_default() as i32
+    };
+    corpo
+        .get("resultados")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .map(|r| ResultadoDoEncaminhamento {
+            atendimento_id: numero(r, "atendimento_id"),
+            aceito: r.get("aceito").and_then(|v| v.as_bool()).unwrap_or(false),
+            message_id: numero(r, "message_id"),
+            motivo: texto_do(r, "motivo"),
+        })
+        .collect()
+}
+
+/// Envelope interno do encaminhamento, sem identidade de usuário.
+fn envelope_do_encaminhamento(
+    tenant_uuid: Uuid,
+    traceparent: &str,
+    metodo: &str,
+    payload: &serde_json::Value,
+) -> Envelope {
+    Envelope {
+        tenant_id: tenant_uuid.to_string(),
+        schema_version: 1,
+        message_id: Uuid::now_v7().to_string(),
+        traceparent: traceparent.to_string(),
+        occurred_at: chrono::Utc::now().timestamp_millis(),
+        kind: MessageKind::Request as i32,
+        method: metodo.to_string(),
+        payload: serde_json::to_vec(payload).unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+/// Pede uma cópia ao `data_storage`. `false` = este destino fica de fora; os
+/// demais seguem. O texto do erro não vai a log: pode carregar a chave.
+async fn copiar_no_storage(storage: &transport::MuxClient, pedido: Envelope) -> bool {
+    match storage
+        .call(pedido, std::time::Duration::from_secs(30))
+        .await
+    {
+        Ok(resp) if resp.kind != MessageKind::Error as i32 => true,
+        Ok(resp) => {
+            let codigo = resp.error.map(|e| e.code).unwrap_or_default();
+            tracing::warn!(error_code = %codigo, "cópia da mídia recusada pelo storage");
+            false
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "cópia da mídia não respondeu");
+            false
+        }
     }
 }
 
@@ -1845,6 +1993,10 @@ pub struct AdminFacade {
     /// ambiente, o enviador entra no modo desligado e registra em log em vez
     /// de falhar — ver a nota do crate.
     email: infrastructure_email::Enviador,
+    /// C1 (plano 44) — consulta de CNPJ em fontes públicas. Sem fontes (o
+    /// padrão do `new`, usado nos testes), a busca responde "indisponível";
+    /// o boot registra as fontes reais com [`AdminFacade::com_consulta_cnpj`].
+    consulta_cnpj: Arc<application::consulta_cnpj::ConsultaCnpj>,
 }
 
 impl AdminFacade {
@@ -1903,13 +2055,227 @@ impl AdminFacade {
             ia_jev: None,
             provedores,
             email: infrastructure_email::Enviador::do_ambiente(),
+            consulta_cnpj: Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(Vec::new())),
         }
+    }
+
+    /// C2 (plano 44) — põe no payload do create/update o retrato do cartão
+    /// CNPJ, lido do cache da consulta (C-D10: nunca do que o app envia).
+    ///
+    /// Quem não pode gravar cliente nem chega a consultar (o erro é o mesmo
+    /// do encaminhamento). Cache vencido = nova consulta, que conta no limite.
+    /// Qualquer falha (CNPJ inválido, fonte fora, não encontrado, limite)
+    /// só deixa de anexar: o cadastro nunca falha por causa do cartão.
+    async fn anexar_cartao_cnpj<T>(
+        &self,
+        req: &Request<T>,
+        payload: &mut serde_json::Value,
+        cnpj_bruto: &str,
+    ) -> Result<(), Status> {
+        use application::consulta_cnpj::DesfechoConsulta;
+
+        let claims = exigir_autenticado_do_metadata(&self.deps, req).await?;
+        exigir_escopo_de_rota(&claims, "ConsultarCnpj")?;
+        let Ok(tenant_uuid) = Uuid::parse_str(&claims.tenant_id) else {
+            return Ok(());
+        };
+        let Some(cnpj) = domain_clientes::cnpj::normalizar(cnpj_bruto)
+            .filter(|c| domain_clientes::cnpj::valido(c))
+        else {
+            return Ok(());
+        };
+        let traceparent = traceparent_do_metadata(req);
+        let cache = crate::consulta_cnpj::CacheCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let limite = crate::consulta_cnpj::LimiteCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let (desfecho, tentativas) = self
+            .consulta_cnpj
+            .consultar(
+                &cache,
+                &limite,
+                tenant_uuid,
+                &cnpj,
+                false,
+                chrono::Utc::now().timestamp_millis(),
+            )
+            .await;
+        for t in &tentativas {
+            observability::usage_metrics::registrar_consulta_cnpj(t.fonte, t.resultado);
+        }
+        match desfecho {
+            DesfechoConsulta::Respondida(r) => {
+                match (r.resultado.encontrado, &r.resultado.cartao) {
+                    (true, Some(cartao)) => {
+                        payload["cartao_cnpj"] = serde_json::json!(cartao);
+                        payload["cartao_cnpj_em"] = serde_json::json!(r.resultado.consultado_em);
+                        payload["cartao_cnpj_fonte"] = serde_json::json!(r.resultado.fonte_rotulo);
+                    }
+                    _ => tracing::info!("cartão CNPJ não anexado: CNPJ não encontrado na fonte"),
+                }
+            }
+            DesfechoConsulta::LimiteExcedido | DesfechoConsulta::FontesIndisponiveis => {
+                tracing::warn!("cartão CNPJ não anexado: consulta indisponível agora");
+            }
+        }
+        Ok(())
+    }
+
+    /// C1 (plano 44) — liga as fontes públicas de CNPJ (registradas no boot).
+    pub fn com_consulta_cnpj(
+        mut self,
+        consulta: Arc<application::consulta_cnpj::ConsultaCnpj>,
+    ) -> Self {
+        self.consulta_cnpj = consulta;
+        self
     }
 
     /// Liga o motor Jev ao facade (opcional, lido do ambiente no boot).
     pub fn com_ia_jev(mut self, ia_jev: Option<Arc<dyn ia_client::IaEngineClient>>) -> Self {
         self.ia_jev = ia_jev;
         self
+    }
+
+    /// Chamada ao `data_postgres` com a identidade e os fluxos do usuário.
+    async fn chamar_pg_do_encaminhamento(
+        &self,
+        claims: &application::jwt::Claims,
+        tenant_uuid: Uuid,
+        traceparent: &str,
+        metodo: &str,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, Status> {
+        let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
+        let flow_permissions = if claims.is_superuser {
+            Vec::new()
+        } else {
+            resolver_flow_permissions_web(&self.deps, &claims.tenant_id, auth_user_id, traceparent)
+                .await
+        };
+        let mut env = envelope_do_encaminhamento(tenant_uuid, traceparent, metodo, &payload);
+        env.auth_user_id = auth_user_id;
+        env.auth_scopes = claims.scopes.clone();
+        env.auth_is_superuser = claims.is_superuser;
+        env.flow_permissions = flow_permissions;
+        let resp = self
+            .deps
+            .pg
+            .call(env, std::time::Duration::from_secs(10))
+            .await
+            .map_err(|e| {
+                tracing::warn!(erro = %e, metodo, "data_postgres não respondeu");
+                Status::unavailable("não foi possível concluir agora; tente de novo")
+            })?;
+        if resp.kind == MessageKind::Error as i32 {
+            return Err(status_do_erro_interno(resp.error));
+        }
+        serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))
+    }
+
+    /// Preparar, conferir, copiar e gravar — ver `encaminhar_midia`.
+    async fn executar_encaminhamento(
+        &self,
+        claims: &application::jwt::Claims,
+        tenant_uuid: Uuid,
+        traceparent: &str,
+        pedido: EncaminharMidiaRequest,
+    ) -> Result<Vec<ResultadoDoEncaminhamento>, Status> {
+        let Some(storage) = self.deps.storage.as_ref() else {
+            return Err(Status::unavailable("errors.midia.storage_indisponivel"));
+        };
+        let mut corpo_do_pedido = serde_json::json!({
+            "mensagem_id": pedido.mensagem_id,
+            "atendimento_ids": pedido.atendimento_ids,
+            "legenda": pedido.legenda,
+            "action_id": pedido.action_id,
+        });
+        let preparado = self
+            .chamar_pg_do_encaminhamento(
+                claims,
+                tenant_uuid,
+                traceparent,
+                "PrepararEncaminhamento",
+                corpo_do_pedido.clone(),
+            )
+            .await?;
+        let copias: Vec<(i64, String)> = preparado
+            .get("copias")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                Some((
+                    c.get("atendimento_id")?.as_i64()?,
+                    c.get("chave")?.as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        // Pedido já aplicado, ou nenhum destino pode receber: nada a copiar.
+        if copias.is_empty() {
+            return Ok(resultados_do_encaminhamento(&preparado));
+        }
+
+        let chave_origem = texto_do(&preparado, "chave_origem");
+        let conferida = conferir_midia_no_storage(
+            storage,
+            envelope_do_encaminhamento(
+                tenant_uuid,
+                traceparent,
+                "InspecionarMidia",
+                &serde_json::json!({
+                    "file_name": chave_origem,
+                    "mimetype": texto_do(&preparado, "mimetype"),
+                }),
+            ),
+        )
+        .await
+        .map_err(|status| match status.code() {
+            // Aqui o arquivo já existia: "upload não concluído" confundiria.
+            tonic::Code::FailedPrecondition => {
+                Status::failed_precondition("O arquivo não está mais disponível")
+            }
+            _ => status,
+        })?;
+        tracing::Span::current().record("categoria", conferida.categoria.as_str());
+
+        let copiados: Vec<i64> =
+            futures_util::future::join_all(copias.into_iter().map(|(id, chave)| {
+                let pedido = envelope_do_encaminhamento(
+                    tenant_uuid,
+                    traceparent,
+                    "CopiarObjeto",
+                    &serde_json::json!({
+                        "origem": chave_origem,
+                        "destino": chave,
+                        "bytes": conferida.bytes,
+                    }),
+                );
+                async move { copiar_no_storage(storage, pedido).await.then_some(id) }
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+
+        // Mesmo sem nenhuma cópia a gravação é chamada: é ela que devolve o
+        // motivo de cada destino, sem gravar nada.
+        corpo_do_pedido["categoria"] = conferida.categoria.into();
+        corpo_do_pedido["bytes"] = conferida.bytes.into();
+        corpo_do_pedido["copiados"] = copiados.into();
+        let gravado = self
+            .chamar_pg_do_encaminhamento(
+                claims,
+                tenant_uuid,
+                traceparent,
+                "EncaminharMidia",
+                corpo_do_pedido,
+            )
+            .await?;
+        Ok(resultados_do_encaminhamento(&gravado))
     }
 
     /// P6 — fotos dos cartões do quadro.
@@ -2229,7 +2595,7 @@ impl AdminFacade {
         let estados = estados_da_agenda_do_json(&corpo);
         let com_agenda = self.provedores_com_agenda(req).await;
         for i in instancias.iter_mut() {
-            let disponivel = com_agenda.iter().any(|p| *p == i.provider);
+            let disponivel = com_agenda.contains(&i.provider);
             let (pergunta, sincronizacao) = flags_da_agenda(
                 disponivel,
                 i.connection_state == "connected",
@@ -2380,6 +2746,68 @@ impl AdminFacade {
         serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))
     }
 
+    /// Foto na tela "Não atender": a mesma foto da lista de contatos.
+    ///
+    /// O `data_postgres` devolve, por entrada, a chave do R2 do contato dela
+    /// (`foto_perfil`) e a última verificação. Aqui as chaves são assinadas
+    /// numa chamada só (TTL de 3600 s), e quem nunca teve a foto verificada (ou
+    /// venceu o prazo) entra na fila do worker, com o mesmo teto da lista de
+    /// contatos. Storage fora do ar = lista sem foto, nunca erro.
+    async fn preencher_fotos_dos_ignorados<T>(
+        &self,
+        req: &Request<T>,
+        brutos: &[serde_json::Value],
+        itens: &mut [MyNumeroIgnorado],
+    ) {
+        let Some(tenant_uuid) = tenant_do_token(req) else {
+            return;
+        };
+        let traceparent = traceparent_do_metadata(req);
+
+        // Só entradas ativas: a desligada volta a ser atendida, e a foto dela
+        // é sincronizada pelo caminho normal da conversa.
+        let contatos: Vec<serde_json::Value> = brutos
+            .iter()
+            .filter_map(|b| {
+                let id = b.get("foto_contato_id").and_then(|v| v.as_i64())?;
+                Some(serde_json::json!({
+                    "id": id,
+                    "ativo": b.get("active").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "foto_verificada_em": b.get("foto_verificada_em").cloned(),
+                }))
+            })
+            .collect();
+        for contato_id in contatos_para_sincronizar_foto(&contatos) {
+            pedir_sincronizacao_da_foto(&self.bus, tenant_uuid, contato_id, &traceparent).await;
+        }
+
+        let chaves: Vec<Option<&str>> = brutos
+            .iter()
+            .map(|b| b.get("foto_perfil").and_then(|v| v.as_str()))
+            .map(|v| v.and_then(chave_de_foto))
+            .collect();
+        let mut vistas = std::collections::HashSet::new();
+        let pedidos: Vec<serde_json::Value> = chaves
+            .iter()
+            .flatten()
+            .filter(|c| vistas.insert(**c))
+            .map(|c| serde_json::json!({ "file_name": c }))
+            .collect();
+        let (false, Some(storage)) = (pedidos.is_empty(), self.deps.storage.as_ref()) else {
+            return;
+        };
+        match presign_em_lote(storage, tenant_uuid, &traceparent, &pedidos, TTL_URL_FOTO_S).await {
+            Some(urls) => {
+                for (item, chave) in itens.iter_mut().zip(&chaves) {
+                    if let Some(url) = chave.and_then(|c| urls.get(c)) {
+                        item.foto_url = url.clone();
+                    }
+                }
+            }
+            None => tracing::warn!("falha ao assinar as fotos da lista de ignorados"),
+        }
+    }
+
     /// P4 — envelope das rotas operacionais: escopo exigido na borda e
     /// `flow_permissions` resolvidas, que é o que o `data_postgres` usa para o
     /// RBAC fino por fluxo. O `encaminhar_tenant` manda a lista vazia, e com
@@ -2435,7 +2863,7 @@ impl AdminFacade {
                 if err.category == contracts::ErrorCategory::Validation as i32 {
                     Status::invalid_argument(err.message)
                 } else {
-                    Status::internal(format!("Erro no banco: {}", err.message))
+                    status_do_erro_interno(Some(err))
                 },
             );
         }
@@ -2530,8 +2958,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -2615,8 +3042,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpsertCoreSettingResponse { success: true }))
             }
@@ -2665,8 +3091,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(DeleteCoreSettingResponse { success: true }))
             }
@@ -2716,8 +3141,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -2798,8 +3222,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdateTenantConfigResponse { success: true }))
             }
@@ -2857,8 +3280,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(e.to_string()))?;
         if resp.kind == MessageKind::Error as i32 {
-            let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+            return Err(status_do_erro_interno(resp.error));
         }
         let val: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -3098,8 +3520,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3212,8 +3633,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3328,8 +3748,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3445,8 +3864,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdateTenantResponse { success: true }))
             }
@@ -3492,8 +3910,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetTenantActiveResponse { success: true }))
             }
@@ -3536,8 +3953,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3587,8 +4003,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3686,8 +4101,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3780,8 +4194,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(UpdatePlanResponse { success: true }))
             }
@@ -3822,8 +4235,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -3926,8 +4338,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -4023,8 +4434,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
                     .map_err(|e| Status::internal(e.to_string()))?;
@@ -5437,31 +5847,15 @@ impl AdminService for AdminFacade {
             ..Default::default()
         };
 
-        let inspecao = storage
-            .call(
-                envelope(
-                    "InspecionarMidia",
-                    serde_json::json!({ "file_name": inner.chave, "mimetype": inner.mimetype }),
-                ),
-                std::time::Duration::from_secs(10),
-            )
-            .await
-            .map_err(|e| Status::internal(format!("Falha no serviço de storage: {e}")))?;
-        if inspecao.kind == MessageKind::Error as i32 {
-            let msg = inspecao.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::failed_precondition(msg));
-        }
-        let veredito: serde_json::Value = serde_json::from_slice(&inspecao.payload)
-            .map_err(|e| Status::internal(e.to_string()))?;
-        if veredito.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-            let motivo = veredito
-                .get("motivo")
-                .and_then(|v| v.as_str())
-                .unwrap_or("arquivo recusada na conferência")
-                .to_string();
-            return Err(Status::invalid_argument(motivo));
-        }
-        let bytes = veredito.get("bytes").and_then(|v| v.as_i64()).unwrap_or(0);
+        let bytes = conferir_midia_no_storage(
+            storage,
+            envelope(
+                "InspecionarMidia",
+                serde_json::json!({ "file_name": inner.chave, "mimetype": inner.mimetype }),
+            ),
+        )
+        .await?
+        .bytes;
 
         let resp = self
             .deps
@@ -5533,13 +5927,13 @@ impl AdminService for AdminFacade {
         req: Request<CreateMyClienteRequest>,
     ) -> Result<Response<MyClienteResponse>, Status> {
         let dados = req.get_ref().dados.clone().unwrap_or_default();
+        let mut payload = dados_cliente_para_json(&dados);
+        if req.get_ref().anexar_cartao_cnpj {
+            self.anexar_cartao_cnpj(&req, &mut payload, &dados.cnpj)
+                .await?;
+        }
         let corpo = self
-            .encaminhar_tenant(
-                &req,
-                &self.deps.pg,
-                "CreateCliente",
-                dados_cliente_para_json(&dados),
-            )
+            .encaminhar_tenant(&req, &self.deps.pg, "CreateCliente", payload)
             .await?;
         Ok(Response::new(MyClienteResponse {
             cliente: Some(cliente_do_json(&corpo)),
@@ -5577,8 +5971,13 @@ impl AdminService for AdminFacade {
         req: Request<UpdateMyClienteRequest>,
     ) -> Result<Response<SimpleOkResponse>, Status> {
         let inner = req.get_ref().clone();
-        let mut payload = dados_cliente_para_json(&inner.dados.unwrap_or_default());
+        let dados = inner.dados.unwrap_or_default();
+        let mut payload = dados_cliente_para_json(&dados);
         payload["id"] = serde_json::json!(inner.id);
+        if inner.anexar_cartao_cnpj {
+            self.anexar_cartao_cnpj(&req, &mut payload, &dados.cnpj)
+                .await?;
+        }
         self.encaminhar_tenant(&req, &self.deps.pg, "UpdateCliente", payload)
             .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
@@ -5665,6 +6064,143 @@ impl AdminService for AdminFacade {
         )
         .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// C1 (plano 44) — dados públicos da empresa pelo CNPJ, para o "Buscar" do
+    /// cadastro de cliente.
+    ///
+    /// Valida os dígitos (numérico ou alfanumérico) antes de tudo; a regra de
+    /// cache, limite e cascata é do `application::consulta_cnpj`. O CNPJ não vai
+    /// para span, log nem auditoria (o de MEI identifica a pessoa).
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ConsultarCnpj",
+            traceparent,
+            tenant_id = tracing::field::Empty,
+            do_cache = tracing::field::Empty,
+            fonte = tracing::field::Empty,
+            encontrado = tracing::field::Empty,
+            duracao_ms = tracing::field::Empty
+        )
+    )]
+    async fn consultar_cnpj(
+        &self,
+        req: Request<q::ConsultarCnpjRequest>,
+    ) -> Result<Response<q::ConsultarCnpjResponse>, Status> {
+        use application::consulta_cnpj::DesfechoConsulta;
+
+        let inicio = std::time::Instant::now();
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo_de_rota(&claims, "ConsultarCnpj")?;
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(tenant_uuid));
+
+        let inner = req.get_ref();
+        let Some(cnpj) = domain_clientes::cnpj::normalizar(&inner.cnpj)
+            .filter(|c| domain_clientes::cnpj::valido(c))
+        else {
+            return Err(Status::invalid_argument(
+                "CNPJ inválido: confira os dígitos verificadores",
+            ));
+        };
+        let traceparent = traceparent_do_metadata(&req);
+        let cache = crate::consulta_cnpj::CacheCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let limite = crate::consulta_cnpj::LimiteCnpjRpc {
+            deps: &self.deps,
+            traceparent: &traceparent,
+        };
+        let (desfecho, tentativas) = self
+            .consulta_cnpj
+            .consultar(
+                &cache,
+                &limite,
+                tenant_uuid,
+                &cnpj,
+                inner.atualizar,
+                chrono::Utc::now().timestamp_millis(),
+            )
+            .await;
+        for t in &tentativas {
+            observability::usage_metrics::registrar_consulta_cnpj(t.fonte, t.resultado);
+        }
+        span.record("duracao_ms", inicio.elapsed().as_millis() as u64);
+
+        let (resultado, encontrado, do_cache, fonte) = match &desfecho {
+            DesfechoConsulta::Respondida(r) => {
+                if r.do_cache {
+                    observability::usage_metrics::registrar_consulta_cnpj(
+                        "cache",
+                        if r.resultado.encontrado {
+                            "encontrado"
+                        } else {
+                            "nao_encontrado"
+                        },
+                    );
+                }
+                (
+                    "respondida",
+                    r.resultado.encontrado,
+                    r.do_cache,
+                    r.resultado.fonte.clone(),
+                )
+            }
+            DesfechoConsulta::LimiteExcedido => {
+                observability::usage_metrics::registrar_consulta_cnpj("todas", "limite");
+                ("limite", false, false, String::new())
+            }
+            DesfechoConsulta::FontesIndisponiveis => {
+                observability::usage_metrics::registrar_consulta_cnpj("todas", "indisponivel");
+                tracing::warn!(
+                    error_code = "CNPJ_FONTES_INDISPONIVEIS",
+                    tentativas = tentativas.len(),
+                    "nenhuma fonte de CNPJ respondeu"
+                );
+                ("indisponivel", false, false, String::new())
+            }
+        };
+        span.record("do_cache", do_cache);
+        span.record("fonte", fonte.as_str());
+        span.record("encontrado", encontrado);
+
+        // Auditoria da consulta, sem o CNPJ (C1, item b).
+        let mut bus = self.bus.clone();
+        publicar_auditoria_borda(
+            &mut bus,
+            Some(tenant_uuid),
+            "INFO",
+            "cliente.cnpj_consultado",
+            "Consulta de CNPJ em fonte pública para cadastro de cliente.".to_string(),
+            serde_json::json!({
+                "resultado": resultado,
+                "fonte": fonte,
+                "do_cache": do_cache,
+                "encontrado": encontrado,
+            }),
+            claims.sub.parse::<i32>().ok(),
+            &traceparent,
+            ip_do_metadata(&req),
+            Some(user_agent_do_metadata(&req)),
+        )
+        .await;
+
+        match desfecho {
+            DesfechoConsulta::Respondida(r) => Ok(Response::new(
+                crate::consulta_cnpj::resposta_do_resultado(&r.resultado, r.do_cache),
+            )),
+            DesfechoConsulta::LimiteExcedido => Err(Status::resource_exhausted(
+                "limite de consultas de CNPJ; tente em instantes",
+            )),
+            DesfechoConsulta::FontesIndisponiveis => Err(Status::unavailable(
+                "não foi possível consultar agora; preencha manualmente",
+            )),
+        }
     }
 
     // --- Curadoria de intenções ---
@@ -7346,8 +7882,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {e}")))?;
         if resp.kind == MessageKind::Error as i32 {
-            let msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {msg}")));
+            return Err(status_do_erro_interno(resp.error));
         }
         let corpo: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -7961,11 +8496,14 @@ impl AdminService for AdminFacade {
             )
             .await?;
 
-        let itens = corpo
+        let brutos: Vec<serde_json::Value> = corpo
             .get("itens")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().map(numero_ignorado_do_json).collect())
+            .cloned()
             .unwrap_or_default();
+        let mut itens: Vec<MyNumeroIgnorado> = brutos.iter().map(numero_ignorado_do_json).collect();
+        self.preencher_fotos_dos_ignorados(&req, &brutos, &mut itens)
+            .await;
 
         Ok(Response::new(ListMyNumerosIgnoradosResponse { itens }))
     }
@@ -8465,8 +9003,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -8559,8 +9096,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetFeatureFlagResponse { success: true }))
             }
@@ -8611,8 +9147,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
                 Ok(Response::new(SetFeatureFlagOverrideResponse {
                     success: true,
@@ -8667,8 +9202,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -8763,8 +9297,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -8839,8 +9372,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9286,8 +9818,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {}", e)))?;
         if resp.kind == MessageKind::Error as i32 {
-            let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+            return Err(status_do_erro_interno(resp.error));
         }
         let destino: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -9403,8 +9934,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let mut val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9482,8 +10012,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let mut val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -9582,6 +10111,9 @@ impl AdminService for AdminFacade {
                                 .get("analise_midia")
                                 .and_then(|v| v.as_str())
                                 .map(|s| s.to_string()),
+                            encaminhada: item
+                                .get("encaminhamento_id")
+                                .is_some_and(|v| !v.is_null()),
                         });
                     }
                 }
@@ -9745,15 +10277,18 @@ impl AdminService for AdminFacade {
 
     /// N9/E1 — passo 3: o upload terminou, confira e ponha na conversa.
     ///
-    /// Encaminha ao `data_postgres`, que lê o cabeçalho do objeto no bucket,
-    /// confere a assinatura contra o mimetype declarado, contabiliza a quota e
-    /// persiste a mensagem com o evento no outbox.
+    /// Compõe as duas portas, como no passo 1: o `data_storage` lê o cabeçalho
+    /// do objeto no bucket e confere a assinatura contra o mimetype declarado;
+    /// com a categoria e o tamanho que ele constatou, o `data_postgres`
+    /// contabiliza a quota e persiste a mensagem com o evento no outbox.
     #[tracing::instrument(
         skip_all,
         fields(
             service = "runtime_api",
             rpc = "EnviarMidiaAtendimento",
             atendimento_id = tracing::field::Empty,
+            categoria = tracing::field::Empty,
+            bytes = tracing::field::Empty,
             traceparent
         )
     )]
@@ -9767,7 +10302,43 @@ impl AdminService for AdminFacade {
         let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
             .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
         let inner = req.into_inner();
-        tracing::Span::current().record("atendimento_id", inner.atendimento_id);
+        let span = tracing::Span::current();
+        span.record("atendimento_id", inner.atendimento_id);
+
+        let Some(storage) = self.deps.storage.as_ref() else {
+            return Err(Status::unavailable("errors.midia.storage_indisponivel"));
+        };
+        if !chave_de_upload_do_atendimento(&inner.chave, inner.atendimento_id) {
+            tracing::warn!("chave de mídia que não é de um upload deste atendimento");
+            return Err(Status::invalid_argument(
+                "o arquivo enviado não pertence a esta conversa",
+            ));
+        }
+
+        // A conferência vem ANTES de tocar no banco: sem a categoria que ela
+        // devolve, o `data_postgres` recusa o envio.
+        let conferida = conferir_midia_no_storage(
+            storage,
+            Envelope {
+                tenant_id: tenant_uuid.to_string(),
+                schema_version: 1,
+                message_id: Uuid::now_v7().to_string(),
+                causation_id: String::new(),
+                traceparent: traceparent.clone(),
+                occurred_at: chrono::Utc::now().timestamp_millis(),
+                kind: MessageKind::Request as i32,
+                method: "InspecionarMidia".to_string(),
+                payload: serde_json::to_vec(&serde_json::json!({
+                    "file_name": inner.chave,
+                    "mimetype": inner.mimetype,
+                }))
+                .unwrap(),
+                ..Default::default()
+            },
+        )
+        .await?;
+        span.record("categoria", conferida.categoria.as_str());
+        span.record("bytes", conferida.bytes);
 
         let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
         let flow_permissions = if claims.is_superuser {
@@ -9794,6 +10365,8 @@ impl AdminService for AdminFacade {
                 "legenda": inner.legenda,
                 "is_ptt": inner.is_ptt,
                 "action_id": inner.action_id,
+                "categoria": conferida.categoria,
+                "bytes": conferida.bytes,
             }))
             .unwrap(),
             auth_user_id,
@@ -9824,6 +10397,130 @@ impl AdminService for AdminFacade {
                 .get("message_id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or_default() as i32,
+        }))
+    }
+
+    /// Atendimentos em aberto que podem receber a mídia, com busca por nome ou
+    /// número. O texto da busca é dado pessoal: não entra no span.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "ListarDestinosEncaminhamento",
+            mensagem_id = tracing::field::Empty,
+            traceparent
+        )
+    )]
+    async fn listar_destinos_encaminhamento(
+        &self,
+        req: Request<ListarDestinosEncaminhamentoRequest>,
+    ) -> Result<Response<ListarDestinosEncaminhamentoResponse>, Status> {
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo(
+            &claims,
+            &["atendimentos:write"],
+            "ListarDestinosEncaminhamento",
+        )?;
+        let traceparent = traceparent_do_metadata(&req);
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let inner = req.into_inner();
+        tracing::Span::current().record("mensagem_id", inner.mensagem_id);
+
+        let corpo = self
+            .chamar_pg_do_encaminhamento(
+                &claims,
+                tenant_uuid,
+                &traceparent,
+                "ListarDestinosEncaminhamento",
+                serde_json::json!({
+                    "mensagem_id": inner.mensagem_id,
+                    "busca": inner.busca,
+                    "limit": inner.limit,
+                }),
+            )
+            .await?;
+        let mut itens = corpo
+            .get("destinos")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        self.preparar_fotos_do_quadro(tenant_uuid, &traceparent, &mut itens)
+            .await;
+
+        let destinos = itens
+            .iter()
+            .map(|item| DestinoDeEncaminhamento {
+                atendimento_id: item
+                    .get("atendimento_id")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or_default() as i32,
+                contato_nome: texto_do(item, "contato_nome"),
+                contato_telefone: texto_do(item, "contato_telefone"),
+                contato_foto_url: texto_do(item, "contato_foto_url"),
+                status: texto_do(item, "status"),
+                atendente_nome: texto_do(item, "atendente_nome"),
+                data_ultima_mensagem: millis_do_item(item, "data_ultima_mensagem")
+                    .unwrap_or_default(),
+            })
+            .collect();
+        Ok(Response::new(ListarDestinosEncaminhamentoResponse {
+            destinos,
+        }))
+    }
+
+    /// Encaminha a mídia de uma mensagem para até 5 atendimentos em aberto.
+    ///
+    /// A borda só orquestra: o `data_postgres` valida e diz o que copiar, o
+    /// `data_storage` confere o arquivo uma vez e faz as cópias, e o
+    /// `data_postgres` grava os aceitos numa transação. Repetir o mesmo
+    /// `action_id` devolve o mesmo resultado.
+    ///
+    /// Se a gravação falhar, as cópias não são apagadas: um tempo esgotado pode
+    /// esconder uma gravação que deu certo. A repetição reusa as mesmas chaves e
+    /// o que sobrar sai pela expiração do bucket.
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "EncaminharMidia",
+            tenant_id = tracing::field::Empty,
+            mensagem_id = tracing::field::Empty,
+            categoria = tracing::field::Empty,
+            destinos = tracing::field::Empty,
+            aceitos = tracing::field::Empty,
+            error_code = tracing::field::Empty,
+            traceparent
+        )
+    )]
+    async fn encaminhar_midia(
+        &self,
+        req: Request<EncaminharMidiaRequest>,
+    ) -> Result<Response<EncaminharMidiaResponse>, Status> {
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo(&claims, &["atendimentos:write"], "EncaminharMidia")?;
+        let traceparent = traceparent_do_metadata(&req);
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let inner = req.into_inner();
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(&tenant_uuid));
+        span.record("mensagem_id", inner.mensagem_id);
+        span.record("destinos", inner.atendimento_ids.len());
+
+        let resultado = self
+            .executar_encaminhamento(&claims, tenant_uuid, &traceparent, inner)
+            .await;
+        match &resultado {
+            Ok(r) => {
+                span.record("aceitos", r.iter().filter(|r| r.aceito).count());
+            }
+            Err(status) => {
+                span.record("error_code", tracing::field::debug(status.code()));
+            }
+        }
+        Ok(Response::new(EncaminharMidiaResponse {
+            resultados: resultado?,
         }))
     }
 
@@ -9885,8 +10582,7 @@ impl AdminService for AdminFacade {
             .await
             .map_err(|e| Status::internal(format!("Falha no serviço interno: {e}")))?;
         if resp.kind == MessageKind::Error as i32 {
-            let msg = resp.error.map(|e| e.message).unwrap_or_default();
-            return Err(Status::internal(format!("Erro no banco: {msg}")));
+            return Err(status_do_erro_interno(resp.error));
         }
         let mut corpo: serde_json::Value =
             serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))?;
@@ -10100,7 +10796,7 @@ impl AdminService for AdminFacade {
                         .await;
                         return Err(Status::permission_denied("errors.auth.forbidden"));
                     }
-                    return Err(Status::internal(format!("Erro no banco: {}", err.message)));
+                    return Err(status_do_erro_interno(Some(err)));
                 }
 
                 let mut bus = self.bus.clone();
@@ -10374,7 +11070,7 @@ impl AdminService for AdminFacade {
                     if err.code.starts_with("VALIDATION") {
                         return Err(Status::invalid_argument(err.message));
                     }
-                    return Err(Status::internal(format!("Erro no banco: {}", err.message)));
+                    return Err(status_do_erro_interno(Some(err)));
                 }
 
                 let corpo: serde_json::Value =
@@ -10486,8 +11182,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -10707,8 +11402,7 @@ impl AdminService for AdminFacade {
         {
             Ok(resp) => {
                 if resp.kind == MessageKind::Error as i32 {
-                    let err_msg = resp.error.map(|e| e.message).unwrap_or_default();
-                    return Err(Status::internal(format!("Erro no banco: {}", err_msg)));
+                    return Err(status_do_erro_interno(resp.error));
                 }
 
                 let val: serde_json::Value = serde_json::from_slice(&resp.payload)
@@ -12089,6 +12783,9 @@ fn dados_cliente_para_json(d: &DadosMyCliente) -> serde_json::Value {
         "cidade": d.cidade,
         "uf": d.uf,
         "cargo_responsavel": d.cargo_responsavel,
+        "email": d.email,
+        // C2 (plano 44): o retrato do cartão (`d.cartao`) NÃO vai daqui — só
+        // o servidor o grava, a partir do cache da consulta.
     })
 }
 
@@ -12120,6 +12817,22 @@ fn cliente_do_json(v: &serde_json::Value) -> MyCliente {
             uf: texto("uf"),
             cargo_responsavel: texto("cargo_responsavel"),
             campos_pela_ia: lista_do(v, "campos_pela_ia"),
+            email: texto("email"),
+            // C2 — o retrato gravado (somente leitura na tela).
+            cartao: v
+                .get("cartao_cnpj")
+                .filter(|c| c.is_object())
+                .and_then(|c| {
+                    serde_json::from_value::<application::consulta_cnpj::CartaoCnpj>(c.clone()).ok()
+                })
+                .map(|c| crate::consulta_cnpj::cartao_para_proto(&c)),
+            cartao_consultado_em: v
+                .get("cartao_cnpj_em")
+                .and_then(|x| x.as_str())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|d| d.timestamp_millis())
+                .unwrap_or(0),
+            cartao_fonte: texto("cartao_cnpj_fonte"),
         }),
         ativo: v.get("ativo").and_then(|x| x.as_bool()).unwrap_or(false),
         contatos: v.get("contatos").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
@@ -12676,6 +13389,12 @@ fn numero_ignorado_do_json(v: &serde_json::Value) -> MyNumeroIgnorado {
             .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
             .map(|d| d.timestamp_millis())
             .unwrap_or(0),
+        // A URL da foto é assinada depois, em lote; aqui só o contato dela.
+        foto_url: String::new(),
+        contato_id: v
+            .get("foto_contato_id")
+            .and_then(|x| x.as_i64())
+            .unwrap_or(0) as i32,
     }
 }
 
@@ -12800,7 +13519,11 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
             ia,
             provedores.clone(),
         )
-        .com_ia_jev(ia_jev),
+        .com_ia_jev(ia_jev)
+        // C1 (plano 44): BrasilAPI → Minha Receita → CNPJá, gratuitas (C-D1).
+        .com_consulta_cnpj(Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(
+            infrastructure_cnpj::fontes_padrao(),
+        ))),
     );
 
     // CORS restritivo (defesa em profundidade mesmo servindo na mesma origem que o WASM).
@@ -13285,7 +14008,35 @@ mod tests {
             mk("DB_CONSTRAINT_VIOLATION"),
             tonic::Code::FailedPrecondition
         );
+        assert_eq!(mk("RATE_LIMIT_EXCEEDED"), tonic::Code::ResourceExhausted);
         assert_eq!(mk("QUALQUER_OUTRO"), tonic::Code::Internal);
+    }
+
+    /// O rótulo do `Display` é do log: a tela mostra só o motivo. Usa o
+    /// `AppError` de verdade, para o teste quebrar se o rótulo mudar.
+    #[test]
+    fn status_do_erro_interno_entrega_o_motivo_sem_o_rotulo() {
+        use error_core::AppError;
+        for erro in [
+            AppError::Validation("motivo".into()),
+            AppError::RateLimit("motivo".into()),
+            AppError::Conflict("motivo".into()),
+        ] {
+            let status = status_do_erro_interno(Some(erro.to_error_envelope("", "teste")));
+            assert_eq!(status.message(), "motivo", "{erro:?}");
+        }
+    }
+
+    /// Falha de infraestrutura não leva o texto do banco para o cliente.
+    #[test]
+    fn status_do_erro_interno_nao_vaza_o_texto_do_banco() {
+        let status = status_do_erro_interno(Some(contracts::ErrorEnvelope {
+            code: "DB_QUERY_FAILED".into(),
+            message: "column segredo does not exist".into(),
+            ..Default::default()
+        }));
+        assert_eq!(status.code(), tonic::Code::Internal);
+        assert!(!status.message().contains("segredo"));
     }
 
     #[test]
@@ -13540,6 +14291,8 @@ mod tests {
             "ExportTenantsCsv" => facade.export_tenants_csv(Request::new(ExportTenantsCsvRequest::default())).await,
             "ListAtendimentos" => facade.list_atendimentos(Request::new(ListAtendimentosRequest::default())).await,
             "GetThread" => facade.get_thread(Request::new(GetThreadRequest::default())).await,
+            "EncaminharMidia" => facade.encaminhar_midia(Request::new(EncaminharMidiaRequest::default())).await,
+            "ListarDestinosEncaminhamento" => facade.listar_destinos_encaminhamento(Request::new(ListarDestinosEncaminhamentoRequest::default())).await,
             "MoveAtendimentoEtapa" => facade.move_atendimento_etapa(Request::new(MoveAtendimentoEtapaRequest::default())).await,
             "SendOutboundMessage" => facade.send_outbound_message(Request::new(SendOutboundMessageRequest::default())).await,
             "StreamAtendimentos" => facade.stream_atendimentos(Request::new(StreamAtendimentosRequest::default())).await.map(|_| ()),
@@ -13562,6 +14315,7 @@ mod tests {
             "CreateMyTreinamentoComArquivo" => facade.create_my_treinamento_com_arquivo(Request::new(CreateMyTreinamentoComArquivoRequest::default())).await,
             "ListMyClientes" => facade.list_my_clientes(Request::new(ListMyClientesRequest::default())).await,
             "CreateMyCliente" => facade.create_my_cliente(Request::new(CreateMyClienteRequest::default())).await,
+            "ConsultarCnpj" => facade.consultar_cnpj(Request::new(q::ConsultarCnpjRequest::default())).await,
             "UpdateMyCliente" => facade.update_my_cliente(Request::new(UpdateMyClienteRequest::default())).await,
             "DefinirMyClienteAtivo" => facade.definir_my_cliente_ativo(Request::new(DefinirMyClienteAtivoRequest::default())).await,
             "ListMyContatosDoCliente" => facade.list_my_contatos_do_cliente(Request::new(MyClienteIdRequest::default())).await,
@@ -13686,6 +14440,531 @@ mod tests {
     /// 3600 s e, com a verificação vencida, só agenda a sincronização: o
     /// `data_whatsapp` (provedor) não recebe NENHUMA chamada no caminho da
     /// requisição.
+    /// C1 (plano 44) — `ConsultarCnpj` com dublês: o `data_redis` sem cache,
+    /// uma fonte falsa que acha o CNPJ, e a resposta com cartão, observações e
+    /// ramo; o cache é gravado. CNPJ com DV errado é recusado antes de tudo, e
+    /// quem não escreve cliente não consulta. Nenhuma chamada à internet.
+    #[tokio::test]
+    async fn consultar_cnpj_valida_consulta_a_fonte_e_grava_o_cache() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use transport::runtime::{Endpoint, Server};
+
+        struct FonteFalsa(Arc<AtomicUsize>);
+        #[async_trait::async_trait]
+        impl application::consulta_cnpj::FonteCnpj for FonteFalsa {
+            fn nome(&self) -> &'static str {
+                "falsa"
+            }
+            fn rotulo(&self) -> &'static str {
+                "Fonte Falsa"
+            }
+            async fn consultar(
+                &self,
+                _cnpj: &str,
+            ) -> Result<
+                Option<application::consulta_cnpj::CartaoCnpj>,
+                application::consulta_cnpj::ErroFonte,
+            > {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(Some(application::consulta_cnpj::CartaoCnpj {
+                    razao_social: "EMPRESA PUBLICA SA".into(),
+                    situacao_cadastral: "ATIVA".into(),
+                    cnae_principal: "6422100".into(),
+                    cnae_principal_descricao: "Bancos múltiplos".into(),
+                    ..Default::default()
+                }))
+            }
+        }
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29540 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let gravados = Arc::new(AtomicUsize::new(0));
+        let g = gravados.clone();
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": null })) })
+            })
+            .route("RegisterRateLimitAttempt", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "attempts": 1 })) })
+            })
+            .route("GravarCartaoCnpj", move |env| {
+                let g = g.clone();
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    // Cache por CNPJ normalizado, 30 dias, sem a máscara.
+                    if p["cnpj"] == "00000000000191" && p["ttl_s"] == 2_592_000 {
+                        g.fetch_add(1, Ordering::SeqCst);
+                    }
+                    resposta(env, serde_json::json!({ "status": "success" }))
+                })
+            });
+        tokio::spawn(async move {
+            let _ = rd.run().await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let deps = Arc::new(AuthDeps {
+            pg: stub_rpc(&addr(0)).await,
+            redis: transport::MuxClient::conectar(
+                Endpoint::parse(&addr(1)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let chamadas = Arc::new(AtomicUsize::new(0));
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        )
+        .com_consulta_cnpj(Arc::new(application::consulta_cnpj::ConsultaCnpj::nova(
+            vec![Arc::new(FonteFalsa(chamadas.clone()))
+                as Arc<dyn application::consulta_cnpj::FonteCnpj>],
+        )));
+
+        let agora = chrono::Utc::now().timestamp();
+        let token_com = |escopos: &[&str], jti: &str| {
+            application::jwt::gerar_access_token(&application::jwt::Claims {
+                sub: "1".to_string(),
+                tenant_id: Uuid::new_v4().to_string(),
+                scopes: escopos.iter().map(|e| e.to_string()).collect(),
+                is_superuser: false,
+                jti: jti.to_string(),
+                iat: agora as usize,
+                exp: (agora + 300) as usize,
+            })
+            .unwrap()
+        };
+        let pedido = |cnpj: &str, token: &str| {
+            let mut req = Request::new(q::ConsultarCnpjRequest {
+                cnpj: cnpj.to_string(),
+                atualizar: false,
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let escritor = token_com(&["clientes:write"], "jti-cnpj-1");
+
+        // Com máscara: normalizado e consultado.
+        let r = facade
+            .consultar_cnpj(pedido("00.000.000/0001-91", &escritor))
+            .await
+            .expect("consulta")
+            .into_inner();
+        assert!(r.encontrado);
+        assert!(!r.do_cache);
+        assert_eq!(r.fonte, "Fonte Falsa");
+        assert_eq!(r.cartao.unwrap().razao_social, "EMPRESA PUBLICA SA");
+        assert_eq!(r.ramo_sugerido, "6422-1/00 — Bancos múltiplos");
+        assert!(r.observacoes_sugeridas.contains("via Fonte Falsa"));
+        assert_eq!(chamadas.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            gravados.load(Ordering::SeqCst),
+            1,
+            "grava o cache de 30 dias"
+        );
+
+        // DV errado: recusado sem ir à fonte.
+        let erro = facade
+            .consultar_cnpj(pedido("00.000.000/0001-92", &escritor))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::InvalidArgument);
+        assert_eq!(chamadas.load(Ordering::SeqCst), 1);
+
+        // Quem só lê cliente não consulta.
+        let leitor = token_com(&["clientes:read"], "jti-cnpj-2");
+        let erro = facade
+            .consultar_cnpj(pedido("00000000000191", &leitor))
+            .await
+            .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// C2 (plano 44) — "anexar o cartão" no cadastro: o retrato vem do cache
+    /// do servidor (aqui, o dublê do `data_redis`), nunca do corpo do app, e
+    /// vai ao `data_postgres` com a data da consulta e a fonte. A resposta
+    /// devolve o retrato gravado. Sem `anexar`, nada de cartão no payload.
+    #[tokio::test]
+    async fn criar_cliente_anexa_o_cartao_do_cache_do_servidor() {
+        use std::sync::{Arc as A, Mutex};
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29560 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let recebidos: A<Mutex<Vec<serde_json::Value>>> = A::new(Mutex::new(Vec::new()));
+        let r2 = recebidos.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "CreateCliente",
+            move |env| {
+                let r2 = r2.clone();
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    r2.lock().unwrap().push(p.clone());
+                    resposta(
+                        env,
+                        serde_json::json!({
+                            "id": 9, "nome_fantasia": "Empresa", "ativo": true,
+                            "email": "contato@empresa.com.br",
+                            "cartao_cnpj": p.get("cartao_cnpj").cloned(),
+                            "cartao_cnpj_em": "2026-12-17T01:30:00Z",
+                            "cartao_cnpj_fonte": p.get("cartao_cnpj_fonte").cloned(),
+                        }),
+                    )
+                })
+            },
+        );
+        // O cache já tem o cartão (consultado antes pelo "Buscar").
+        let em_cache = serde_json::json!({
+            "encontrado": true,
+            "cartao": { "razao_social": "EMPRESA PUBLICA SA", "situacao_cadastral": "ATIVA" },
+            "fonte": "brasilapi",
+            "fonte_rotulo": "BrasilAPI",
+            "consultado_em": 1_797_471_000_000i64,
+        })
+        .to_string();
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                let valor = em_cache.clone();
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": valor })) })
+            });
+        for servidor in [pg, rd] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["clientes:write".to_string()],
+            is_superuser: false,
+            jti: "jti-c2".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let pedido = |anexar: bool| {
+            let mut req = Request::new(CreateMyClienteRequest {
+                dados: Some(DadosMyCliente {
+                    nome_fantasia: "Empresa".into(),
+                    cnpj: "00.000.000/0001-91".into(),
+                    email: "contato@empresa.com.br".into(),
+                    // O app não consegue injetar o retrato: este é ignorado.
+                    cartao: Some(q::CartaoCnpj {
+                        razao_social: "FORJADO".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                anexar_cartao_cnpj: anexar,
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+
+        let r = facade
+            .create_my_cliente(pedido(true))
+            .await
+            .expect("cria")
+            .into_inner();
+        let dados = r.cliente.unwrap().dados.unwrap();
+        assert_eq!(dados.email, "contato@empresa.com.br");
+        assert_eq!(dados.cartao.unwrap().razao_social, "EMPRESA PUBLICA SA");
+        assert_eq!(dados.cartao_fonte, "BrasilAPI");
+        assert_eq!(dados.cartao_consultado_em, 1_797_471_000_000);
+
+        facade.create_my_cliente(pedido(false)).await.expect("cria");
+
+        let enviados = recebidos.lock().unwrap().clone();
+        assert_eq!(enviados.len(), 2);
+        assert_eq!(
+            enviados[0]["cartao_cnpj"]["razao_social"],
+            "EMPRESA PUBLICA SA"
+        );
+        assert_eq!(enviados[0]["cartao_cnpj_em"], 1_797_471_000_000i64);
+        assert_eq!(enviados[0]["cartao_cnpj_fonte"], "BrasilAPI");
+        assert!(!enviados[0].to_string().contains("FORJADO"));
+        assert!(
+            enviados[1].get("cartao_cnpj").is_none(),
+            "sem anexar, sem cartão"
+        );
+        assert!(!enviados[1].to_string().contains("FORJADO"));
+    }
+
+    /// C1 — sem fonte registrada (ou com todas fora), a busca responde
+    /// "indisponível" e a tela pede o preenchimento manual.
+    #[tokio::test]
+    async fn consultar_cnpj_sem_fonte_e_indisponivel() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29550 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("ObterCartaoCnpj", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "valor": null })) })
+            })
+            .route("RegisterRateLimitAttempt", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "attempts": 1 })) })
+            });
+        tokio::spawn(async move {
+            let _ = rd.run().await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let deps = Arc::new(AuthDeps {
+            pg: stub_rpc(&addr(0)).await,
+            redis: transport::MuxClient::conectar(
+                Endpoint::parse(&addr(1)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["clientes:write".to_string()],
+            is_superuser: false,
+            jti: "jti-cnpj-3".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        // CNPJ alfanumérico oficial (DV 12): aceito na validação.
+        let mut req = Request::new(q::ConsultarCnpjRequest {
+            cnpj: "00.000.000/E08G-12".to_string(),
+            atualizar: false,
+        });
+        req.metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+
+        let erro = facade.consultar_cnpj(req).await.unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::Unavailable);
+        assert!(erro.message().contains("preencha manualmente"));
+    }
+
+    /// Foto na tela "Não atender": a entrada com contato e foto recebe a URL
+    /// assinada (a mesma da lista de contatos) e o id do contato; a entrada
+    /// sem contato fica sem foto. Tudo com dublês — sem storage nem banco reais.
+    #[tokio::test]
+    async fn lista_de_ignorados_assina_a_foto_do_contato() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29520 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+
+        // data_postgres: uma entrada com o contato e a chave do R2, outra avulsa.
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "ListNumerosIgnorados",
+            move |env| {
+                Box::pin(async move {
+                    resposta(
+                        env,
+                        serde_json::json!({ "itens": [
+                            {
+                                "id": 1, "name": "Contador", "phone_number": "5511999998888",
+                                "active": true, "created_at": "2026-12-01T10:00:00Z",
+                                "contact_id": 7, "foto_contato_id": 7,
+                                "foto_perfil": "contatos/7/avatar-0a1b2c3d.jpg",
+                                "foto_verificada_em": chrono::Utc::now().to_rfc3339(),
+                            },
+                            {
+                                "id": 2, "name": "Avulso", "phone_number": "5511777776666",
+                                "active": true, "created_at": "2026-12-01T10:00:00Z",
+                                "contact_id": null, "foto_contato_id": null,
+                                "foto_perfil": null, "foto_verificada_em": null,
+                            },
+                        ]}),
+                    )
+                })
+            },
+        );
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers").route(
+            "PresignFiles",
+            move |env| {
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    let ttl = p["expires_in"].as_u64().unwrap_or(0);
+                    let urls: Vec<serde_json::Value> = p["itens"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|i| {
+                            serde_json::json!({
+                                "file_name": i["file_name"],
+                                "url": format!("https://r2.example/{}?ttl={ttl}", i["file_name"].as_str().unwrap_or("")),
+                            })
+                        })
+                        .collect();
+                    resposta(env, serde_json::json!({ "urls": urls }))
+                })
+            },
+        );
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["operacional:read".to_string()],
+            is_superuser: true,
+            jti: "jti-ignorados-foto".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let mut req = Request::new(ListMyNumerosIgnoradosRequest {});
+        req.metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+
+        let itens = facade
+            .list_my_numeros_ignorados(req)
+            .await
+            .expect("lista")
+            .into_inner()
+            .itens;
+
+        assert_eq!(itens.len(), 2);
+        assert_eq!(itens[0].contato_id, 7);
+        assert_eq!(
+            itens[0].foto_url,
+            "https://r2.example/contatos/7/avatar-0a1b2c3d.jpg?ttl=3600"
+        );
+        assert_eq!(itens[0].telefone, "5511999998888");
+        assert_eq!(itens[1].contato_id, 0);
+        assert!(itens[1].foto_url.is_empty(), "sem contato, sem foto");
+    }
+
     #[tokio::test]
     async fn obter_contato_nao_chama_o_provedor_e_assina_a_foto_do_r2() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13827,6 +15106,377 @@ mod tests {
             0,
             "o provedor não pode ser chamado no caminho da requisição"
         );
+    }
+
+    #[test]
+    fn chave_de_upload_so_vale_para_o_proprio_atendimento() {
+        let uuid = Uuid::now_v7();
+        assert!(chave_de_upload_do_atendimento(
+            &format!("outbound/12/{uuid}"),
+            12
+        ));
+        for chave in [
+            format!("outbound/13/{uuid}"),
+            format!("outbound/12/../13/{uuid}"),
+            format!("media/t/12/image/{uuid}"),
+            "outbound/12/".to_string(),
+            String::new(),
+        ] {
+            assert!(!chave_de_upload_do_atendimento(&chave, 12), "{chave}");
+        }
+    }
+
+    /// Regressão: `EnviarMidiaAtendimento` ia ao `data_postgres` sem passar pela
+    /// conferência do `data_storage`, e todo envio de anexo (imagem colada,
+    /// arquivo, áudio) morria em "categoria ausente".
+    #[tokio::test]
+    async fn enviar_midia_confere_no_storage_antes_de_gravar() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29580 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+
+        // data_postgres: guarda o que recebeu para o teste conferir.
+        let gravados = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let g = gravados.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers").route(
+            "EnviarMidiaAtendimento",
+            move |env| {
+                g.lock()
+                    .unwrap()
+                    .push(serde_json::from_slice(&env.payload).unwrap_or_default());
+                Box::pin(async move { resposta(env, serde_json::json!({ "message_id": 99 })) })
+            },
+        );
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        // data_storage: aprova PNG, recusa PDF e "cai" em qualquer outro tipo.
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers").route(
+            "InspecionarMidia",
+            move |env| {
+                Box::pin(async move {
+                    let p: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    match p["mimetype"].as_str() {
+                        Some("image/png") => resposta(
+                            env,
+                            serde_json::json!({ "ok": true, "categoria": "image", "bytes": 103171 }),
+                        ),
+                        Some("application/pdf") => resposta(
+                            env,
+                            serde_json::json!({ "ok": false, "motivo": "conteúdo divergente" }),
+                        ),
+                        _ => Envelope {
+                            kind: MessageKind::Error as i32,
+                            error: Some(
+                                error_core::AppError::Storage("falha no bucket secreto".into())
+                                    .to_error_envelope("", "data_storage"),
+                            ),
+                            ..env
+                        },
+                    }
+                })
+            },
+        );
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["atendimentos:write".to_string()],
+            // Superusuário só para pular a resolução de permissões por fluxo.
+            is_superuser: true,
+            jti: "jti-envio-midia".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let pedido = |chave: String, mimetype: &str| {
+            let mut req = Request::new(EnviarMidiaAtendimentoRequest {
+                atendimento_id: 12,
+                chave,
+                mimetype: mimetype.to_string(),
+                nome_arquivo: "colado_1.png".to_string(),
+                ..Default::default()
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+        let chave = format!("outbound/12/{}", Uuid::now_v7());
+
+        // Aprovada: a categoria e o tamanho gravados são os da conferência.
+        let resp = facade
+            .enviar_midia_atendimento(pedido(chave.clone(), "image/png"))
+            .await
+            .expect("imagem colada")
+            .into_inner();
+        assert_eq!(resp.message_id, 99);
+        {
+            let recebidos = gravados.lock().unwrap();
+            assert_eq!(recebidos.len(), 1);
+            assert_eq!(recebidos[0]["categoria"], "image");
+            assert_eq!(recebidos[0]["bytes"], 103171);
+            assert_eq!(recebidos[0]["chave"], chave.as_str());
+        }
+
+        // Recusada: o motivo chega à tela e nada é gravado.
+        let recusa = facade
+            .enviar_midia_atendimento(pedido(chave.clone(), "application/pdf"))
+            .await
+            .unwrap_err();
+        assert_eq!(recusa.code(), tonic::Code::InvalidArgument);
+        assert_eq!(recusa.message(), "conteúdo divergente");
+
+        // Storage com problema: não culpa o arquivo nem vaza o detalhe.
+        let queda = facade
+            .enviar_midia_atendimento(pedido(chave, "image/jpeg"))
+            .await
+            .unwrap_err();
+        assert_eq!(queda.code(), tonic::Code::Unavailable);
+        assert!(!queda.message().contains("secreto"));
+
+        // Chave de outra conversa: recusada antes da conferência.
+        let alheia = facade
+            .enviar_midia_atendimento(pedido(
+                format!("outbound/13/{}", Uuid::now_v7()),
+                "image/png",
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(alheia.code(), tonic::Code::InvalidArgument);
+
+        assert_eq!(gravados.lock().unwrap().len(), 1, "só a aprovada grava");
+    }
+
+    /// Orquestração do encaminhamento: confere uma vez, copia por destino, a
+    /// falha de uma cópia não derruba as outras, e origem expirada não copia.
+    #[tokio::test]
+    async fn encaminhar_midia_copia_por_destino_e_grava_so_o_que_copiou() {
+        use std::sync::Mutex;
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29620 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let corpo_de = |env: &Envelope| -> serde_json::Value {
+            serde_json::from_slice(&env.payload).unwrap_or_default()
+        };
+
+        let gravados = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let g = gravados.clone();
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers")
+            .route("PrepararEncaminhamento", move |env| {
+                Box::pin(async move {
+                    // A mensagem 8 é a de arquivo que sumiu do bucket.
+                    let origem = if corpo_de(&env)["mensagem_id"] == 8 {
+                        "media/t/1/image/sumiu"
+                    } else {
+                        "media/t/1/image/viva"
+                    };
+                    resposta(
+                        env,
+                        serde_json::json!({
+                            "aplicado": false,
+                            "chave_origem": origem,
+                            "mimetype": "image/png",
+                            "copias": [
+                                { "atendimento_id": 1, "chave": "outbound/1/a" },
+                                { "atendimento_id": 2, "chave": "outbound/2/b" },
+                            ],
+                            "resultados": [],
+                        }),
+                    )
+                })
+            })
+            .route("EncaminharMidia", move |env| {
+                g.lock().unwrap().push(corpo_de(&env));
+                Box::pin(async move {
+                    resposta(
+                        env,
+                        serde_json::json!({ "resultados": [
+                            { "atendimento_id": 1, "aceito": true, "message_id": 71, "motivo": "" },
+                            { "atendimento_id": 2, "aceito": false, "message_id": 0,
+                              "motivo": "Não foi possível copiar o arquivo" },
+                        ] }),
+                    )
+                })
+            });
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers").route(
+            "IsTokenBlocked",
+            move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            },
+        );
+        let copias = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let c = copias.clone();
+        let falha = |env: Envelope, erro: error_core::AppError| Envelope {
+            kind: MessageKind::Error as i32,
+            error: Some(erro.to_error_envelope("", "data_storage")),
+            ..env
+        };
+        let st = Server::new(Endpoint::parse(&addr(3)).unwrap(), "flatbuffers")
+            .route("InspecionarMidia", move |env| {
+                Box::pin(async move {
+                    if corpo_de(&env)["file_name"] == "media/t/1/image/sumiu" {
+                        return falha(env, error_core::AppError::Validation("ausente".into()));
+                    }
+                    resposta(
+                        env,
+                        serde_json::json!({ "ok": true, "categoria": "image", "bytes": 2048 }),
+                    )
+                })
+            })
+            .route("CopiarObjeto", move |env| {
+                let pedido = corpo_de(&env);
+                let falhar = pedido["destino"] == "outbound/2/b";
+                c.lock().unwrap().push(pedido);
+                Box::pin(async move {
+                    if falhar {
+                        return falha(env, error_core::AppError::Storage("queda".into()));
+                    }
+                    resposta(env, serde_json::json!({ "ok": true }))
+                })
+            });
+        for servidor in [pg, rd, st] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+        let cliente = |i: u16| async move {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+            .await
+            .unwrap()
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await,
+            redis: cliente(1).await,
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: Some(cliente(3).await),
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let pedido = |mensagem_id: i32, escopo: &str, superusuario: bool| {
+            let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+                sub: "1".to_string(),
+                tenant_id: Uuid::new_v4().to_string(),
+                scopes: vec![escopo.to_string()],
+                is_superuser: superusuario,
+                jti: "jti-encaminhar".to_string(),
+                iat: agora as usize,
+                exp: (agora + 300) as usize,
+            })
+            .unwrap();
+            let mut req = Request::new(EncaminharMidiaRequest {
+                mensagem_id,
+                atendimento_ids: vec![1, 2],
+                legenda: "oi".to_string(),
+                action_id: Uuid::now_v7().to_string(),
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+
+        // Só leitura não encaminha.
+        let negado = facade
+            .encaminhar_midia(pedido(7, "atendimentos:read", false))
+            .await
+            .unwrap_err();
+        assert_eq!(negado.code(), tonic::Code::PermissionDenied);
+
+        // Uma cópia falha: a outra segue e as duas voltam com resultado.
+        let resultados = facade
+            .encaminhar_midia(pedido(7, "atendimentos:write", true))
+            .await
+            .expect("encaminhamento")
+            .into_inner()
+            .resultados;
+        assert_eq!(resultados.len(), 2);
+        assert_eq!(resultados[0].message_id, 71);
+        assert!(!resultados[1].aceito && !resultados[1].motivo.is_empty());
+        assert_eq!(copias.lock().unwrap().len(), 2);
+        {
+            let recebidos = gravados.lock().unwrap();
+            assert_eq!(recebidos.len(), 1);
+            assert_eq!(recebidos[0]["copiados"], serde_json::json!([1]));
+            assert_eq!(recebidos[0]["categoria"], "image");
+            assert_eq!(recebidos[0]["bytes"], 2048);
+        }
+
+        // Arquivo que sumiu do bucket: motivo claro, nada copiado nem gravado.
+        let expirada = facade
+            .encaminhar_midia(pedido(8, "atendimentos:write", true))
+            .await
+            .unwrap_err();
+        assert_eq!(expirada.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(expirada.message(), "O arquivo não está mais disponível");
+        assert_eq!(copias.lock().unwrap().len(), 2);
+        assert_eq!(gravados.lock().unwrap().len(), 1);
     }
 }
 

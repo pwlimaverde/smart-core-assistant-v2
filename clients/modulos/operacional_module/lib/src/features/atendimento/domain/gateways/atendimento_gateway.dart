@@ -7,6 +7,7 @@ import '../model/midia_mensagem.dart';
 import '../model/quadro.dart';
 import '../model/evento_timeline.dart';
 import '../model/contato_da_conversa.dart';
+import '../model/encaminhamento.dart';
 
 /// Fronteira de infraestrutura do atendimento, **escolhida por plataforma**:
 /// gRPC-Web no browser, motor local Rust (SQLite + fila offline) no desktop.
@@ -263,6 +264,22 @@ abstract interface class AtendimentoGateway {
     required int atendimentoId,
     int limit,
     int offset,
+  });
+
+  /// Atendimentos em aberto que podem receber a mídia de [mensagemId].
+  Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
+    required int mensagemId,
+    String busca,
+  });
+
+  /// Encaminha a mídia de [mensagemId]; devolve o resultado de cada destino.
+  ///
+  /// O arquivo é copiado no servidor: nada desce nem sobe por aqui.
+  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
+    required int mensagemId,
+    required List<int> atendimentoIds,
+    required String actionId,
+    String legenda,
   });
 
   /// Abre o stream realtime de eventos do tenant (fila/Kanban/chat).

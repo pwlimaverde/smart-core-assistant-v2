@@ -26,6 +26,8 @@ import '../../domain/parameters/presenca_parameters.dart';
 import '../../domain/parameters/quadro_operacao_parameters.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
+import '../../domain/model/encaminhamento.dart';
+import '../../domain/parameters/encaminhamento_parameters.dart';
 
 /// As quatro fronteiras da feature. Cada `mapError` traduz a natureza da falha
 /// (transporte gRPC no Web, [LocalEngineFalha] no desktop) para o conjunto
@@ -466,6 +468,63 @@ final class ListarMidiasRepository
       GrpcFailureKind.rateLimited => const MidiasIndisponivel(),
       _ => const MidiasInesperado(),
     };
+  }
+}
+
+/// Falha das duas operações do encaminhamento. A mensagem do servidor é
+/// mantida na recusa: ela diz se o arquivo expirou, se o tipo não é aceito ou
+/// qual limite estourou.
+EncaminhamentoError _erroDoEncaminhamento(Object e) =>
+    switch (_kindDeTransporte(e)) {
+      GrpcFailureKind.unauthenticated => const EncaminhamentoSessaoExpirada(),
+      GrpcFailureKind.permissionDenied => const EncaminhamentoAcessoNegado(),
+      GrpcFailureKind.invalidArgument ||
+      GrpcFailureKind.failedPrecondition ||
+      GrpcFailureKind.rateLimited => EncaminhamentoRecusado(
+        e is GrpcError ? e.message : null,
+      ),
+      GrpcFailureKind.unavailable => const EncaminhamentoIndisponivel(),
+      _ => const EncaminhamentoInesperado(),
+    };
+
+final class ListarDestinosEncaminhamentoRepository
+    extends
+        RepositoryBase<
+          List<DestinoDeEncaminhamento>,
+          ListarDestinosEncaminhamentoParameters,
+          EncaminhamentoError
+        > {
+  const ListarDestinosEncaminhamentoRepository({required super.datasource});
+
+  @override
+  EncaminhamentoError mapError(
+    Object e,
+    StackTrace s,
+    ListarDestinosEncaminhamentoParameters p,
+  ) {
+    // Nunca o texto da busca: é nome ou telefone de contato.
+    _log('listarDestinosEncaminhamento', e, s);
+    return _erroDoEncaminhamento(e);
+  }
+}
+
+final class EncaminharMidiaRepository
+    extends
+        RepositoryBase<
+          List<ResultadoDoEncaminhamento>,
+          EncaminharMidiaParameters,
+          EncaminhamentoError
+        > {
+  const EncaminharMidiaRepository({required super.datasource});
+
+  @override
+  EncaminhamentoError mapError(
+    Object e,
+    StackTrace s,
+    EncaminharMidiaParameters p,
+  ) {
+    _log('encaminharMidia', e, s);
+    return _erroDoEncaminhamento(e);
   }
 }
 

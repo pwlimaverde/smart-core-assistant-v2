@@ -35,6 +35,7 @@ from ia_engine.domain.errors import (
     InvalidRequestError,
     MediaDownloadError,
     ProviderConfigError,
+    ProviderIndisponivelError,
 )
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.features.analyse import (
@@ -84,6 +85,7 @@ from ia_engine.features.transcribe import (
     TranscribeParameters,
     TranscribeRepository,
     TranscribeUsecase,
+    TranscricaoVaziaError,
     build_transcriber,
 )
 from ia_engine.llm.embeddings_factory import build_embeddings
@@ -144,6 +146,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 mimetype=request.media.mimetype,
                 language=request.language,
                 transcription_provider=config.spec_transcription(),
+                resumo_provider=config.spec_llm(),
             )
         )
         match result:
@@ -494,7 +497,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
             rpc,
             tenant_id,
             type(error).__name__,
-            error.message,
+            _mensagem_para_log(error),
         )
         # `ErrorGeneric` embute a exceção inesperada original — não expor ao
         # cliente; os demais casos carregam mensagem de domínio sanitizada.
@@ -508,14 +511,34 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
         raise RuntimeError(detail)
 
 
+def _mensagem_para_log(error: AppError) -> str:
+    """Motivo do erro sem conteúdo de conversa.
+
+    `ErrorGeneric` traz a exceção crua, e a de saída estruturada do LLM ecoa o
+    texto gerado — dado do cliente. Vai só o que precede os dois-pontos: o tipo
+    da exceção e, quando houver, o status HTTP.
+    """
+    if isinstance(error, ErrorGeneric):
+        return error.message.split(":", 1)[0]
+    return error.message
+
+
 def _status_for(error: AppError) -> grpc.StatusCode:
     match error:
         case ProviderConfigError() | InvalidRequestError():
             return grpc.StatusCode.INVALID_ARGUMENT
+        # O cliente Rust trata este código como transitório e repete a chamada.
+        case ProviderIndisponivelError():
+            return grpc.StatusCode.RESOURCE_EXHAUSTED
         case MediaDownloadError() | ConfigTenantAusenteError():
             return grpc.StatusCode.FAILED_PRECONDITION
         # B9: o arquivo é o problema, não o serviço — quem enviou pode corrigir.
-        case FormatoNaoSuportadoError() | DocumentoIlegivelError() | TextoVazioError():
+        case (
+            FormatoNaoSuportadoError()
+            | DocumentoIlegivelError()
+            | TextoVazioError()
+            | TranscricaoVaziaError()
+        ):
             return grpc.StatusCode.INVALID_ARGUMENT
         case _:
             return grpc.StatusCode.INTERNAL

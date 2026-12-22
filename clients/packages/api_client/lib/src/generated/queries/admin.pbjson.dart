@@ -2066,6 +2066,7 @@ const MensagemThread$json = {
       '10': 'analiseMidia',
       '17': true
     },
+    {'1': 'encaminhada', '3': 19, '4': 1, '5': 8, '10': 'encaminhada'},
   ],
   '8': [
     {'1': '_resumo_midia'},
@@ -2095,10 +2096,10 @@ final $typed_data.Uint8List mensagemThreadDescriptor = $convert.base64Decode(
     'DyABKAlIBlINY2l0YWRhUHJldmlld4gBARJHCgdyZWFjb2VzGBAgAygLMi0uc21hcnRjb3JlLm'
     'NvbnRyYWN0cy5xdWVyaWVzLlJlYWNhb0RhTWVuc2FnZW1SB3JlYWNvZXMSKgoObWV0YWRhZG9z'
     'X2pzb24YESABKAlIB1INbWV0YWRhZG9zSnNvbogBARIoCg1hbmFsaXNlX21pZGlhGBIgASgJSA'
-    'hSDGFuYWxpc2VNaWRpYYgBAUIPCg1fcmVzdW1vX21pZGlhQggKBl9taWRpYUIQCg5fZGF0YV9l'
-    'bnRyZWd1ZUIMCgpfZGF0YV9saWRhQhUKE19tZW5zYWdlbV9jaXRhZGFfaWRCEwoRX2NpdGFkYV'
-    '9yZW1ldGVudGVCEQoPX2NpdGFkYV9wcmV2aWV3QhEKD19tZXRhZGFkb3NfanNvbkIQCg5fYW5h'
-    'bGlzZV9taWRpYQ==');
+    'hSDGFuYWxpc2VNaWRpYYgBARIgCgtlbmNhbWluaGFkYRgTIAEoCFILZW5jYW1pbmhhZGFCDwoN'
+    'X3Jlc3Vtb19taWRpYUIICgZfbWlkaWFCEAoOX2RhdGFfZW50cmVndWVCDAoKX2RhdGFfbGlkYU'
+    'IVChNfbWVuc2FnZW1fY2l0YWRhX2lkQhMKEV9jaXRhZGFfcmVtZXRlbnRlQhEKD19jaXRhZGFf'
+    'cHJldmlld0IRCg9fbWV0YWRhZG9zX2pzb25CEAoOX2FuYWxpc2VfbWlkaWE=');
 
 @$core.Deprecated('Use reacaoDaMensagemDescriptor instead')
 const ReacaoDaMensagem$json = {
@@ -2436,6 +2437,129 @@ final $typed_data.Uint8List enviarMidiaAtendimentoResponseDescriptor =
     $convert.base64Decode(
         'Ch5FbnZpYXJNaWRpYUF0ZW5kaW1lbnRvUmVzcG9uc2USHQoKbWVzc2FnZV9pZBgBIAEoBVIJbW'
         'Vzc2FnZUlk');
+
+@$core.Deprecated('Use listarDestinosEncaminhamentoRequestDescriptor instead')
+const ListarDestinosEncaminhamentoRequest$json = {
+  '1': 'ListarDestinosEncaminhamentoRequest',
+  '2': [
+    {'1': 'mensagem_id', '3': 1, '4': 1, '5': 5, '10': 'mensagemId'},
+    {'1': 'busca', '3': 2, '4': 1, '5': 9, '10': 'busca'},
+    {'1': 'limit', '3': 3, '4': 1, '5': 5, '10': 'limit'},
+  ],
+};
+
+/// Descriptor for `ListarDestinosEncaminhamentoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarDestinosEncaminhamentoRequestDescriptor =
+    $convert.base64Decode(
+        'CiNMaXN0YXJEZXN0aW5vc0VuY2FtaW5oYW1lbnRvUmVxdWVzdBIfCgttZW5zYWdlbV9pZBgBIA'
+        'EoBVIKbWVuc2FnZW1JZBIUCgVidXNjYRgCIAEoCVIFYnVzY2ESFAoFbGltaXQYAyABKAVSBWxp'
+        'bWl0');
+
+@$core.Deprecated('Use destinoDeEncaminhamentoDescriptor instead')
+const DestinoDeEncaminhamento$json = {
+  '1': 'DestinoDeEncaminhamento',
+  '2': [
+    {'1': 'atendimento_id', '3': 1, '4': 1, '5': 5, '10': 'atendimentoId'},
+    {'1': 'contato_nome', '3': 2, '4': 1, '5': 9, '10': 'contatoNome'},
+    {'1': 'contato_telefone', '3': 3, '4': 1, '5': 9, '10': 'contatoTelefone'},
+    {'1': 'contato_foto_url', '3': 4, '4': 1, '5': 9, '10': 'contatoFotoUrl'},
+    {'1': 'status', '3': 5, '4': 1, '5': 9, '10': 'status'},
+    {'1': 'atendente_nome', '3': 6, '4': 1, '5': 9, '10': 'atendenteNome'},
+    {
+      '1': 'data_ultima_mensagem',
+      '3': 7,
+      '4': 1,
+      '5': 3,
+      '10': 'dataUltimaMensagem'
+    },
+  ],
+};
+
+/// Descriptor for `DestinoDeEncaminhamento`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List destinoDeEncaminhamentoDescriptor = $convert.base64Decode(
+    'ChdEZXN0aW5vRGVFbmNhbWluaGFtZW50bxIlCg5hdGVuZGltZW50b19pZBgBIAEoBVINYXRlbm'
+    'RpbWVudG9JZBIhCgxjb250YXRvX25vbWUYAiABKAlSC2NvbnRhdG9Ob21lEikKEGNvbnRhdG9f'
+    'dGVsZWZvbmUYAyABKAlSD2NvbnRhdG9UZWxlZm9uZRIoChBjb250YXRvX2ZvdG9fdXJsGAQgAS'
+    'gJUg5jb250YXRvRm90b1VybBIWCgZzdGF0dXMYBSABKAlSBnN0YXR1cxIlCg5hdGVuZGVudGVf'
+    'bm9tZRgGIAEoCVINYXRlbmRlbnRlTm9tZRIwChRkYXRhX3VsdGltYV9tZW5zYWdlbRgHIAEoA1'
+    'ISZGF0YVVsdGltYU1lbnNhZ2Vt');
+
+@$core.Deprecated('Use listarDestinosEncaminhamentoResponseDescriptor instead')
+const ListarDestinosEncaminhamentoResponse$json = {
+  '1': 'ListarDestinosEncaminhamentoResponse',
+  '2': [
+    {
+      '1': 'destinos',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.DestinoDeEncaminhamento',
+      '10': 'destinos'
+    },
+  ],
+};
+
+/// Descriptor for `ListarDestinosEncaminhamentoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarDestinosEncaminhamentoResponseDescriptor =
+    $convert.base64Decode(
+        'CiRMaXN0YXJEZXN0aW5vc0VuY2FtaW5oYW1lbnRvUmVzcG9uc2USUAoIZGVzdGlub3MYASADKA'
+        'syNC5zbWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuRGVzdGlub0RlRW5jYW1pbmhhbWVudG9S'
+        'CGRlc3Rpbm9z');
+
+@$core.Deprecated('Use encaminharMidiaRequestDescriptor instead')
+const EncaminharMidiaRequest$json = {
+  '1': 'EncaminharMidiaRequest',
+  '2': [
+    {'1': 'mensagem_id', '3': 1, '4': 1, '5': 5, '10': 'mensagemId'},
+    {'1': 'atendimento_ids', '3': 2, '4': 3, '5': 5, '10': 'atendimentoIds'},
+    {'1': 'legenda', '3': 3, '4': 1, '5': 9, '10': 'legenda'},
+    {'1': 'action_id', '3': 4, '4': 1, '5': 9, '10': 'actionId'},
+  ],
+};
+
+/// Descriptor for `EncaminharMidiaRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMidiaRequestDescriptor = $convert.base64Decode(
+    'ChZFbmNhbWluaGFyTWlkaWFSZXF1ZXN0Eh8KC21lbnNhZ2VtX2lkGAEgASgFUgptZW5zYWdlbU'
+    'lkEicKD2F0ZW5kaW1lbnRvX2lkcxgCIAMoBVIOYXRlbmRpbWVudG9JZHMSGAoHbGVnZW5kYRgD'
+    'IAEoCVIHbGVnZW5kYRIbCglhY3Rpb25faWQYBCABKAlSCGFjdGlvbklk');
+
+@$core.Deprecated('Use resultadoDoEncaminhamentoDescriptor instead')
+const ResultadoDoEncaminhamento$json = {
+  '1': 'ResultadoDoEncaminhamento',
+  '2': [
+    {'1': 'atendimento_id', '3': 1, '4': 1, '5': 5, '10': 'atendimentoId'},
+    {'1': 'aceito', '3': 2, '4': 1, '5': 8, '10': 'aceito'},
+    {'1': 'message_id', '3': 3, '4': 1, '5': 5, '10': 'messageId'},
+    {'1': 'motivo', '3': 4, '4': 1, '5': 9, '10': 'motivo'},
+  ],
+};
+
+/// Descriptor for `ResultadoDoEncaminhamento`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resultadoDoEncaminhamentoDescriptor = $convert.base64Decode(
+    'ChlSZXN1bHRhZG9Eb0VuY2FtaW5oYW1lbnRvEiUKDmF0ZW5kaW1lbnRvX2lkGAEgASgFUg1hdG'
+    'VuZGltZW50b0lkEhYKBmFjZWl0bxgCIAEoCFIGYWNlaXRvEh0KCm1lc3NhZ2VfaWQYAyABKAVS'
+    'CW1lc3NhZ2VJZBIWCgZtb3Rpdm8YBCABKAlSBm1vdGl2bw==');
+
+@$core.Deprecated('Use encaminharMidiaResponseDescriptor instead')
+const EncaminharMidiaResponse$json = {
+  '1': 'EncaminharMidiaResponse',
+  '2': [
+    {
+      '1': 'resultados',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ResultadoDoEncaminhamento',
+      '10': 'resultados'
+    },
+  ],
+};
+
+/// Descriptor for `EncaminharMidiaResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMidiaResponseDescriptor = $convert.base64Decode(
+    'ChdFbmNhbWluaGFyTWlkaWFSZXNwb25zZRJWCgpyZXN1bHRhZG9zGAEgAygLMjYuc21hcnRjb3'
+    'JlLmNvbnRyYWN0cy5xdWVyaWVzLlJlc3VsdGFkb0RvRW5jYW1pbmhhbWVudG9SCnJlc3VsdGFk'
+    'b3M=');
 
 @$core.Deprecated('Use eventoDaTimelineDescriptor instead')
 const EventoDaTimeline$json = {
@@ -5260,6 +5384,23 @@ const DadosMyCliente$json = {
       '10': 'cargoResponsavel'
     },
     {'1': 'campos_pela_ia', '3': 18, '4': 3, '5': 9, '10': 'camposPelaIa'},
+    {'1': 'email', '3': 19, '4': 1, '5': 9, '10': 'email'},
+    {
+      '1': 'cartao',
+      '3': 20,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.CartaoCnpj',
+      '10': 'cartao'
+    },
+    {
+      '1': 'cartao_consultado_em',
+      '3': 21,
+      '4': 1,
+      '5': 3,
+      '10': 'cartaoConsultadoEm'
+    },
+    {'1': 'cartao_fonte', '3': 22, '4': 1, '5': 9, '10': 'cartaoFonte'},
   ],
 };
 
@@ -5274,7 +5415,10 @@ final $typed_data.Uint8List dadosMyClienteDescriptor = $convert.base64Decode(
     'UgZudW1lcm8SIAoLY29tcGxlbWVudG8YDSABKAlSC2NvbXBsZW1lbnRvEhYKBmJhaXJybxgOIA'
     'EoCVIGYmFpcnJvEhYKBmNpZGFkZRgPIAEoCVIGY2lkYWRlEg4KAnVmGBAgASgJUgJ1ZhIrChFj'
     'YXJnb19yZXNwb25zYXZlbBgRIAEoCVIQY2FyZ29SZXNwb25zYXZlbBIkCg5jYW1wb3NfcGVsYV'
-    '9pYRgSIAMoCVIMY2FtcG9zUGVsYUlh');
+    '9pYRgSIAMoCVIMY2FtcG9zUGVsYUlhEhQKBWVtYWlsGBMgASgJUgVlbWFpbBI/CgZjYXJ0YW8Y'
+    'FCABKAsyJy5zbWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuQ2FydGFvQ25walIGY2FydGFvEj'
+    'AKFGNhcnRhb19jb25zdWx0YWRvX2VtGBUgASgDUhJjYXJ0YW9Db25zdWx0YWRvRW0SIQoMY2Fy'
+    'dGFvX2ZvbnRlGBYgASgJUgtjYXJ0YW9Gb250ZQ==');
 
 @$core.Deprecated('Use myClienteDescriptor instead')
 const MyCliente$json = {
@@ -5349,14 +5493,21 @@ const CreateMyClienteRequest$json = {
       '6': '.smartcore.contracts.queries.DadosMyCliente',
       '10': 'dados'
     },
+    {
+      '1': 'anexar_cartao_cnpj',
+      '3': 2,
+      '4': 1,
+      '5': 8,
+      '10': 'anexarCartaoCnpj'
+    },
   ],
 };
 
 /// Descriptor for `CreateMyClienteRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List createMyClienteRequestDescriptor =
-    $convert.base64Decode(
-        'ChZDcmVhdGVNeUNsaWVudGVSZXF1ZXN0EkEKBWRhZG9zGAEgASgLMisuc21hcnRjb3JlLmNvbn'
-        'RyYWN0cy5xdWVyaWVzLkRhZG9zTXlDbGllbnRlUgVkYWRvcw==');
+final $typed_data.Uint8List createMyClienteRequestDescriptor = $convert.base64Decode(
+    'ChZDcmVhdGVNeUNsaWVudGVSZXF1ZXN0EkEKBWRhZG9zGAEgASgLMisuc21hcnRjb3JlLmNvbn'
+    'RyYWN0cy5xdWVyaWVzLkRhZG9zTXlDbGllbnRlUgVkYWRvcxIsChJhbmV4YXJfY2FydGFvX2Nu'
+    'cGoYAiABKAhSEGFuZXhhckNhcnRhb0NucGo=');
 
 @$core.Deprecated('Use myClienteResponseDescriptor instead')
 const MyClienteResponse$json = {
@@ -5391,13 +5542,21 @@ const UpdateMyClienteRequest$json = {
       '6': '.smartcore.contracts.queries.DadosMyCliente',
       '10': 'dados'
     },
+    {
+      '1': 'anexar_cartao_cnpj',
+      '3': 3,
+      '4': 1,
+      '5': 8,
+      '10': 'anexarCartaoCnpj'
+    },
   ],
 };
 
 /// Descriptor for `UpdateMyClienteRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List updateMyClienteRequestDescriptor = $convert.base64Decode(
     'ChZVcGRhdGVNeUNsaWVudGVSZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBJBCgVkYWRvcxgCIAEoCz'
-    'IrLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcmllcy5EYWRvc015Q2xpZW50ZVIFZGFkb3M=');
+    'IrLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcmllcy5EYWRvc015Q2xpZW50ZVIFZGFkb3MSLAoS'
+    'YW5leGFyX2NhcnRhb19jbnBqGAMgASgIUhBhbmV4YXJDYXJ0YW9DbnBq');
 
 @$core.Deprecated('Use definirMyClienteAtivoRequestDescriptor instead')
 const DefinirMyClienteAtivoRequest$json = {
@@ -5425,6 +5584,124 @@ const MyClienteIdRequest$json = {
 /// Descriptor for `MyClienteIdRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List myClienteIdRequestDescriptor =
     $convert.base64Decode('ChJNeUNsaWVudGVJZFJlcXVlc3QSDgoCaWQYASABKAVSAmlk');
+
+@$core.Deprecated('Use consultarCnpjRequestDescriptor instead')
+const ConsultarCnpjRequest$json = {
+  '1': 'ConsultarCnpjRequest',
+  '2': [
+    {'1': 'cnpj', '3': 1, '4': 1, '5': 9, '10': 'cnpj'},
+    {'1': 'atualizar', '3': 2, '4': 1, '5': 8, '10': 'atualizar'},
+  ],
+};
+
+/// Descriptor for `ConsultarCnpjRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List consultarCnpjRequestDescriptor = $convert.base64Decode(
+    'ChRDb25zdWx0YXJDbnBqUmVxdWVzdBISCgRjbnBqGAEgASgJUgRjbnBqEhwKCWF0dWFsaXphch'
+    'gCIAEoCFIJYXR1YWxpemFy');
+
+@$core.Deprecated('Use cartaoCnpjDescriptor instead')
+const CartaoCnpj$json = {
+  '1': 'CartaoCnpj',
+  '2': [
+    {'1': 'razao_social', '3': 1, '4': 1, '5': 9, '10': 'razaoSocial'},
+    {'1': 'nome_fantasia', '3': 2, '4': 1, '5': 9, '10': 'nomeFantasia'},
+    {
+      '1': 'situacao_cadastral',
+      '3': 3,
+      '4': 1,
+      '5': 9,
+      '10': 'situacaoCadastral'
+    },
+    {'1': 'data_situacao', '3': 4, '4': 1, '5': 9, '10': 'dataSituacao'},
+    {'1': 'cnae_principal', '3': 5, '4': 1, '5': 9, '10': 'cnaePrincipal'},
+    {
+      '1': 'cnae_principal_descricao',
+      '3': 6,
+      '4': 1,
+      '5': 9,
+      '10': 'cnaePrincipalDescricao'
+    },
+    {
+      '1': 'cnaes_secundarios',
+      '3': 7,
+      '4': 3,
+      '5': 9,
+      '10': 'cnaesSecundarios'
+    },
+    {'1': 'porte', '3': 8, '4': 1, '5': 9, '10': 'porte'},
+    {
+      '1': 'natureza_juridica',
+      '3': 9,
+      '4': 1,
+      '5': 9,
+      '10': 'naturezaJuridica'
+    },
+    {'1': 'data_abertura', '3': 10, '4': 1, '5': 9, '10': 'dataAbertura'},
+    {'1': 'capital_social', '3': 11, '4': 1, '5': 9, '10': 'capitalSocial'},
+    {'1': 'cep', '3': 12, '4': 1, '5': 9, '10': 'cep'},
+    {'1': 'logradouro', '3': 13, '4': 1, '5': 9, '10': 'logradouro'},
+    {'1': 'numero', '3': 14, '4': 1, '5': 9, '10': 'numero'},
+    {'1': 'complemento', '3': 15, '4': 1, '5': 9, '10': 'complemento'},
+    {'1': 'bairro', '3': 16, '4': 1, '5': 9, '10': 'bairro'},
+    {'1': 'cidade', '3': 17, '4': 1, '5': 9, '10': 'cidade'},
+    {'1': 'uf', '3': 18, '4': 1, '5': 9, '10': 'uf'},
+    {'1': 'telefone', '3': 19, '4': 1, '5': 9, '10': 'telefone'},
+    {'1': 'email', '3': 20, '4': 1, '5': 9, '10': 'email'},
+  ],
+};
+
+/// Descriptor for `CartaoCnpj`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cartaoCnpjDescriptor = $convert.base64Decode(
+    'CgpDYXJ0YW9DbnBqEiEKDHJhemFvX3NvY2lhbBgBIAEoCVILcmF6YW9Tb2NpYWwSIwoNbm9tZV'
+    '9mYW50YXNpYRgCIAEoCVIMbm9tZUZhbnRhc2lhEi0KEnNpdHVhY2FvX2NhZGFzdHJhbBgDIAEo'
+    'CVIRc2l0dWFjYW9DYWRhc3RyYWwSIwoNZGF0YV9zaXR1YWNhbxgEIAEoCVIMZGF0YVNpdHVhY2'
+    'FvEiUKDmNuYWVfcHJpbmNpcGFsGAUgASgJUg1jbmFlUHJpbmNpcGFsEjgKGGNuYWVfcHJpbmNp'
+    'cGFsX2Rlc2NyaWNhbxgGIAEoCVIWY25hZVByaW5jaXBhbERlc2NyaWNhbxIrChFjbmFlc19zZW'
+    'N1bmRhcmlvcxgHIAMoCVIQY25hZXNTZWN1bmRhcmlvcxIUCgVwb3J0ZRgIIAEoCVIFcG9ydGUS'
+    'KwoRbmF0dXJlemFfanVyaWRpY2EYCSABKAlSEG5hdHVyZXphSnVyaWRpY2ESIwoNZGF0YV9hYm'
+    'VydHVyYRgKIAEoCVIMZGF0YUFiZXJ0dXJhEiUKDmNhcGl0YWxfc29jaWFsGAsgASgJUg1jYXBp'
+    'dGFsU29jaWFsEhAKA2NlcBgMIAEoCVIDY2VwEh4KCmxvZ3JhZG91cm8YDSABKAlSCmxvZ3JhZG'
+    '91cm8SFgoGbnVtZXJvGA4gASgJUgZudW1lcm8SIAoLY29tcGxlbWVudG8YDyABKAlSC2NvbXBs'
+    'ZW1lbnRvEhYKBmJhaXJybxgQIAEoCVIGYmFpcnJvEhYKBmNpZGFkZRgRIAEoCVIGY2lkYWRlEg'
+    '4KAnVmGBIgASgJUgJ1ZhIaCgh0ZWxlZm9uZRgTIAEoCVIIdGVsZWZvbmUSFAoFZW1haWwYFCAB'
+    'KAlSBWVtYWls');
+
+@$core.Deprecated('Use consultarCnpjResponseDescriptor instead')
+const ConsultarCnpjResponse$json = {
+  '1': 'ConsultarCnpjResponse',
+  '2': [
+    {'1': 'encontrado', '3': 1, '4': 1, '5': 8, '10': 'encontrado'},
+    {
+      '1': 'cartao',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.CartaoCnpj',
+      '10': 'cartao'
+    },
+    {'1': 'fonte', '3': 3, '4': 1, '5': 9, '10': 'fonte'},
+    {'1': 'consultado_em', '3': 4, '4': 1, '5': 3, '10': 'consultadoEm'},
+    {'1': 'do_cache', '3': 5, '4': 1, '5': 8, '10': 'doCache'},
+    {
+      '1': 'observacoes_sugeridas',
+      '3': 6,
+      '4': 1,
+      '5': 9,
+      '10': 'observacoesSugeridas'
+    },
+    {'1': 'aviso', '3': 7, '4': 1, '5': 9, '10': 'aviso'},
+    {'1': 'ramo_sugerido', '3': 8, '4': 1, '5': 9, '10': 'ramoSugerido'},
+  ],
+};
+
+/// Descriptor for `ConsultarCnpjResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List consultarCnpjResponseDescriptor = $convert.base64Decode(
+    'ChVDb25zdWx0YXJDbnBqUmVzcG9uc2USHgoKZW5jb250cmFkbxgBIAEoCFIKZW5jb250cmFkbx'
+    'I/CgZjYXJ0YW8YAiABKAsyJy5zbWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuQ2FydGFvQ25w'
+    'alIGY2FydGFvEhQKBWZvbnRlGAMgASgJUgVmb250ZRIjCg1jb25zdWx0YWRvX2VtGAQgASgDUg'
+    'xjb25zdWx0YWRvRW0SGQoIZG9fY2FjaGUYBSABKAhSB2RvQ2FjaGUSMwoVb2JzZXJ2YWNvZXNf'
+    'c3VnZXJpZGFzGAYgASgJUhRvYnNlcnZhY29lc1N1Z2VyaWRhcxIUCgVhdmlzbxgHIAEoCVIFYX'
+    'Zpc28SIwoNcmFtb19zdWdlcmlkbxgIIAEoCVIMcmFtb1N1Z2VyaWRv');
 
 @$core.Deprecated('Use contatoDoClienteDescriptor instead')
 const ContatoDoCliente$json = {
@@ -6270,6 +6547,8 @@ const MyNumeroIgnorado$json = {
     {'1': 'telefone', '3': 3, '4': 1, '5': 9, '10': 'telefone'},
     {'1': 'ativo', '3': 4, '4': 1, '5': 8, '10': 'ativo'},
     {'1': 'criado_em', '3': 5, '4': 1, '5': 3, '10': 'criadoEm'},
+    {'1': 'foto_url', '3': 6, '4': 1, '5': 9, '10': 'fotoUrl'},
+    {'1': 'contato_id', '3': 7, '4': 1, '5': 5, '10': 'contatoId'},
   ],
 };
 
@@ -6277,7 +6556,8 @@ const MyNumeroIgnorado$json = {
 final $typed_data.Uint8List myNumeroIgnoradoDescriptor = $convert.base64Decode(
     'ChBNeU51bWVyb0lnbm9yYWRvEg4KAmlkGAEgASgFUgJpZBISCgRub21lGAIgASgJUgRub21lEh'
     'oKCHRlbGVmb25lGAMgASgJUgh0ZWxlZm9uZRIUCgVhdGl2bxgEIAEoCFIFYXRpdm8SGwoJY3Jp'
-    'YWRvX2VtGAUgASgDUghjcmlhZG9FbQ==');
+    'YWRvX2VtGAUgASgDUghjcmlhZG9FbRIZCghmb3RvX3VybBgGIAEoCVIHZm90b1VybBIdCgpjb2'
+    '50YXRvX2lkGAcgASgFUgljb250YXRvSWQ=');
 
 @$core.Deprecated('Use listMyNumerosIgnoradosRequestDescriptor instead')
 const ListMyNumerosIgnoradosRequest$json = {

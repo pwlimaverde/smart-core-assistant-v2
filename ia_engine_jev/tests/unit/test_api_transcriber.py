@@ -23,6 +23,7 @@ from ia_engine_jev.features.transcribe.services.api_transcriber import (
     _default_client_factory,
     build_transcriber,
 )
+from ia_engine_jev.llm.errors import ProviderConfigException
 
 
 # ------------------------------------------------------------- fake client
@@ -109,16 +110,26 @@ async def test_groq_falha_faz_fallback_para_openai():
 
 
 @pytest.mark.asyncio
-async def test_ambos_falham_degrada_para_vazio():
+async def test_todos_os_provedores_falham_propaga_a_ultima_falha():
+    """Provedor que recusou não é "áudio sem fala": devolver "" escondeu por
+    três dias uma chave da Groq recusada (dev, 2026-12-16 a 19)."""
     rec = _Recorder(
         {_GROQ_BASE_URL: RuntimeError("groq"), None: RuntimeError("openai")}
     )
     transcriber = ApiTranscriber(_attempts(), client_factory=rec.factory)
 
-    texto = await transcriber(b"audio", "audio/ogg", "pt")
+    with pytest.raises(RuntimeError, match="openai"):
+        await transcriber(b"audio", "audio/ogg", "pt")
 
-    assert texto == ""
-    assert len(rec.calls) == 2  # tentou os dois antes de degradar
+    assert len(rec.calls) == 2  # tentou os dois antes de falhar
+
+
+@pytest.mark.asyncio
+async def test_um_provedor_sem_fala_e_outro_fora_do_ar_e_audio_vazio():
+    rec = _Recorder({_GROQ_BASE_URL: "   ", None: RuntimeError("openai")})
+    transcriber = ApiTranscriber(_attempts(), client_factory=rec.factory)
+
+    assert await transcriber(b"audio", "audio/ogg", "pt") == ""
 
 
 @pytest.mark.asyncio
@@ -132,13 +143,13 @@ async def test_resultado_vazio_do_provedor_tenta_o_proximo():
 
 
 @pytest.mark.asyncio
-async def test_sem_tentativas_degrada_para_vazio():
+async def test_sem_chave_configurada_e_erro_de_configuracao():
     rec = _Recorder({})
     transcriber = ApiTranscriber([], client_factory=rec.factory)
 
-    texto = await transcriber(b"audio", "audio/ogg", "pt")
+    with pytest.raises(ProviderConfigException):
+        await transcriber(b"audio", "audio/ogg", "pt")
 
-    assert texto == ""
     assert rec.calls == []
 
 

@@ -41,11 +41,80 @@ void main() {
     registerFallbackValue(proto.DefinirBotDaConversaRequest());
     registerFallbackValue(proto.CreateNotaRequest());
     registerFallbackValue(proto.ObterContatoDoAtendimentoRequest());
+    registerFallbackValue(proto.ListarDestinosEncaminhamentoRequest());
+    registerFallbackValue(proto.EncaminharMidiaRequest());
   });
 
   setUp(() {
     client = _MockAdminClient();
     gateway = AtendimentoRemoteGateway(client: client);
+  });
+
+  group('encaminhamento de mídia', () {
+    test('lista os destinos com a busca e converte o protobuf', () async {
+      when(() => client.listarDestinosEncaminhamento(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.ListarDestinosEncaminhamentoResponse(
+            destinos: [
+              proto.DestinoDeEncaminhamento(
+                atendimentoId: 4,
+                contatoNome: 'Maria',
+                contatoTelefone: '5511',
+                status: 'pendencia',
+                atendenteNome: 'Ana',
+              ),
+              proto.DestinoDeEncaminhamento(atendimentoId: 5),
+            ],
+          ),
+        ),
+      );
+      final destinos = await gateway.listarDestinosEncaminhamento(
+        mensagemId: 9,
+        busca: 'mar',
+      );
+      expect(destinos.first.nomeParaExibir, 'Maria');
+      expect(destinos.first.detalhes, '5511 · Pendência · Ana');
+      expect(destinos.last.nomeParaExibir, 'Atendimento #5');
+      final req =
+          verify(
+                () => client.listarDestinosEncaminhamento(captureAny()),
+              ).captured.single
+              as proto.ListarDestinosEncaminhamentoRequest;
+      expect((req.mensagemId, req.busca), (9, 'mar'));
+    });
+
+    test('manda o pedido inteiro e devolve o resultado por destino', () async {
+      when(() => client.encaminharMidia(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.EncaminharMidiaResponse(
+            resultados: [
+              proto.ResultadoDoEncaminhamento(
+                atendimentoId: 1,
+                aceito: true,
+                messageId: 71,
+              ),
+              proto.ResultadoDoEncaminhamento(
+                atendimentoId: 2,
+                motivo: 'encerrado',
+              ),
+            ],
+          ),
+        ),
+      );
+      final r = await gateway.encaminharMidia(
+        mensagemId: 9,
+        atendimentoIds: [1, 2],
+        actionId: 'acao',
+        legenda: 'oi',
+      );
+      expect((r.first.aceito, r.first.mensagemId), (true, 71));
+      expect((r.last.aceito, r.last.motivo), (false, 'encerrado'));
+      final req =
+          verify(() => client.encaminharMidia(captureAny())).captured.single
+              as proto.EncaminharMidiaRequest;
+      expect(req.atendimentoIds, [1, 2]);
+      expect((req.mensagemId, req.legenda, req.actionId), (9, 'oi', 'acao'));
+    });
   });
 
   group('listAtendimentos', () {

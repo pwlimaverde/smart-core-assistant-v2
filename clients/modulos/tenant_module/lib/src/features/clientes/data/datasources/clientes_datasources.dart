@@ -1,6 +1,7 @@
 import 'package:api_client/api_client.dart' as proto;
 import 'package:return_success_or_error/return_success_or_error.dart';
 
+import '../../domain/model/cartao_cnpj.dart';
 import '../../domain/model/cliente.dart';
 import '../../domain/parameters/clientes_parameters.dart';
 
@@ -23,6 +24,31 @@ proto.DadosMyCliente _dadosParaProto(DadosCliente d) => proto.DadosMyCliente(
   bairro: d.bairro.trim(),
   cidade: d.cidade.trim(),
   uf: d.uf.trim(),
+  email: d.email.trim(),
+  // O retrato do cartão não vai daqui: só o servidor o grava (C-D10).
+);
+
+CartaoCnpj _cartaoDoProto(proto.CartaoCnpj c) => CartaoCnpj(
+  razaoSocial: c.razaoSocial,
+  nomeFantasia: c.nomeFantasia,
+  situacaoCadastral: c.situacaoCadastral,
+  dataSituacao: c.dataSituacao,
+  cnaePrincipal: c.cnaePrincipal,
+  cnaePrincipalDescricao: c.cnaePrincipalDescricao,
+  cnaesSecundarios: List.unmodifiable(c.cnaesSecundarios),
+  porte: c.porte,
+  naturezaJuridica: c.naturezaJuridica,
+  dataAbertura: c.dataAbertura,
+  capitalSocial: c.capitalSocial,
+  cep: c.cep,
+  logradouro: c.logradouro,
+  numero: c.numero,
+  complemento: c.complemento,
+  bairro: c.bairro,
+  cidade: c.cidade,
+  uf: c.uf,
+  telefone: c.telefone,
+  email: c.email,
 );
 
 DadosCliente _dadosDoProto(proto.DadosMyCliente d) => DadosCliente(
@@ -42,6 +68,12 @@ DadosCliente _dadosDoProto(proto.DadosMyCliente d) => DadosCliente(
   bairro: d.bairro,
   cidade: d.cidade,
   uf: d.uf,
+  email: d.email,
+  cartao: d.hasCartao() ? _cartaoDoProto(d.cartao) : null,
+  cartaoConsultadoEm: d.cartaoConsultadoEm.toInt() > 0
+      ? DateTime.fromMillisecondsSinceEpoch(d.cartaoConsultadoEm.toInt())
+      : null,
+  cartaoFonte: d.cartaoFonte,
 );
 
 Cliente _cliente(proto.MyCliente c) => Cliente(
@@ -86,14 +118,52 @@ final class SalvarClienteDatasource
     final id = parameters.id;
     if (id == null) {
       final resp = await _client.createMyCliente(
-        proto.CreateMyClienteRequest(dados: dados),
+        proto.CreateMyClienteRequest(
+          dados: dados,
+          anexarCartaoCnpj: parameters.anexarCartaoCnpj,
+        ),
       );
       return resp.cliente.id;
     }
     await _client.updateMyCliente(
-      proto.UpdateMyClienteRequest(id: id, dados: dados),
+      proto.UpdateMyClienteRequest(
+        id: id,
+        dados: dados,
+        anexarCartaoCnpj: parameters.anexarCartaoCnpj,
+      ),
     );
     return id;
+  }
+}
+
+/// C3 (plano 44) — "Buscar" o CNPJ: dados públicos da empresa, com cache e
+/// limite no servidor.
+final class ConsultarCnpjDatasource
+    implements Datasource<ConsultaCnpj, ConsultarCnpjParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ConsultarCnpjDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<ConsultaCnpj> call(ConsultarCnpjParameters parameters) async {
+    final r = await _client.consultarCnpj(
+      proto.ConsultarCnpjRequest(
+        cnpj: parameters.cnpj,
+        atualizar: parameters.atualizar,
+      ),
+    );
+    return ConsultaCnpj(
+      encontrado: r.encontrado,
+      cartao: r.encontrado && r.hasCartao() ? _cartaoDoProto(r.cartao) : null,
+      fonte: r.fonte,
+      consultadoEm: DateTime.fromMillisecondsSinceEpoch(r.consultadoEm.toInt()),
+      doCache: r.doCache,
+      observacoesSugeridas: r.observacoesSugeridas,
+      aviso: r.aviso,
+      ramoSugerido: r.ramoSugerido,
+    );
   }
 }
 

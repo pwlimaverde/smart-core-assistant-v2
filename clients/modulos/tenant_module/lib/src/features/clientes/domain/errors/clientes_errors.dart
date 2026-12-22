@@ -34,3 +34,16 @@ final class ClienteInvalido extends ClientesError with ValidationFailure {
 final class ClientesInesperado extends ClientesError {
   const ClientesInesperado() : super('Algo deu errado. Tente de novo.');
 }
+
+/// C3 (plano 44) — a fonte pública do CNPJ não respondeu: o cadastro manual
+/// continua.
+final class ConsultaCnpjIndisponivel extends ClientesError with NetworkFailure {
+  const ConsultaCnpjIndisponivel()
+    : super('Não foi possível consultar agora; preencha manualmente.');
+}
+
+/// C3 — limite de consultas do tenant (30 por minuto, 300 por dia).
+final class ConsultaCnpjLimite extends ClientesError {
+  const ConsultaCnpjLimite()
+    : super('Limite de consultas de CNPJ atingido; tente em instantes.');
+}

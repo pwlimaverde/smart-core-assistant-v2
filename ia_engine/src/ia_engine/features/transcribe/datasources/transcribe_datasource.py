@@ -8,10 +8,12 @@ técnicas propagam como exceção — a tradução para erro de domínio é do
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 
 import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
+from loguru import logger
 from py_return_success_or_error import DataSource
 
 from ia_engine.domain.models import LlmProviderSpec
@@ -20,12 +22,16 @@ from ia_engine.features.transcribe.domain.parameters import (
     TranscribeParameters,
 )
 from ia_engine.features.transcribe.domain.services import AudioTranscriber
+from ia_engine.llm.falha_provedor import status_http
 from ia_engine.shared.media import download_media
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 TranscriberFactory = Callable[[LlmProviderSpec], AudioTranscriber]
 
 _SUMMARY_FALLBACK_LEN = 200
+# A transcrição já está pronta quando o resumo começa: modelo lento não pode
+# estourar o prazo do worker (60 s) e jogar a transcrição fora.
+_PRAZO_DO_RESUMO_S = 15.0
 
 
 class TranscribeDataSource(
@@ -62,11 +68,26 @@ class TranscribeDataSource(
             # Sem texto não há o que resumir; o process decide a falha.
             return TranscricaoBruta(transcricao="", resumo="")
 
-        summarizer = self._chat_model_factory(
-            parameters.transcription_provider
-        )
-        resumo = await _summarize(transcricao, summarizer)
+        resumo = await self._resumir(transcricao, parameters.resumo_provider)
         return TranscricaoBruta(transcricao=transcricao, resumo=resumo)
+
+    async def _resumir(self, transcricao: str, provider: LlmProviderSpec) -> str:
+        """Resumo best-effort: nem config inválida perde a transcrição."""
+        try:
+            model = self._chat_model_factory(provider)
+        except Exception as exc:  # noqa: BLE001 — resumo nunca quebra o fluxo
+            _avisar_resumo_falhou(exc)
+            return _fallback_resumo(transcricao)
+        return await _summarize(transcricao, model)
+
+
+def _avisar_resumo_falhou(exc: Exception) -> None:
+    # Só o tipo e o status: a mensagem do provedor pode citar a transcrição.
+    logger.warning(
+        "resumo da transcrição falhou; usando recorte do texto",
+        error_code=type(exc).__name__,
+        http_status=status_http(exc),
+    )
 
 
 async def _summarize(transcricao: str, model: BaseChatModel) -> str:
@@ -77,11 +98,19 @@ async def _summarize(transcricao: str, model: BaseChatModel) -> str:
         f"Transcrição:\n{transcricao}"
     )
     try:
-        response = await model.ainvoke(prompt)
-        content = getattr(response, "content", response)
-        resumo = (content if isinstance(content, str) else str(content)).strip()
+        response = await asyncio.wait_for(
+            model.ainvoke(prompt), timeout=_PRAZO_DO_RESUMO_S
+        )
+        # `text` junta os blocos: no Gemini o `content` pode vir como lista, e o
+        # `str()` dela gravaria a estrutura crua no resumo.
+        texto = getattr(response, "text", None)
+        if not isinstance(texto, str):
+            content = getattr(response, "content", response)
+            texto = content if isinstance(content, str) else str(content)
+        resumo = texto.strip()
         return resumo or _fallback_resumo(transcricao)
-    except Exception:  # noqa: BLE001 — resumo nunca quebra o fluxo principal
+    except Exception as exc:  # noqa: BLE001 — resumo nunca quebra o fluxo principal
+        _avisar_resumo_falhou(exc)
         return _fallback_resumo(transcricao)
 
 

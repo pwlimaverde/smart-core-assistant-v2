@@ -53,3 +53,11 @@ apagar a linha do contato, ela precisa limpar também
 `contato_nome_historico` daquele contato — senão o nome antigo continua lá.
 O arquivo importado nunca é gravado: `contato_importacao` guarda só formato,
 contagens e o SHA-256 do conteúdo.
+
+### `0069_encaminhamento_de_midia.sql` — envio agendado
+
+`outbox.disponivel_em` diz a partir de quando o relay pode publicar o evento;
+`NULL` publica já, como antes. É o que espaça os envios de um encaminhamento sem
+ocupar o worker, que trata um evento por vez. Voltar para uma imagem anterior a
+esta migration não é seguro: além de o sqlx recusar subir, o relay antigo
+publicaria os agendados de uma vez.

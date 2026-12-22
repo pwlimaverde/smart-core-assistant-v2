@@ -7,7 +7,10 @@ from typing import final
 
 from py_return_success_or_error import AppError, ErrorGeneric
 
-from ia_engine_jev.domain.errors import ProviderConfigError
+from ia_engine_jev.domain.errors import (
+    ProviderConfigError,
+    ProviderIndisponivelError,
+)
 
 
 @final
@@ -16,4 +19,9 @@ class EmbeddingDimensaoError(AppError):
     """Embedding gerado com dimensão diferente da esperada (1536)."""
 
 
-type EmbedError = ProviderConfigError | EmbeddingDimensaoError | ErrorGeneric
+type EmbedError = (
+    ProviderConfigError
+    | ProviderIndisponivelError
+    | EmbeddingDimensaoError
+    | ErrorGeneric
+)

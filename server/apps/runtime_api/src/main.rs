@@ -9,6 +9,7 @@ use transport::Server;
 use uuid::Uuid;
 
 mod audit;
+mod consulta_cnpj;
 mod flow_permissions;
 mod grpc_web;
 mod onboarding_web;

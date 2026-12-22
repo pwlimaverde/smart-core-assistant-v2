@@ -39,7 +39,13 @@ pub async fn refresh(
         .redis
         .call(val_req, Duration::from_secs(5))
         .await
-        .map_err(|e| AppError::Cache(format!("RPC ValidateAndRotate falhou: {:?}", e)))?;
+        // "indisponível" é o que classifica como falha passageira (CACHE_UNAVAILABLE):
+        // sem a palavra, o log diz que faltou uma chave (CACHE_KEY_NOT_FOUND).
+        .map_err(|e| {
+            AppError::Cache(format!(
+                "cache indisponível: RPC ValidateAndRotate falhou: {e:?}"
+            ))
+        })?;
 
     if val_resp.kind == MessageKind::Error as i32 {
         // O data_redis sinaliza reuso de refresh rotacionado com o marcador estável

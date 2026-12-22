@@ -21,6 +21,7 @@ final class ClientesRoute extends GetItModule {
         definirAtivo: inject<DefinirClienteAtivoUsecase>(),
         contatos: inject<ListarContatosDoClienteUsecase>(),
         vincular: inject<VincularContatoUsecase>(),
+        consultarCnpj: inject<ConsultarCnpjUsecase>(),
       ),
     );
   }

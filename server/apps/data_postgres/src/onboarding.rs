@@ -610,12 +610,24 @@ pub async fn handler_create_voucher(
         .get("max_resgates")
         .and_then(serde_json::Value::as_i64)
         .unwrap_or(1) as i32;
-    let valido_ate = payload
+    // Vazio = sem validade. Ilegível é erro: ignorá-lo criaria um voucher que
+    // nunca expira para quem pediu um com prazo.
+    let valido_ate = match payload
         .get("valido_ate")
         .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|d| d.with_timezone(&chrono::Utc));
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(chrono::DateTime::parse_from_rfc3339)
+        .transpose()
+    {
+        Ok(data) => data.map(|d| d.with_timezone(&chrono::Utc)),
+        Err(_) => {
+            return erro(
+                error_core::AppError::Validation("validade do voucher inválida".into()),
+                &env,
+            )
+        }
+    };
 
     if codigo.is_empty() {
         return erro(
@@ -1200,6 +1212,29 @@ mod tests {
         assert!(
             chrono::DateTime::parse_from_rfc3339(body["periodo_fim"].as_str().unwrap()).is_ok()
         );
+    }
+
+    /// Validade ilegível não vira voucher eterno.
+    #[tokio::test]
+    async fn voucher_com_validade_ilegivel_nao_e_criado() {
+        let mut store = MockVoucherStore::new();
+        store.expect_criar().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+
+        let resp = handler_create_voucher(
+            &store,
+            &audit,
+            envelope(
+                "CreateVoucher",
+                serde_json::json!({
+                    "codigo": "X", "plan_id": 1, "duracao_dias": 30, "valido_ate": "31/12/2026"
+                }),
+            ),
+        )
+        .await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
     }
 
     #[tokio::test]

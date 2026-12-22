@@ -12,6 +12,9 @@ use infrastructure_postgres::atendimentos::campos::{
     CampoPersonalizadoRepository, PostgresCampoPersonalizadoRepository,
     PostgresValorCampoRepository, ValorCampoRepository,
 };
+use infrastructure_postgres::atendimentos::encaminhamento::{
+    self, Copiado, DestinoDeEncaminhamento, Gravacao, Pedido, Politica, Preparacao, Recusa,
+};
 use infrastructure_postgres::atendimentos::etiquetas::{
     EtiquetaRepository, NotaRepository, PostgresEtiquetaRepository, PostgresNotaRepository,
 };
@@ -813,6 +816,27 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, atendimento_id = atendimento_id))]
+    async fn exigir_acesso_ao_atendimento(
+        &self,
+        ctx: &RequestContext,
+        atendimento_id: i32,
+    ) -> Result<(), DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let atendimento = PostgresAtendimentoRepository
+                .buscar_por_id(&mut tx, &ctx, atendimento_id)
+                .await?
+                .ok_or(DbError::NotFound)?;
+            if let Some(fluxo_id) = atendimento.fluxo_atendimento_id {
+                ctx.exigir_fluxo(fluxo_id)?;
+            }
+            Ok(((), tx))
+        })
+        .await
+    }
+
     #[tracing::instrument(
         skip_all,
         fields(tenant_id = %ctx.tenant_id, atendimento_id = atendimento_id, bytes = bytes)
@@ -846,29 +870,10 @@ impl AtendimentoStore for PgAtendimentoStore {
             // ela MORDE: o guard nasceu log-only para observação, mas deixar o
             // upload passar da quota significa pagar armazenamento que o plano
             // não cobre, num caminho que o próprio tenant dispara à vontade.
-            let uso: Option<(i64, i64)> = sqlx::query_as(
-                r#"SELECT COALESCE(u.total_bytes, 0), COALESCE(p.max_storage_bytes, 0)
-                   FROM tenants_tenant t
-                   LEFT JOIN tenants_storage_usage u ON u.tenant_id = t.id
-                   LEFT JOIN tenants_subscription s ON s.tenant_id = t.id
-                   LEFT JOIN tenants_plan p ON p.id = s.plan_id
-                   WHERE t.id = $1"#,
-            )
-            .bind(tenant_id)
-            .fetch_optional(&mut *tx)
-            .await
-            // A coluna de limite pode não existir em base antiga: tratar a falha
-            // da consulta como "sem limite conhecido" evita bloquear o envio por
-            // um detalhe de esquema.
-            .unwrap_or(None);
-
-            if let Some((usado, limite)) = uso {
-                // Limite 0 = plano sem teto declarado.
-                if limite > 0 && usado + bytes > limite {
-                    return Err(DbError::ConfigError(
-                        "limite de armazenamento do plano atingido".to_string(),
-                    ));
-                }
+            if !encaminhamento::cota_comporta(&mut tx, tenant_id, bytes).await? {
+                return Err(DbError::ConfigError(
+                    "limite de armazenamento do plano atingido".to_string(),
+                ));
             }
 
             // A chave é do servidor, nunca do cliente: deixá-lo escolher
@@ -914,109 +919,22 @@ impl AtendimentoStore for PgAtendimentoStore {
                 }
             }
 
-            // O tipo segue o vocabulário do WhatsApp, que é o que o worker manda
-            // adiante e o que a v1 gravava — não uma taxonomia nossa.
-            let tipo = match midia.categoria.as_str() {
-                "image" => "imageMessage",
-                "audio" if midia.is_ptt => "audioMessage",
-                "audio" => "audioMessage",
-                "video" => "videoMessage",
-                _ => "documentMessage",
-            };
-
-            let msg = PostgresMensagemRepository
-                .criar(
-                    &mut tx,
-                    &ctx,
-                    infrastructure_postgres::atendimentos::mensagens::NovaMensagem {
-                        atendimento_id: midia.atendimento_id,
-                        tipo,
-                        // A legenda é o texto da bolha; sem ela, o nome do
-                        // arquivo é o que o atendente vê no lugar do vazio.
-                        conteudo: if midia.legenda.trim().is_empty() {
-                            &midia.nome_arquivo
-                        } else {
-                            &midia.legenda
-                        },
-                        remetente: "atendente",
-                        message_id_whatsapp: None,
-                        mensagem_citada_id: None,
-                        metadados: None,
-                        timestamp: None,
-                        lido: false,
-                        // Ainda não passou pelo WhatsApp: é o worker que envia.
-                        ja_entregue: false,
-                        confianca_resposta: None,
-                    },
-                )
-                .await?;
-
-            // Ponteiro do objeto + metadados que a tela precisa para montar o
-            // player sem baixar o arquivo.
-            sqlx::query(
-                r#"UPDATE oraculo_mensagem
-                   SET arquivo_midia = $3,
-                       mimetype_midia = $4,
-                       nome_arquivo_midia = $5,
-                       tamanho_midia = $6
-                   WHERE tenant_id = $1 AND id = $2"#,
-            )
-            .bind(tenant_id)
-            .bind(msg.id)
-            .bind(&midia.chave)
-            .bind(&midia.mimetype)
-            .bind(&midia.nome_arquivo)
-            .bind(midia.bytes)
-            .execute(&mut *tx)
-            .await?;
-
-            PostgresAtendimentoRepository
-                .touch_last_message(&mut tx, &ctx, midia.atendimento_id)
-                .await?;
-
-            // Contabilidade de armazenamento na MESMA transação da mensagem: se
-            // fosse depois, uma falha entre as duas deixaria bytes no bucket que
-            // o tenant nunca pagaria.
-            sqlx::query(
-                r#"INSERT INTO tenants_storage_usage (tenant_id, total_bytes)
-                   VALUES ($1, $2)
-                   ON CONFLICT (tenant_id)
-                   DO UPDATE SET total_bytes = tenants_storage_usage.total_bytes + $2,
-                                 updated_at = NOW()"#,
-            )
-            .bind(tenant_id)
-            .bind(midia.bytes)
-            .execute(&mut *tx)
-            .await?;
-
-            let evento = serde_json::json!({
-                "message_id": msg.id.to_string(),
-                "sender_id": msg.remetente,
-                "content": msg.conteudo,
-                "timestamp": msg.timestamp.timestamp_millis(),
-                // O worker precisa saber que é mídia para chamar SendWhatsappMedia
-                // em vez de SendWhatsappMessage.
-                "midia": {
-                    "chave": midia.chave,
-                    "mimetype": midia.mimetype,
-                    "categoria": midia.categoria,
-                    "nome_arquivo": midia.nome_arquivo,
-                    // P2b: legenda própria, separada do `content`. Sem ela o
-                    // `content` é o nome do arquivo, e o worker mandaria
-                    // "audio.m4a" como legenda ao contato.
-                    "legenda": midia.legenda,
-                    "is_ptt": midia.is_ptt,
+            let msg = encaminhamento::gravar_midia_de_saida(
+                &mut tx,
+                &ctx,
+                encaminhamento::SaidaDeMidia {
+                    atendimento_id: midia.atendimento_id,
+                    chave: &midia.chave,
+                    mimetype: &midia.mimetype,
+                    categoria: &midia.categoria,
+                    nome_arquivo: &midia.nome_arquivo,
+                    legenda: &midia.legenda,
+                    is_ptt: midia.is_ptt,
+                    bytes: midia.bytes,
+                    encaminhamento: None,
                 },
-            });
-            sqlx::query(
-                "INSERT INTO outbox (tenant_id, event_type, payload, traceparent) \
-                 VALUES ($1, $2, $3, $4)",
+                &traceparent,
             )
-            .bind(tenant_id)
-            .bind("message.persisted")
-            .bind(serde_json::to_vec(&evento).map_err(|e| DbError::ConfigError(e.to_string()))?)
-            .bind(&traceparent)
-            .execute(&mut *tx)
             .await?;
 
             if let Some(action_id) = action_id {
@@ -1027,6 +945,63 @@ impl AtendimentoStore for PgAtendimentoStore {
             }
 
             Ok((msg, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = mensagem_id))]
+    async fn listar_destinos_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        mensagem_id: i32,
+        busca: String,
+        limit: i64,
+    ) -> Result<Result<Vec<DestinoDeEncaminhamento>, Recusa>, DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let destinos =
+                encaminhamento::listar_destinos(&mut tx, &ctx, mensagem_id, &busca, limit).await?;
+            Ok((destinos, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = pedido.mensagem_id))]
+    async fn preparar_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        pedido: Pedido,
+    ) -> Result<Preparacao, DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let preparacao =
+                encaminhamento::preparar(&mut tx, &ctx, &pedido, &Politica::do_ambiente()).await?;
+            Ok((preparacao, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = pedido.mensagem_id))]
+    async fn gravar_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        pedido: Pedido,
+        copiado: Copiado,
+        traceparent: &str,
+    ) -> Result<Gravacao, DbError> {
+        let ctx = ctx.clone();
+        let traceparent = traceparent.to_string();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let gravacao = encaminhamento::gravar(
+                &mut tx,
+                &ctx,
+                &pedido,
+                &copiado,
+                &Politica::do_ambiente(),
+                &traceparent,
+            )
+            .await?;
+            Ok((gravacao, tx))
         })
         .await
     }
@@ -1125,7 +1100,8 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, telefone = %telefone))]
+    // Telefone é dado pessoal: fica fora do span.
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn resolver_atendimento_para_contato(
         &self,
         ctx: &RequestContext,

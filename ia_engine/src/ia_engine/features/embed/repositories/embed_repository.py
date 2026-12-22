@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine.domain.errors import ProviderConfigError
 from ia_engine.features.embed.domain.errors import EmbedError
 from ia_engine.features.embed.domain.parameters import EmbedParameters
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.falha_provedor import traduzir_falha
 
 
 class EmbedRepository(
@@ -22,6 +23,4 @@ class EmbedRepository(
             case ProviderConfigException():
                 return ProviderConfigError(message=str(exception))
             case _:
-                return ErrorGeneric(
-                    message=f"{type(exception).__name__}: {exception}"
-                )
+                return traduzir_falha(exception)

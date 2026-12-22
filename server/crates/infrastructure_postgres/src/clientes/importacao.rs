@@ -224,6 +224,11 @@ pub async fn aplicar_itens(
     let mut criados = 0i64;
     if !plano.criar.is_empty() {
         let telefones: Vec<&str> = plano.criar.iter().map(|i| i.telefone.as_str()).collect();
+        // Trava do telefone: o lote inteiro é recusado (transação) se um único
+        // número não estiver na forma canônica, em vez de gravá-lo.
+        for t in &telefones {
+            DbError::exigir_telefone_canonico(t)?;
+        }
         let nomes: Vec<&str> = plano.criar.iter().map(|i| i.nome.as_str()).collect();
         // ON CONFLICT: um contato criado por mensagem entre a leitura e a
         // gravação fica como está (e não é contado como criado).

@@ -267,6 +267,8 @@ impl ContatoRepository for PostgresContatoRepository {
         nome_contato: Option<&str>,
     ) -> Result<Contato, DbError> {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+        // Trava do telefone: só a forma canônica é gravada.
+        DbError::exigir_telefone_canonico(telefone)?;
         // F0: se o mesmo celular já está gravado em outra forma (com ou sem o
         // nono dígito), a mensagem cai nessa linha, e não numa nova.
         let gravado = telefone_gravado(tx, ctx, telefone, None).await?;
@@ -309,6 +311,7 @@ impl ContatoRepository for PostgresContatoRepository {
         email: Option<&str>,
     ) -> Result<Contato, DbError> {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+        DbError::exigir_telefone_canonico(telefone)?;
         // Sem ON CONFLICT: o unique (tenant_id, telefone) vira
         // `DbError::UniqueViolation`, e é essa a resposta certa — quem digitou
         // um número que já existe precisa saber disso, não receber a ficha
@@ -366,6 +369,7 @@ impl ContatoRepository for PostgresContatoRepository {
         // F0: trocar o telefone para uma forma equivalente à de OUTRO contato
         // criaria a mesma pessoa em duas linhas; recusa como o unique recusaria.
         if let Some(t) = edicao.telefone.as_deref() {
+            DbError::exigir_telefone_canonico(t)?;
             if telefone_gravado(tx, ctx, t, Some(id)).await?.is_some() {
                 return Err(DbError::UniqueViolation(
                     "telefone já cadastrado em outro contato".into(),

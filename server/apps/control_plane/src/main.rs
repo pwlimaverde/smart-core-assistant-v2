@@ -457,11 +457,26 @@ async fn handler_admin_bulk_disconnect(mut state: AppState, env: Envelope) -> En
         }
     };
 
-    let target_tenant = payload
+    // Sem tenant a operação vale para todos; id ilegível é erro, nunca "todos".
+    let target_tenant = match payload
         .get("tenant_id")
         .and_then(|v| v.as_str())
-        .and_then(|s| Uuid::parse_str(s).ok())
-        .filter(|id| !id.is_nil());
+        .filter(|s| !s.is_empty())
+        .map(Uuid::parse_str)
+        .transpose()
+    {
+        Ok(id) => id.filter(|id| !id.is_nil()),
+        Err(_) => {
+            let app_err = error_core::AppError::Validation("tenant_id inválido".to_string());
+            let err_env = app_err.to_error_envelope(&env.traceparent, "control_plane");
+            return Envelope {
+                kind: MessageKind::Error as i32,
+                method: "AdminBulkDisconnectReply".to_string(),
+                error: Some(err_env),
+                ..env
+            };
+        }
+    };
 
     let wa_client = match transport::conectar_cliente("data_whatsapp").await {
         Ok(c) => c,

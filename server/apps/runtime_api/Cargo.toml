@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 infrastructure_email = { workspace = true }
 tokio = { workspace = true }
+async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
@@ -34,6 +35,10 @@ moka = { workspace = true }
 # Plano 44 (D1): leitura de vCard/CSV (puro) e o hash do arquivo importado.
 domain_contatos = { path = "../../crates/domain_contatos" }
 sha2 = { workspace = true }
+# Plano 44 (C1): validação do CNPJ, cartão e observações (puros) e as fontes
+# públicas de CNPJ (registradas no boot, como o e-mail).
+domain_clientes = { path = "../../crates/domain_clientes" }
+infrastructure_cnpj = { path = "../../crates/infrastructure_cnpj" }
 hex = { workspace = true }
 
 # Fachada gRPC-Web da borda do browser (Frente A do login-module).

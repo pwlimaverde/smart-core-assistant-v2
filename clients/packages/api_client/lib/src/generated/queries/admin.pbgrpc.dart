@@ -398,6 +398,23 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// Encaminhamento de mídia para outros atendimentos em aberto.
+  $grpc.ResponseFuture<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento(
+    $0.ListarDestinosEncaminhamentoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarDestinosEncaminhamento, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.EncaminharMidiaResponse> encaminharMidia(
+    $0.EncaminharMidiaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$encaminharMidia, request, options: options);
+  }
+
   /// P3 — presenca do atendente na conversa (efemera).
   $grpc.ResponseFuture<$0.EnviarPresencaResponse> enviarPresenca(
     $0.EnviarPresencaRequest request, {
@@ -1206,6 +1223,15 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// C1 (plano 44) — dados públicos da empresa pelo CNPJ (BrasilAPI, Minha
+  /// Receita, CNPJá), com cache de 30 dias e limite por tenant. Sem QSA.
+  $grpc.ResponseFuture<$0.ConsultarCnpjResponse> consultarCnpj(
+    $0.ConsultarCnpjRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$consultarCnpj, request, options: options);
+  }
+
   /// N9 E13 — o catalogo de campos do cartao, por tenant.
   $grpc.ResponseFuture<$0.ListMyCamposResponse> listMyCampos(
     $0.ListMyCamposRequest request, {
@@ -1629,6 +1655,17 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/ListarMidiasAtendimento',
       ($0.ListarMidiasAtendimentoRequest value) => value.writeToBuffer(),
       $0.ListarMidiasAtendimentoResponse.fromBuffer);
+  static final _$listarDestinosEncaminhamento = $grpc.ClientMethod<
+          $0.ListarDestinosEncaminhamentoRequest,
+          $0.ListarDestinosEncaminhamentoResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarDestinosEncaminhamento',
+      ($0.ListarDestinosEncaminhamentoRequest value) => value.writeToBuffer(),
+      $0.ListarDestinosEncaminhamentoResponse.fromBuffer);
+  static final _$encaminharMidia =
+      $grpc.ClientMethod<$0.EncaminharMidiaRequest, $0.EncaminharMidiaResponse>(
+          '/smartcore.contracts.queries.AdminService/EncaminharMidia',
+          ($0.EncaminharMidiaRequest value) => value.writeToBuffer(),
+          $0.EncaminharMidiaResponse.fromBuffer);
   static final _$enviarPresenca =
       $grpc.ClientMethod<$0.EnviarPresencaRequest, $0.EnviarPresencaResponse>(
           '/smartcore.contracts.queries.AdminService/EnviarPresenca',
@@ -2137,6 +2174,11 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/VincularMyContatoCliente',
       ($0.VincularMyContatoClienteRequest value) => value.writeToBuffer(),
       $0.SimpleOkResponse.fromBuffer);
+  static final _$consultarCnpj =
+      $grpc.ClientMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
+          '/smartcore.contracts.queries.AdminService/ConsultarCnpj',
+          ($0.ConsultarCnpjRequest value) => value.writeToBuffer(),
+          $0.ConsultarCnpjResponse.fromBuffer);
   static final _$listMyCampos =
       $grpc.ClientMethod<$0.ListMyCamposRequest, $0.ListMyCamposResponse>(
           '/smartcore.contracts.queries.AdminService/ListMyCampos',
@@ -2675,6 +2717,25 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.ListarMidiasAtendimentoRequest.fromBuffer(value),
         ($0.ListarMidiasAtendimentoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarDestinosEncaminhamentoRequest,
+            $0.ListarDestinosEncaminhamentoResponse>(
+        'ListarDestinosEncaminhamento',
+        listarDestinosEncaminhamento_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarDestinosEncaminhamentoRequest.fromBuffer(value),
+        ($0.ListarDestinosEncaminhamentoResponse value) =>
+            value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.EncaminharMidiaRequest,
+            $0.EncaminharMidiaResponse>(
+        'EncaminharMidia',
+        encaminharMidia_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.EncaminharMidiaRequest.fromBuffer(value),
+        ($0.EncaminharMidiaResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.EnviarPresencaRequest,
             $0.EnviarPresencaResponse>(
         'EnviarPresenca',
@@ -3563,6 +3624,15 @@ abstract class AdminServiceBase extends $grpc.Service {
             $0.VincularMyContatoClienteRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
     $addMethod(
+        $grpc.ServiceMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
+            'ConsultarCnpj',
+            consultarCnpj_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.ConsultarCnpjRequest.fromBuffer(value),
+            ($0.ConsultarCnpjResponse value) => value.writeToBuffer()));
+    $addMethod(
         $grpc.ServiceMethod<$0.ListMyCamposRequest, $0.ListMyCamposResponse>(
             'ListMyCampos',
             listMyCampos_Pre,
@@ -4183,6 +4253,27 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.ListarMidiasAtendimentoResponse> listarMidiasAtendimento(
       $grpc.ServiceCall call, $0.ListarMidiasAtendimentoRequest request);
+
+  $async.Future<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento_Pre(
+          $grpc.ServiceCall $call,
+          $async.Future<$0.ListarDestinosEncaminhamentoRequest>
+              $request) async {
+    return listarDestinosEncaminhamento($call, await $request);
+  }
+
+  $async.Future<$0.ListarDestinosEncaminhamentoResponse>
+      listarDestinosEncaminhamento($grpc.ServiceCall call,
+          $0.ListarDestinosEncaminhamentoRequest request);
+
+  $async.Future<$0.EncaminharMidiaResponse> encaminharMidia_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.EncaminharMidiaRequest> $request) async {
+    return encaminharMidia($call, await $request);
+  }
+
+  $async.Future<$0.EncaminharMidiaResponse> encaminharMidia(
+      $grpc.ServiceCall call, $0.EncaminharMidiaRequest request);
 
   $async.Future<$0.EnviarPresencaResponse> enviarPresenca_Pre(
       $grpc.ServiceCall $call,
@@ -5069,6 +5160,15 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> vincularMyContatoCliente(
       $grpc.ServiceCall call, $0.VincularMyContatoClienteRequest request);
+
+  $async.Future<$0.ConsultarCnpjResponse> consultarCnpj_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ConsultarCnpjRequest> $request) async {
+    return consultarCnpj($call, await $request);
+  }
+
+  $async.Future<$0.ConsultarCnpjResponse> consultarCnpj(
+      $grpc.ServiceCall call, $0.ConsultarCnpjRequest request);
 
   $async.Future<$0.ListMyCamposResponse> listMyCampos_Pre(
       $grpc.ServiceCall $call,

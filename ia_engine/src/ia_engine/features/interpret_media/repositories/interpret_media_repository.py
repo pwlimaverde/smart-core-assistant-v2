@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine.domain.errors import MediaDownloadError, ProviderConfigError
 from ia_engine.features.interpret_media.domain.errors import (
@@ -14,6 +14,7 @@ from ia_engine.features.interpret_media.domain.parameters import (
     InterpretMediaParameters,
 )
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.falha_provedor import traduzir_falha
 from ia_engine.shared.media import MediaDownloadException
 
 
@@ -31,6 +32,4 @@ class InterpretMediaRepository(
             case MediaDownloadException():
                 return MediaDownloadError(message=str(exception))
             case _:
-                return ErrorGeneric(
-                    message=f"{type(exception).__name__}: {exception}"
-                )
+                return traduzir_falha(exception)

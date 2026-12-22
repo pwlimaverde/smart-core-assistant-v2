@@ -17,3 +17,5 @@ class TranscribeParameters(Parameters):
     mimetype: str
     language: str
     transcription_provider: LlmProviderSpec
+    # Modelo de chat do tenant: o de transcrição (Whisper) não gera texto.
+    resumo_provider: LlmProviderSpec

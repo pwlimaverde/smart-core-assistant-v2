@@ -100,6 +100,7 @@ mod outbox_relay;
 use outbox_relay::OutboxRelay;
 
 mod adapters;
+mod encaminhamento;
 mod mcp_grants;
 mod onboarding;
 mod ports;
@@ -574,6 +575,9 @@ async fn main() -> anyhow::Result<()> {
     let state_for_autorizar_upload_midia = state_clone.clone();
     let state_for_enviar_midia = state_clone.clone();
     let state_for_listar_midias = state_clone.clone();
+    let state_for_listar_destinos = state_clone.clone();
+    let state_for_preparar_encaminhamento = state_clone.clone();
+    let state_for_encaminhar_midia = state_clone.clone();
     let state_for_listar_midias_expiradas = state_clone.clone();
     let state_for_marcar_midia_purgada = state_clone.clone();
     let state_for_resolver_destino_envio = state_clone.clone();
@@ -804,6 +808,31 @@ async fn main() -> anyhow::Result<()> {
             let state = state_for_enviar_midia.clone();
             Box::pin(async move {
                 handler_enviar_midia_atendimento(
+                    state.atendimento.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
+            })
+        })
+        // Encaminhamento de mídia: a borda chama Preparar, pede as cópias ao
+        // data_storage e só então chama Encaminhar.
+        .route("ListarDestinosEncaminhamento", move |env| {
+            let state = state_for_listar_destinos.clone();
+            Box::pin(async move {
+                encaminhamento::handler_listar_destinos(state.atendimento.as_ref(), env).await
+            })
+        })
+        .route("PrepararEncaminhamento", move |env| {
+            let state = state_for_preparar_encaminhamento.clone();
+            Box::pin(async move {
+                encaminhamento::handler_preparar(state.atendimento.as_ref(), env).await
+            })
+        })
+        .route("EncaminharMidia", move |env| {
+            let state = state_for_encaminhar_midia.clone();
+            Box::pin(async move {
+                encaminhamento::handler_encaminhar(
                     state.atendimento.as_ref(),
                     state.audit.as_ref(),
                     env,
@@ -2157,11 +2186,18 @@ fn registrar_rotas_onboarding(server: Server, state: AppState) -> Server {
 async fn handler_get_thread(store: &dyn ports::AtendimentoStore, env: Envelope) -> Envelope {
     let payload_json: serde_json::Value =
         serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
-    let atendimento_id = payload_json
+    // Sem id não há conversa a ler: um valor padrão devolveria a de outra pessoa.
+    let Some(atendimento_id) = payload_json
         .get("atendimento_id")
         .and_then(|v| v.as_i64())
-        .map(|v| v as i32)
-        .unwrap_or(1);
+        .and_then(|v| i32::try_from(v).ok())
+        .filter(|v| *v > 0)
+    else {
+        return erro(
+            error_core::AppError::Validation("atendimento_id ausente".into()),
+            &env,
+        );
+    };
     let limit = payload_json
         .get("limit")
         .and_then(|v| v.as_i64())
@@ -3935,9 +3971,16 @@ async fn handler_resolve_atendimento_para_contato(
         None => true,
     };
 
+    // Trava do telefone (17/12/2026): o worker já manda o número tirado do JID,
+    // mas um sufixo de aparelho (`:66`) que escape vira o contato duplicado da
+    // lista. Canonicaliza aqui; o que não for telefone segue como veio e o
+    // repositório recusa com erro claro, em vez de gravar.
+    let phone =
+        domain_whatsapp::telefone::canonico(phone, domain_whatsapp::telefone::Origem::Provedor)
+            .unwrap_or_else(|_| phone.to_string());
     let ctx = contexto_do_envelope(&env);
     match store
-        .resolver_atendimento_para_contato(&ctx, phone, push_name)
+        .resolver_atendimento_para_contato(&ctx, &phone, push_name)
         .await
     {
         Ok((contato_id, atendimento, is_new, contato_ia_ativa)) => {
@@ -3946,7 +3989,7 @@ async fn handler_resolve_atendimento_para_contato(
             // perder a mensagem recebida: só registra e segue.
             if let Some(instancia) = instance_id.filter(|id| *id > 0) {
                 if let Err(err) = whatsapp
-                    .vincular_contato(&ctx, instancia, phone, contato_id)
+                    .vincular_contato(&ctx, instancia, &phone, contato_id)
                     .await
                 {
                     tracing::warn!(
@@ -4825,6 +4868,15 @@ async fn handler_send_outbound_message(
     let action_id = extrair_action_id_opcional(&payload_json);
 
     let ctx = contexto_do_envelope(&env);
+    // Mesmo RBAC fino do anexo e do arrasto: quem não enxerga o fluxo da
+    // conversa não escreve para o cliente dela. Fica aqui, e não no
+    // `persistir_mensagem`, porque aquele também serve à ingestão do worker.
+    if let Err(err) = store
+        .exigir_acesso_ao_atendimento(&ctx, atendimento_id)
+        .await
+    {
+        return erro(err.into(), &env);
+    }
     match store
         .persistir_mensagem(
             &ctx,
@@ -6210,7 +6262,7 @@ async fn handler_exportar_quadro(
     {
         Ok(linhas) => {
             let mut csv = String::from(
-                "id;contato;telefone;assunto;status;prioridade;atendente;fluxo;etapa;                 aberto_em;ultima_mensagem;nao_lidas\n",
+                "id;contato;telefone;assunto;status;prioridade;atendente;fluxo;etapa;aberto_em;ultima_mensagem;nao_lidas\n",
             );
             for l in &linhas {
                 csv.push_str(&format!(
@@ -6251,12 +6303,21 @@ async fn handler_exportar_quadro(
 
 /// Escapa um campo do CSV: o separador é `;` e o conteúdo é texto de cliente,
 /// que tem ponto e vírgula, aspas e quebra de linha à vontade.
+///
+/// O nome do contato é escolhido por ele no WhatsApp: começando com `=`, `+`,
+/// `-` ou `@`, a planilha o executaria como fórmula. O apóstrofo na frente faz
+/// a célula ser lida como texto.
 fn campo_csv(valor: Option<&str>) -> String {
     let bruto = valor.unwrap_or_default();
-    if bruto.contains([';', '"', '\n', '\r']) {
-        format!("\"{}\"", bruto.replace('"', "\"\""))
+    let texto = if bruto.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{bruto}")
     } else {
         bruto.to_string()
+    };
+    if texto.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", texto.replace('"', "\"\""))
+    } else {
+        texto
     }
 }
 
@@ -6662,10 +6723,21 @@ async fn handler_upsert_contact(
     };
 
     let ctx = contexto_do_envelope(&env);
-    let telefone = payload_json
+    let Some(telefone) = payload_json
         .get("phone")
         .and_then(|v| v.as_str())
-        .unwrap_or("5511999999999");
+        .filter(|t| !t.trim().is_empty())
+    else {
+        return erro(
+            error_core::AppError::Validation("phone ausente".into()),
+            &env,
+        );
+    };
+    // Trava do telefone: a forma canônica quando é telefone; o resto segue
+    // como veio, e o repositório recusa em vez de gravar.
+    let telefone =
+        &domain_whatsapp::telefone::canonico(telefone, domain_whatsapp::telefone::Origem::Provedor)
+            .unwrap_or_else(|_| telefone.to_string());
     let nome = payload_json
         .get("name")
         .and_then(|v| v.as_str())
@@ -6702,6 +6774,17 @@ fn nome_foi_informado(payload: &serde_json::Value) -> bool {
         .get("name")
         .and_then(|v| v.as_str())
         .is_some_and(|s| !s.trim().is_empty())
+}
+
+/// Login (e-mail ou nome de usuário) para log: só o começo e o domínio. O valor
+/// inteiro fica na trilha de auditoria, que tem acesso controlado.
+fn mascarar_login(login: &str) -> String {
+    let (nome, dominio) = match login.split_once('@') {
+        Some((nome, dominio)) => (nome, format!("@{dominio}")),
+        None => (login, String::new()),
+    };
+    let inicio: String = nome.chars().take(2).collect();
+    format!("{inicio}***{dominio}")
 }
 
 async fn handler_verify_credentials(
@@ -6808,7 +6891,7 @@ async fn handler_verify_credentials(
     } else {
         // Credenciais inválidas: registra warning e publica evento de segurança.
         tracing::warn!(
-            email = %email,
+            login = %mascarar_login(email),
             traceparent = %env.traceparent,
             "Tentativa de login falhou: credenciais inválidas"
         );
@@ -7156,6 +7239,18 @@ fn mascarar_telefone(telefone: &str) -> String {
 }
 
 #[cfg(test)]
+mod tests_mascarar_login {
+    use super::mascarar_login;
+
+    #[test]
+    fn guarda_o_comeco_e_o_dominio() {
+        assert_eq!(mascarar_login("maria@exemplo.com"), "ma***@exemplo.com");
+        assert_eq!(mascarar_login("maria"), "ma***");
+        assert_eq!(mascarar_login(""), "***");
+    }
+}
+
+#[cfg(test)]
 mod tests_mascarar_telefone {
     use super::mascarar_telefone;
 
@@ -7406,7 +7501,54 @@ fn dados_do_cliente(
         bairro: opcional("bairro", 100, "bairro")?,
         cidade: opcional("cidade", 100, "cidade")?,
         uf,
+        email: email_do_cliente(&texto("email"))?,
+        cartao: retrato_do_cartao(payload)?,
     })
+}
+
+/// C2 (plano 44) — e-mail da empresa: vazio = não informado; o resto passa
+/// pela mesma conferência do e-mail do contato e pelo tamanho da coluna.
+fn email_do_cliente(bruto: &str) -> Result<Option<String>, String> {
+    let email = conferir_email(bruto)?;
+    if email.as_deref().is_some_and(|e| e.chars().count() > 254) {
+        return Err("e-mail: no máximo 254 caracteres".into());
+    }
+    Ok(email.map(|e| e.to_lowercase()))
+}
+
+/// C2 (plano 44) — o retrato do cartão CNPJ que o `runtime_api` anexou a
+/// partir do cache da consulta (`cartao_cnpj`, `cartao_cnpj_em` em ms e
+/// `cartao_cnpj_fonte`). A borda nunca repassa o que veio do app; aqui só se
+/// confere a forma, para não gravar lixo.
+fn retrato_do_cartao(
+    payload: &serde_json::Value,
+) -> Result<Option<infrastructure_postgres::clientes::clientes::RetratoCnpj>, String> {
+    const TAMANHO_MAXIMO: usize = 64 * 1024;
+    let Some(cartao) = payload.get("cartao_cnpj").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if !cartao.is_object() || cartao.to_string().len() > TAMANHO_MAXIMO {
+        return Err("cartão CNPJ em formato inválido".into());
+    }
+    let consultado_em = payload
+        .get("cartao_cnpj_em")
+        .and_then(|v| v.as_i64())
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .ok_or_else(|| "cartão CNPJ sem a data da consulta".to_string())?;
+    let fonte: String = payload
+        .get("cartao_cnpj_fonte")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .chars()
+        .take(30)
+        .collect();
+    Ok(Some(
+        infrastructure_postgres::clientes::clientes::RetratoCnpj {
+            cartao: cartao.clone(),
+            consultado_em,
+            fonte,
+        },
+    ))
 }
 
 #[tracing::instrument(skip_all, fields(rpc = "ListClientes", tenant_id = %env.tenant_id))]
@@ -7478,6 +7620,7 @@ async fn handler_create_cliente(
         return erro(error_core::AppError::Validation(msg), &env);
     }
     let ctx = contexto_do_envelope(&env);
+    let com_cartao_cnpj = dados.cartao.is_some();
     match store.criar_cliente(&ctx, dados).await {
         Ok(cliente) => {
             audit
@@ -7485,7 +7628,11 @@ async fn handler_create_cliente(
                     &env,
                     "cliente.criado",
                     "Cliente cadastrado".to_string(),
-                    serde_json::json!({ "id": cliente.id, "tipo": cliente.tipo }),
+                    serde_json::json!({
+                        "id": cliente.id,
+                        "tipo": cliente.tipo,
+                        "com_cartao_cnpj": com_cartao_cnpj,
+                    }),
                 )
                 .await;
             ok_reply(&env, "CreateClienteReply", serde_json::json!(cliente))
@@ -7603,6 +7750,7 @@ async fn handler_update_cliente(
     if let Err(msg) = validar_minimo_do_cliente(&dados, atual.as_ref()) {
         return erro(error_core::AppError::Validation(msg), &env);
     }
+    let com_cartao_cnpj = dados.cartao.is_some();
     match store.atualizar_cliente(&ctx, id, dados).await {
         Ok(Some(campos)) => {
             if !campos.is_empty() {
@@ -7611,7 +7759,11 @@ async fn handler_update_cliente(
                         &env,
                         "cliente.alterado",
                         format!("Cliente {id} alterado"),
-                        serde_json::json!({ "id": id, "campos": campos }),
+                        serde_json::json!({
+                            "id": id,
+                            "campos": campos,
+                            "com_cartao_cnpj": com_cartao_cnpj,
+                        }),
                     )
                     .await;
             }
@@ -12162,6 +12314,21 @@ async fn handler_register_payment(
         }
     };
 
+    if amount < rust_decimal::Decimal::ZERO {
+        return erro(
+            error_core::AppError::Validation("Valor do pagamento não pode ser negativo".into()),
+            &env,
+        );
+    }
+    if period_end < period_start {
+        return erro(
+            error_core::AppError::Validation(
+                "O fim do período não pode ser anterior ao início".into(),
+            ),
+            &env,
+        );
+    }
+
     let user_id = env.auth_user_id;
     let recorded_by = if user_id > 0 { Some(user_id) } else { None };
 
@@ -12431,11 +12598,23 @@ async fn handler_query_audit_log(
         Ok(v) => v,
         Err(e) => return erro(error_core::AppError::Validation(e.to_string()), &env),
     };
-    let tenant_id = payload
+    // Filtro ilegível é recusado: ignorá-lo devolveria o log de TODOS os tenants
+    // como se fosse o do tenant pedido.
+    let tenant_id = match payload
         .get("tenant_id")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
-        .and_then(|s| Uuid::parse_str(s).ok());
+        .map(Uuid::parse_str)
+        .transpose()
+    {
+        Ok(t) => t,
+        Err(_) => {
+            return erro(
+                error_core::AppError::Validation("tenant_id inválido".into()),
+                &env,
+            )
+        }
+    };
     let event_type = payload
         .get("event_type")
         .and_then(|v| v.as_str())
@@ -12922,7 +13101,7 @@ async fn handler_definir_departamento_conexao(
             )
         }
         Ok(false) => erro(
-            error_core::AppError::Database("conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -12977,7 +13156,7 @@ async fn handler_detalhe_da_conexao(store: &dyn ports::WhatsappStore, env: Envel
     match store.detalhe_da_conexao(&ctx, id).await {
         Ok(Some(d)) => ok_reply(&env, "DetalheDaConexaoReply", serde_json::json!(d)),
         Ok(None) => erro(
-            error_core::AppError::Database("conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -13228,7 +13407,7 @@ async fn handler_gravar_config_do_canal(
             serde_json::json!({ "status": "success" }),
         ),
         Ok(false) => erro(
-            error_core::AppError::Database("não encontrado: conexão não encontrada".into()),
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
             &env,
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
@@ -13398,6 +13577,13 @@ mod tests_contatos_unit {
         assert_eq!(normalizar_telefone("Maria"), None);
         // Longo demais para E.164.
         assert_eq!(normalizar_telefone("1234567890123456"), None);
+        // Trava (17/12/2026): o JID colado com sufixo de aparelho vira o número,
+        // e não os 14 dígitos que juntavam o aparelho ao telefone.
+        assert_eq!(
+            normalizar_telefone("558899212422:66").as_deref(),
+            Some("558899212422")
+        );
+        assert_eq!(normalizar_telefone("123456789012345@lid"), None);
     }
 
     #[test]
@@ -14228,6 +14414,7 @@ mod tests_atendimento_cliente_unit {
             data_lida: None,
             midia_purgada_em: None,
             arquivo_miniatura: None,
+            encaminhamento_id: None,
         }
     }
 
@@ -15656,6 +15843,45 @@ mod tests_atendimento_cliente_unit {
         );
     }
 
+    /// C2 (plano 44) — e-mail da empresa e o retrato do cartão que a borda
+    /// anexou: a forma é conferida; sem retrato, nada muda.
+    #[test]
+    fn dados_do_cliente_le_email_e_retrato_do_cartao() {
+        let d = dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "Empresa",
+            "email": " Contato@Empresa.com.br ",
+            "cartao_cnpj": { "razao_social": "EMPRESA SA" },
+            "cartao_cnpj_em": 1_797_471_000_000i64,
+            "cartao_cnpj_fonte": "BrasilAPI",
+        }))
+        .expect("cliente válido");
+        assert_eq!(d.email.as_deref(), Some("contato@empresa.com.br"));
+        let r = d.cartao.expect("retrato");
+        assert_eq!(r.cartao["razao_social"], "EMPRESA SA");
+        assert_eq!(r.consultado_em.timestamp_millis(), 1_797_471_000_000);
+        assert_eq!(r.fonte, "BrasilAPI");
+
+        let sem = dados_do_cliente(&serde_json::json!({ "nome_fantasia": "Empresa" })).unwrap();
+        assert_eq!(sem.email, None);
+        assert!(sem.cartao.is_none(), "sem retrato, o gravado fica");
+
+        assert!(dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x", "email": "sem-arroba"
+        }))
+        .is_err());
+        assert!(dados_do_cliente(&serde_json::json!({
+            "nome_fantasia": "x", "cartao_cnpj": "texto", "cartao_cnpj_em": 1
+        }))
+        .is_err());
+        assert!(
+            dados_do_cliente(&serde_json::json!({
+                "nome_fantasia": "x", "cartao_cnpj": {}
+            }))
+            .is_err(),
+            "retrato sem data é recusado"
+        );
+    }
+
     #[test]
     fn extrair_email_normaliza_e_recusa_formato_ruim() {
         assert_eq!(
@@ -15919,6 +16145,10 @@ mod tests_atendimento_cliente_unit {
         let id = uuid::Uuid::now_v7();
         let mut store = MockAtendimentoStore::new();
         store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Ok(()));
+        store
             .expect_persistir_mensagem()
             .withf(move |_, _, _, _, remetente, _, action_id, _| {
                 *remetente == *"atendente" && *action_id == Some(id)
@@ -15941,6 +16171,10 @@ mod tests_atendimento_cliente_unit {
     async fn send_outbound_message_sem_action_id_repassa_none() {
         let mut store = MockAtendimentoStore::new();
         store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Ok(()));
+        store
             .expect_persistir_mensagem()
             .withf(|_, _, _, _, _, _, action_id, _| action_id.is_none())
             .times(1)
@@ -15953,6 +16187,64 @@ mod tests_atendimento_cliente_unit {
         let resp = handler_send_outbound_message(&store, env).await;
 
         assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Sem permissão no fluxo da conversa, a mensagem não é gravada: gravá-la é
+    /// o que a faz sair para o telefone do cliente.
+    #[tokio::test]
+    async fn send_outbound_message_sem_permissao_no_fluxo_nao_grava() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_exigir_acesso_ao_atendimento()
+            .times(1)
+            .returning(|_, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+        store.expect_persistir_mensagem().never();
+        let env = envelope_com_payload(
+            "SendOutboundMessage",
+            serde_json::json!({ "atendimento_id": 1, "conteudo": "oi" }),
+        );
+
+        let resp = handler_send_outbound_message(&store, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
+    }
+
+    /// Sem `atendimento_id` a leitura é recusada (antes caía na conversa 1).
+    #[tokio::test]
+    async fn get_thread_sem_atendimento_e_recusado() {
+        let mut store = MockAtendimentoStore::new();
+        store.expect_listar_mensagens().never();
+
+        let env = envelope_com_payload("GetThread", serde_json::json!({}));
+        let resp = handler_get_thread(&store, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
+
+    /// Sem telefone não se grava contato (antes nascia um com número fictício).
+    #[tokio::test]
+    async fn upsert_contact_sem_telefone_e_recusado() {
+        let mut store = MockClienteStore::new();
+        store.expect_salvar_contato().never();
+        let mut audit = crate::ports::MockAuditPort::new();
+        audit.expect_publish().never();
+        let env = envelope_com_payload("UpsertContact", serde_json::json!({ "name": "n" }));
+
+        let resp = handler_upsert_contact(&store, &audit, env).await;
+
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
+
+    #[test]
+    fn campo_csv_escapa_separador_e_neutraliza_formula() {
+        assert_eq!(campo_csv(None), "");
+        assert_eq!(campo_csv(Some("Maria")), "Maria");
+        assert_eq!(campo_csv(Some("a;b")), "\"a;b\"");
+        assert_eq!(campo_csv(Some("=1+1")), "'=1+1");
+        assert_eq!(
+            campo_csv(Some("=HYPERLINK(\"x\";\"y\")")),
+            "\"'=HYPERLINK(\"\"x\"\";\"\"y\"\")\""
+        );
     }
 
     /// `MoveAtendimentoEtapa` repassa o `action_id` do payload ao store.
@@ -16181,6 +16473,36 @@ mod tests_plans_unit {
         let err = resp.error.expect("deveria ter envelope de erro");
         assert_eq!(err.code, "VALIDATION_FAILED", "veio: {err:?}");
     }
+
+    /// Valor negativo e período invertido não viram lançamento.
+    #[tokio::test]
+    async fn register_payment_recusa_valor_negativo_e_periodo_invertido() {
+        for (valor, inicio, fim) in [
+            ("-10.00", "2026-12-01", "2026-12-31"),
+            ("99.90", "2026-12-31", "2026-12-01"),
+        ] {
+            let mut store = MockPlansStore::new();
+            store.expect_registrar_pagamento().never();
+            let mut audit = MockAuditPort::new();
+            audit.expect_publish().never();
+            let env = envelope_com_payload(
+                "RegisterPayment",
+                serde_json::json!({
+                    "tenant_id": uuid::Uuid::nil().to_string(),
+                    "amount": valor,
+                    "payment_method": "pix",
+                    "payment_date": "2026-12-01",
+                    "period_start": inicio,
+                    "period_end": fim,
+                }),
+            );
+
+            let resp = handler_register_payment(&store, &audit, env).await;
+
+            let err = resp.error.expect("deveria ter envelope de erro");
+            assert_eq!(err.code, "VALIDATION_FAILED", "{valor} {inicio}..{fim}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -16188,6 +16510,26 @@ mod tests_quota_unit {
     use super::*;
     use crate::ports::{MockAuditPort, MockOperacionalStore, MockQuotaStore};
     use contracts::{Envelope, MessageKind};
+
+    /// Filtro de tenant ilegível é recusado: ignorá-lo devolveria o log de todos.
+    #[tokio::test]
+    async fn query_audit_log_recusa_tenant_ilegivel() {
+        let mut store = MockOperacionalStore::new();
+        store.expect_query_audit_log().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        let env = Envelope {
+            method: "QueryAuditLog".into(),
+            payload: serde_json::to_vec(&serde_json::json!({ "tenant_id": "nao-e-uuid" }))
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+
+        let resp = handler_query_audit_log(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
 
     /// Helper: monta um Envelope mínimo com método e payload arbitrários, com um
     /// `tenant_id` válido (a rota exige contexto de tenant).

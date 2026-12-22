@@ -1,0 +1,19 @@
+[package]
+name = "infrastructure_cnpj"
+version = "0.1.0"
+edition.workspace = true
+
+# Adaptadores das fontes públicas e gratuitas de CNPJ (plano 44, C1) atrás da
+# porta `application::consulta_cnpj::FonteCnpj`. Só o `runtime_api` registra.
+# `rustls`, e não `native-tls`: a imagem é distroless, sem OpenSSL do sistema.
+[dependencies]
+application = { path = "../application" }
+domain_clientes = { path = "../domain_clientes" }
+reqwest     = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json  = { workspace = true }
+async-trait = { workspace = true }
+tracing     = { workspace = true }
+
+[dev-dependencies]
+tokio    = { workspace = true, features = ["full"] }
+wiremock = "0.6"

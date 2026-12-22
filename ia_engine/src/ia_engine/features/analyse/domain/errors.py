@@ -7,8 +7,12 @@ from py_return_success_or_error import ErrorGeneric
 from ia_engine.domain.errors import (
     LlmRespostaInvalidaError,
     ProviderConfigError,
+    ProviderIndisponivelError,
 )
 
 type AnalyseError = (
-    ProviderConfigError | LlmRespostaInvalidaError | ErrorGeneric
+    ProviderConfigError
+    | ProviderIndisponivelError
+    | LlmRespostaInvalidaError
+    | ErrorGeneric
 )

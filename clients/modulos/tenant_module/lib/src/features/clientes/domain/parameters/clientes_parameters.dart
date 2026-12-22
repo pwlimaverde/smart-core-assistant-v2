@@ -18,7 +18,25 @@ final class SalvarClienteParameters extends Parameters {
   final int? id;
   final DadosCliente dados;
 
-  const SalvarClienteParameters({this.id, required this.dados});
+  /// C3 (plano 44) — grava o retrato do cartão CNPJ que o servidor tem em
+  /// cache (o app nunca o envia).
+  final bool anexarCartaoCnpj;
+
+  const SalvarClienteParameters({
+    this.id,
+    required this.dados,
+    this.anexarCartaoCnpj = false,
+  });
+}
+
+/// C3 (plano 44) — "Buscar" o CNPJ nas fontes públicas.
+final class ConsultarCnpjParameters extends Parameters {
+  final String cnpj;
+
+  /// Ignora o cache do servidor (no máximo uma vez por CNPJ por dia).
+  final bool atualizar;
+
+  const ConsultarCnpjParameters({required this.cnpj, this.atualizar = false});
 }
 
 final class DefinirClienteAtivoParameters extends Parameters {

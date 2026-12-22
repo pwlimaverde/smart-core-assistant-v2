@@ -94,6 +94,7 @@ dependencies = [
  "bytes",
  "chrono",
  "contracts",
+ "domain_clientes",
  "error_core",
  "jsonwebtoken",
  "observability",
@@ -1335,6 +1336,11 @@ dependencies = [
 [[package]]
 name = "domain_clientes"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "domain_contatos"
@@ -2227,6 +2233,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "infrastructure_cnpj"
+version = "0.1.0"
+dependencies = [
+ "application",
+ "async-trait",
+ "domain_clientes",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
 name = "infrastructure_email"
 version = "0.1.0"
 dependencies = [
@@ -2301,6 +2321,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "test_support",
  "thiserror 1.0.69",
@@ -2340,6 +2361,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -3588,15 +3610,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "application",
+ "async-trait",
  "bytes",
  "chrono",
  "contracts",
+ "domain_clientes",
  "domain_contatos",
  "error_core",
  "futures-util",
  "hex",
  "http",
  "ia_client",
+ "infrastructure_cnpj",
  "infrastructure_email",
  "infrastructure_redis",
  "infrastructure_storage",

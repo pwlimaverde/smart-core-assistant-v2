@@ -4,6 +4,9 @@
 
 use async_trait::async_trait;
 use infrastructure_postgres::atendimentos::atendimentos::Atendimento;
+use infrastructure_postgres::atendimentos::encaminhamento::{
+    Copiado, DestinoDeEncaminhamento, Gravacao, Pedido, Preparacao, Recusa,
+};
 use infrastructure_postgres::atendimentos::mensagens::{
     AnexoMidia, DestinoEnvioOutbound, Mensagem,
 };
@@ -470,6 +473,16 @@ pub trait AtendimentoStore: Send + Sync {
         atendimento_id: i32,
     ) -> Result<infrastructure_postgres::atendimentos::mensagens::LeituraMarcada, DbError>;
 
+    /// O atendimento existe neste tenant e quem pede enxerga o fluxo dele?
+    ///
+    /// `NotFound` cobre também "é de outro tenant"; sem o fluxo, devolve
+    /// `PermissionDenied`.
+    async fn exigir_acesso_ao_atendimento(
+        &self,
+        ctx: &RequestContext,
+        atendimento_id: i32,
+    ) -> Result<(), DbError>;
+
     /// N9/E1 — autoriza um upload de mídia e devolve a **chave** do objeto.
     ///
     /// Responde às perguntas que só o banco sabe: o atendimento é deste tenant?
@@ -499,6 +512,32 @@ pub trait AtendimentoStore: Send + Sync {
         traceparent: &str,
         action_id: Option<Uuid>,
     ) -> Result<Mensagem, DbError>;
+
+    /// Atendimentos em aberto que podem receber a mídia da mensagem.
+    async fn listar_destinos_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        mensagem_id: i32,
+        busca: String,
+        limit: i64,
+    ) -> Result<Result<Vec<DestinoDeEncaminhamento>, Recusa>, DbError>;
+
+    /// Encaminhamento, etapa 1: valida o pedido e diz o que copiar no bucket.
+    async fn preparar_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        pedido: Pedido,
+    ) -> Result<Preparacao, DbError>;
+
+    /// Encaminhamento, etapa 2: grava os aceitos cuja cópia deu certo, todos na
+    /// mesma transação e com horários de saída espaçados.
+    async fn gravar_encaminhamento(
+        &self,
+        ctx: &RequestContext,
+        pedido: Pedido,
+        copiado: Copiado,
+        traceparent: &str,
+    ) -> Result<Gravacao, DbError>;
 
     /// N9/E2 — mídias do atendimento, da mais recente para a mais antiga.
     async fn listar_midias(

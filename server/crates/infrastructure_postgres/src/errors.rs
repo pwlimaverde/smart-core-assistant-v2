@@ -28,6 +28,21 @@ pub enum DbError {
 
     #[error("erro de configuração: {0}")]
     ConfigError(String),
+
+    /// Trava do telefone (17/12/2026): o repositório recusa gravar telefone
+    /// fora da forma canônica (só dígitos, com DDI, sem sufixo de aparelho)
+    /// em vez de gravá-lo. A mensagem não traz o número.
+    #[error("telefone recusado: {0}")]
+    TelefoneInvalido(domain_whatsapp::telefone::ErroTelefone),
+}
+
+impl DbError {
+    /// A trava do repositório: `Ok` só para telefone canônico
+    /// (`domain_whatsapp::telefone::validar`). Chamada antes de todo
+    /// INSERT/UPDATE de telefone em contato e na lista de ignorados.
+    pub fn exigir_telefone_canonico(telefone: &str) -> Result<(), DbError> {
+        domain_whatsapp::telefone::validar(telefone).map_err(DbError::TelefoneInvalido)
+    }
 }
 
 impl DbError {
@@ -54,6 +69,7 @@ impl DbError {
             Self::NotFound => ErrorCode::DbRecordNotFound,
             Self::UniqueViolation(_) => ErrorCode::DbConstraintViolation,
             Self::CryptoError(_) | Self::ConfigError(_) => ErrorCode::InternalError,
+            Self::TelefoneInvalido(_) => ErrorCode::ValidationFailed,
         }
     }
 }
@@ -94,6 +110,7 @@ impl From<DbError> for AppError {
                 AppError::Auth("permissão negada para a operação solicitada".into())
             }
             ErrorCode::InternalError => AppError::Internal(err.to_string()),
+            ErrorCode::ValidationFailed => AppError::Validation(err.to_string()),
             // Demais falhas de banco caem em consulta genérica.
             _ => AppError::Database(err.to_string()),
         }
@@ -127,6 +144,15 @@ mod tests {
 
         let err = DbError::ConfigError("porta inválida".into());
         assert_eq!(err.to_string(), "erro de configuração: porta inválida");
+    }
+
+    #[test]
+    fn telefone_fora_do_canonico_vira_erro_de_validacao_sem_o_numero() {
+        let err = DbError::exigir_telefone_canonico("558899212422:66").unwrap_err();
+        assert_eq!(err.code(), ErrorCode::ValidationFailed);
+        assert!(!err.to_string().contains("5588"));
+        assert!(matches!(AppError::from(err), AppError::Validation(_)));
+        assert!(DbError::exigir_telefone_canonico("558899212422").is_ok());
     }
 
     #[test]
