@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine_jev.domain.errors import ProviderConfigError
 from ia_engine_jev.features.embed.domain.errors import EmbedError
 from ia_engine_jev.features.embed.domain.parameters import EmbedParameters
 from ia_engine_jev.llm.errors import ProviderConfigException
+from ia_engine_jev.llm.falha_provedor import traduzir_falha
 
 
 class EmbedRepository(RepositoryBase[list[list[float]], EmbedParameters, EmbedError]):
@@ -20,4 +21,4 @@ class EmbedRepository(RepositoryBase[list[list[float]], EmbedParameters, EmbedEr
             case ProviderConfigException():
                 return ProviderConfigError(message=str(exception))
             case _:
-                return ErrorGeneric(message=f"{type(exception).__name__}: {exception}")
+                return traduzir_falha(exception)

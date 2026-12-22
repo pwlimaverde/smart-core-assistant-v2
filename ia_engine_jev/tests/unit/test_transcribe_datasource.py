@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from ia_engine_jev.domain.models import LlmProviderSpec
 from ia_engine_jev.features.transcribe.datasources.transcribe_datasource import (
@@ -67,6 +68,17 @@ async def test_summarize_com_sucesso_usa_conteudo_do_modelo():
 
 
 @pytest.mark.asyncio
+async def test_summarize_junta_os_blocos_de_texto_do_modelo():
+    """O Gemini devolve `content` em blocos; o resumo é só o texto deles."""
+
+    class _Blocos:
+        async def ainvoke(self, _prompt: str) -> AIMessage:
+            return AIMessage(content=[{"type": "text", "text": "resumo em blocos"}])
+
+    assert await _summarize("olá", _Blocos()) == "resumo em blocos"
+
+
+@pytest.mark.asyncio
 async def test_summarize_resposta_vazia_degrada_para_fallback():
     resumo = await _summarize("texto original", _OkModel("   "))
     assert resumo == _fallback_resumo("texto original")
@@ -116,6 +128,7 @@ async def test_datasource_transcricao_vazia_nao_chama_resumidor(
             mimetype="audio/ogg",
             language="pt",
             transcription_provider=SPEC,
+            resumo_provider=SPEC,
         )
     )
     assert resultado.transcricao == ""
@@ -145,7 +158,80 @@ async def test_datasource_com_transcricao_gera_resumo(
             mimetype="audio/ogg",
             language="",
             transcription_provider=SPEC,
+            resumo_provider=SPEC,
         )
     )
     assert resultado.transcricao == "conteúdo transcrito"
     assert resultado.resumo == "resumo curto"
+
+
+@pytest.mark.asyncio
+async def test_resumo_usa_o_modelo_de_chat_e_nao_o_de_transcricao(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """O Whisper não gera texto: pedir o resumo a ele falhava em toda chamada e
+    o "resumo" era sempre o recorte da transcrição."""
+
+    async def _fake_download(_url: str, **_kwargs: Any) -> bytes:
+        return b"audio-bytes"
+
+    monkeypatch.setattr(
+        "ia_engine_jev.features.transcribe.datasources.transcribe_datasource"
+        ".download_media",
+        _fake_download,
+    )
+    pedidos: list[LlmProviderSpec] = []
+
+    def _chat_model_factory(spec: LlmProviderSpec) -> _OkModel:
+        pedidos.append(spec)
+        return _OkModel("resumo curto")
+
+    chat = LlmProviderSpec(provider="google_genai", model="modelo-de-chat")
+    whisper = LlmProviderSpec(provider="groq", model="whisper-large-v3-turbo")
+    datasource = TranscribeDataSource(
+        transcriber_factory=lambda _spec: _FakeTranscriberComTexto(),
+        chat_model_factory=_chat_model_factory,
+    )
+    await datasource(
+        TranscribeParameters(
+            url="https://r2.example/audio.ogg",
+            mimetype="audio/ogg",
+            language="pt",
+            transcription_provider=whisper,
+            resumo_provider=chat,
+        )
+    )
+    assert pedidos == [chat]
+
+
+@pytest.mark.asyncio
+async def test_modelo_de_resumo_invalido_nao_perde_a_transcricao(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def _fake_download(_url: str, **_kwargs: Any) -> bytes:
+        return b"audio-bytes"
+
+    monkeypatch.setattr(
+        "ia_engine_jev.features.transcribe.datasources.transcribe_datasource"
+        ".download_media",
+        _fake_download,
+    )
+
+    def _chat_model_factory(_spec: LlmProviderSpec) -> _OkModel:
+        raise RuntimeError("model do LLM não informado")
+
+    datasource = TranscribeDataSource(
+        transcriber_factory=lambda _spec: _FakeTranscriberComTexto(),
+        chat_model_factory=_chat_model_factory,
+    )
+    resultado = await datasource(
+        TranscribeParameters(
+            url="https://r2.example/audio.ogg",
+            mimetype="audio/ogg",
+            language="pt",
+            transcription_provider=SPEC,
+            resumo_provider=SPEC,
+        )
+    )
+    assert resultado.transcricao == "conteúdo transcrito"
+    assert resultado.resumo == "conteúdo transcrito"

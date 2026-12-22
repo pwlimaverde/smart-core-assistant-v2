@@ -2,9 +2,10 @@
 
 Estratégia de fallback encadeada: primary Groq `whisper-large-v3-turbo`
 (único com suporte nativo a ogg/opus do WhatsApp), fallback OpenAI
-`gpt-4o-mini-transcribe`. Se todos os provedores falharem, degrada
-graciosamente devolvendo texto vazio — NUNCA levanta exceção para cima
-(o `process` do usecase decide a falha de domínio a partir do texto vazio).
+`gpt-4o-mini-transcribe`. Texto vazio só quando um provedor respondeu e não
+achou fala (o `process` do usecase decide). Se nenhum respondeu, a última
+exceção sobe para o repositório traduzir: devolver "" ali fazia chave recusada
+aparecer no log como "transcrição vazia".
 
 Segurança/observabilidade:
 - `api_key` sempre em `SecretStr` (repr redigido); nunca logada.
@@ -27,6 +28,8 @@ from opentelemetry.trace import StatusCode
 from pydantic import SecretStr
 
 from ia_engine.domain.models import LlmProviderSpec
+from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.falha_provedor import status_http
 
 _tracer = trace.get_tracer("ia_engine")
 
@@ -88,7 +91,7 @@ def _audio_filename(mimetype: str) -> str:
 
 
 class ApiTranscriber:
-    """Transcritor com fallback encadeado; degrada para "" sem levantar."""
+    """Transcritor com fallback encadeado; levanta só se todos falharem."""
 
     def __init__(
         self,
@@ -104,17 +107,25 @@ class ApiTranscriber:
     ) -> str:
         filename = _audio_filename(mimetype)
         content_type = (mimetype or "audio/ogg").strip() or "audio/ogg"
-        for attempt in self._attempts:
-            text = await self._try(
-                attempt, audio_bytes, filename, content_type, language
+        if not self._attempts:
+            raise ProviderConfigException(
+                "transcrição sem chave de API do provedor configurada"
             )
+        ultima_falha: Exception | None = None
+        houve_resposta = False
+        for attempt in self._attempts:
+            try:
+                text = await self._try(
+                    attempt, audio_bytes, filename, content_type, language
+                )
+            except Exception as exc:  # noqa: BLE001 — tenta o próximo provedor
+                ultima_falha = exc
+                continue
             if text:
                 return text
-        if self._attempts:
-            logger.warning(
-                "transcrição falhou em todas as tentativas (n={})",
-                len(self._attempts),
-            )
+            houve_resposta = True
+        if ultima_falha is not None and not houve_resposta:
+            raise ultima_falha
         return ""
 
     async def _try(
@@ -126,7 +137,9 @@ class ApiTranscriber:
         language: str,
     ) -> str:
         start = time.perf_counter()
-        with _tracer.start_as_current_span("ia.transcribe") as span:
+        with _tracer.start_as_current_span(
+            "ia.transcribe", record_exception=False, set_status_on_exception=False
+        ) as span:
             span.set_attribute("ia.transcribe.provider", attempt.provider)
             span.set_attribute("ia.transcribe.model", attempt.model)
             try:
@@ -146,18 +159,24 @@ class ApiTranscriber:
                 if not text:
                     span.set_attribute("ia.transcribe.error_code", "empty_result")
                 return text
-            except Exception as exc:  # noqa: BLE001 — degrada, nunca propaga
+            except Exception as exc:
                 span.set_attribute(
                     "ia.transcribe.duration_ms",
                     (time.perf_counter() - start) * 1000,
                 )
                 # Só o tipo da exceção (nunca a mensagem: pode conter fragmento
                 # de chave/detalhe do provedor).
-                span.set_attribute(
-                    "ia.transcribe.error_code", type(exc).__name__
-                )
+                erro = type(exc).__name__
+                span.set_attribute("ia.transcribe.error_code", erro)
                 span.set_status(StatusCode.ERROR)
-                return ""
+                logger.warning(
+                    "provedor de transcrição falhou",
+                    provider=attempt.provider,
+                    model=attempt.model,
+                    error_code=erro,
+                    http_status=status_http(exc),
+                )
+                raise
 
 
 def _extra(spec: LlmProviderSpec) -> dict[str, str]:
@@ -170,7 +189,7 @@ def build_transcriber(spec: LlmProviderSpec) -> ApiTranscriber:
     Primary = provedor do `spec` (Groq por padrão, único com ogg/opus nativo).
     Fallback OpenAI só é armado se `extra_params[openai_fallback_api_key]`
     vier preenchido (resolvido pelo worker por tenant). Sem chave alguma, o
-    transcritor não tem tentativas e degrada para "".
+    transcritor não tem tentativas e falha como erro de configuração.
     """
     provider = (spec.provider or _GROQ_PROVIDER).strip().lower()
     extra = _extra(spec)

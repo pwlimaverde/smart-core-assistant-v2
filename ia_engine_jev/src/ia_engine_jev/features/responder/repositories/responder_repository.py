@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine_jev.domain.errors import (
     LlmRespostaInvalidaError,
@@ -17,6 +17,7 @@ from ia_engine_jev.llm.errors import (
     LlmOutputInesperadoException,
     ProviderConfigException,
 )
+from ia_engine_jev.llm.falha_provedor import traduzir_falha
 
 
 class ResponderRepository(
@@ -33,4 +34,4 @@ class ResponderRepository(
             case LlmOutputInesperadoException():
                 return LlmRespostaInvalidaError(message=str(exception))
             case _:
-                return ErrorGeneric(message=f"{type(exception).__name__}: {exception}")
+                return traduzir_falha(exception)

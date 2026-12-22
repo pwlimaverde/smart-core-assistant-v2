@@ -7,7 +7,11 @@ from typing import final
 
 from py_return_success_or_error import AppError, ErrorGeneric
 
-from ia_engine_jev.domain.errors import MediaDownloadError, ProviderConfigError
+from ia_engine_jev.domain.errors import (
+    MediaDownloadError,
+    ProviderConfigError,
+    ProviderIndisponivelError,
+)
 
 
 @final
@@ -24,6 +28,7 @@ class TranscricaoIndisponivelError(AppError):
 
 type TranscribeError = (
     ProviderConfigError
+    | ProviderIndisponivelError
     | MediaDownloadError
     | TranscricaoVaziaError
     | TranscricaoIndisponivelError

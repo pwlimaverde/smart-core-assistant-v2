@@ -35,6 +35,16 @@ class ProviderConfigError(AppError):
 
 @final
 @dataclass(frozen=True)
+class ProviderIndisponivelError(AppError):
+    """Provedor de IA sem cota ou fora do ar (RESOURCE_EXHAUSTED).
+
+    Falha passageira: o cliente do worker tenta de novo. Sem este caso, o 429
+    virava INTERNAL, que o worker trata como definitivo e não repete.
+    """
+
+
+@final
+@dataclass(frozen=True)
 class MediaDownloadError(AppError):
     """Falha ao baixar mídia da URL pré-assinada (FAILED_PRECONDITION)."""
 

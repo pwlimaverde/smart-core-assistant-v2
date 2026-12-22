@@ -85,12 +85,11 @@ async def test_transcribe_desligada_por_flag_curto_circuita_vazio(
 
 
 @pytest.mark.asyncio
-async def test_transcribe_provedores_falham_degrada_e_aborta_internal(
+async def test_transcribe_audio_sem_fala_aborta_com_invalid_argument(
     fake_chat_factory,
 ):
-    """Com a flag ligada, se todos os provedores degradam (texto vazio), o
-    usecase falha com `TranscricaoVaziaError` — o RPC não trava, aborta com
-    INTERNAL."""
+    """Provedor respondeu e não achou fala: o áudio é o problema, não o
+    serviço — mesmo código do documento sem texto."""
     servicer = IaEngineServicer(
         chat_model_factory=fake_chat_factory,
         transcriber_factory=lambda _spec: _FakeTranscriberVazio(),
@@ -100,7 +99,48 @@ async def test_transcribe_provedores_falham_degrada_e_aborta_internal(
     async with _stub_for(servicer) as stub:
         with pytest.raises(grpc.aio.AioRpcError) as exc_info:
             await stub.Transcribe(_transcribe_request())
-    assert exc_info.value.code() == grpc.StatusCode.INTERNAL
+    assert exc_info.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+class _RecusaDoProvedor(Exception):
+    """Exceção de SDK: carrega o status HTTP e uma mensagem com dado sensível."""
+
+    def __init__(self, status_code: int) -> None:
+        super().__init__("Incorrect API key provided: gsk-segredo")
+        self.status_code = status_code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_http", "esperado"),
+    [
+        (401, grpc.StatusCode.INVALID_ARGUMENT),
+        (429, grpc.StatusCode.RESOURCE_EXHAUSTED),
+        (503, grpc.StatusCode.RESOURCE_EXHAUSTED),
+        (400, grpc.StatusCode.INTERNAL),
+    ],
+)
+async def test_transcribe_recusa_do_provedor_chega_classificada(
+    fake_chat_factory, status_http: int, esperado: grpc.StatusCode
+):
+    class _TranscriberRecusado:
+        async def __call__(
+            self, _audio: bytes, _mimetype: str, _language: str
+        ) -> str:
+            raise _RecusaDoProvedor(status_http)
+
+    servicer = IaEngineServicer(
+        chat_model_factory=fake_chat_factory,
+        transcriber_factory=lambda _spec: _TranscriberRecusado(),
+        transcription_enabled=True,
+        config_cache=FakeConfigCache(),
+    )
+    async with _stub_for(servicer) as stub:
+        with pytest.raises(grpc.aio.AioRpcError) as exc_info:
+            await stub.Transcribe(_transcribe_request())
+    assert exc_info.value.code() == esperado
+    # A mensagem do provedor pode trazer a chave: nunca sai do ia_engine.
+    assert "gsk-segredo" not in (exc_info.value.details() or "")
 
 
 # -------------------------------------------------------------- InterpretMedia
