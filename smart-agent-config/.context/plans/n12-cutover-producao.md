@@ -99,7 +99,8 @@ a janela, revertida ao fim. **Revisão obrigatória:** o ETL manipula credenciai
 decifradas — nada disso pode entrar em log nem no relatório de conciliação.
 
 ## Definition of Done
-- [ ] Domínio de produção serve a v2 na raiz; Django desligado e fallback removido.
+- [x] Domínio de produção serve a v2 na raiz; Django desligado e fallback removido.
+  *Conferido em 22/12: desde 2026-11-22 o domínio principal aponta para a v2 e o painel v1 não roda mais no servidor.*
 - [ ] Conciliação fecha por entidade, com amostras validadas à mão.
 - [ ] Enforce ligado sem bloqueio indevido.
 - [ ] 72 h de tráfego real sem alerta aberto.

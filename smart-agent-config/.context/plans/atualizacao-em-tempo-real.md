@@ -35,7 +35,7 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "in_progress"
+    status: "completed"
     required_sensors: [flutter-analise-testes]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
@@ -51,6 +51,8 @@ phases:
 ---
 
 # Atualização do app Windows em tempo real
+
+> **Conferência de 22/12/2026:** F2, F5 e F6 comprovadas no código (merge `59d96837`). F1, F3, F4 e F7 seguem desmarcadas porque não foram conferidas subitem a subitem; o teste do dono continua pendente.
 
 > Pedido do dono (2026-12-09): "a atualização automática acontece só ao abrir o app; o ideal é um
 > campo de versão no servidor que dispara a atualização mesmo com o app aberto, e o app fica
@@ -96,15 +98,16 @@ Download em segundo plano. A política depende do estado da janela:
 - [ ] F1 — Contrato: `admin.proto` (`canal = 2`, `versao = 4`, `publicada_em_ms = 5`), `.fbs`
   gerados, stubs Dart `admin.pb.dart`/`admin.pbjson.dart`. (Proto e `.fbs` já alterados na working
   tree.)
-- [ ] F2 — control_plane: `ConsultarVersaoPublicada` em `releases.rs` + rota em `main.rs`;
+- [x] F2 — control_plane: `ConsultarVersaoPublicada` em `releases.rs` + rota em `main.rs`;
   `validar_canal_de_consulta` (beta|stable); cache de 60 s com single-flight; cache velho na falha;
   testes sem rede.
+  *Conferido em 22/12: merge `59d96837`; `ConsultarVersaoPublicada` em `releases.rs`.*
 - [ ] F3 — runtime_api: `get_versao_do_app` com `canal` → control_plane (prazo 5 s), sem
   `ListCoreSettings`; `Validation` → `invalid_argument`, demais → `unavailable`; caminho sem `canal`
   intacto.
 - [ ] F4 — tenant_module: `canal`/`versao`/`publicadaEmMs`; `consultarVersaoPublicada` exportada;
   timeout de 10 s; `AvisoVersao` oculto em build do Velopack.
-- [ ] F5 — App:
+- [x] F5 — App:
   - plugin: **sem alteração** (desvio, ver abaixo) — download por `getLatestUpdateInfo` +
     `checkAndDownloadUpdatesWithProgress().drain()` e prova pelo pacote em `<raiz>\packages`;
   - runner: método `naBandeja`;
@@ -112,8 +115,10 @@ Download em segundo plano. A política depende do estado da janela:
   - `vigia_de_versao.dart` e `faixa_de_atualizacao.dart` (`MaterialApp.builder`);
   - variáveis `SMARTCORE_UPDATE_INTERVALO_S` e `SMARTCORE_UPDATE_POLITICA=imediato`;
   - remover `checagem_na_bandeja.dart` e o teste dele.
-- [ ] F6 — `release-windows.yml`: 2º e2e "app aberto" (packId próprio, feed v1 e depois v2, PID
+  *Conferido em 22/12: merge `59d96837`; `vigia_de_versao.dart`, `faixa_de_atualizacao.dart` e os testes deles.*
+- [x] F6 — `release-windows.yml`: 2º e2e "app aberto" (packId próprio, feed v1 e depois v2, PID
   original encerra, `sq.version` = v2 sem reabertura). Testes Rust e Dart novos.
+  *Conferido em 22/12: passo "Auto-update com o app aberto" no `release-windows.yml`.*
 
 ### V — Validação
 - [ ] F7 — `dart format`/`flutter analyze` locais; ensaio `ci/atualizacao-em-tempo-real`; PR →

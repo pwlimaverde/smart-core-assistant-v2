@@ -26,24 +26,24 @@ phases:
     name: "Planning"
     prevc: "P"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-r"
     name: "Review"
     prevc: "R"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -52,6 +52,8 @@ phases:
 ---
 
 # Fase N9 — A conversa completa
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Caminho crítico** do backlog N8.5–N12. **Depende de N8.5** (o buffer de
 > agregação muda o fluxo por onde a mídia passa). **Invariante:** binário nunca
@@ -105,9 +107,16 @@ operacional trivial.
 
 ## Definition of Done
 - [ ] Recebe áudio, ouve, responde com imagem, e o cliente recebe.
-- [ ] Conversa some do contador ao ser lida; contato vê "digitando".
-- [ ] Citação e ticks de entrega/leitura funcionando.
-- [ ] Busca por telefone acha a conversa; filtros combinam.
-- [ ] Clicar num cartão abre a conversa ao lado do quadro, sem empilhar tela.
-- [ ] Ficha mostra campos personalizados (origem + confiança), galeria e timeline.
+  *Em 22/12: aberto: as partes têm teste, falta a prova ponta a ponta com um WhatsApp real.*
+- [x] Conversa some do contador ao ser lida; contato vê "digitando".
+  *Conferido em 22/12: testes `test_nao_lidas_contam_a_mensagem_do_contato` e "gravar áudio avisa"; presença em `presenca_parameters.dart`.*
+- [x] Citação e ticks de entrega/leitura funcionando.
+  *Conferido em 22/12: testes `citacao_aceita_as_duas_grafias_e_ignora_vazio`, `recibo_de_leitura_vira_status_com_todos_os_ids`, "lida desenha o tick duplo azul".*
+- [x] Busca por telefone acha a conversa; filtros combinam.
+  *Conferido em 22/12: testes `busca_por_telefone_aceita_mascara_ddi_e_nono_digito` e "minhas e não lidas combinam".*
+- [x] Clicar num cartão abre a conversa ao lado do quadro, sem empilhar tela.
+  *Conferido em 22/12: teste "em janela larga a conversa abre ao lado, sem sair do quadro".*
+- [x] Ficha mostra campos personalizados (origem + confiança), galeria e timeline.
+  *Conferido em 22/12: `painel_ficha.dart` (origem e confiança, `GaleriaDoAtendimento`, `_Timeline`); teste "getFicha mapeia etiquetas, notas e campos".*
 - [ ] `.\infra\test-local.ps1` e `.\infra\test-flutter.ps1` verdes; ratchet mantido.
+  *Em 22/12: aberto: a CI da dev está verde (run 50976581498), mas os scripts .ps1 não foram rodados nesta conferência.*

@@ -26,24 +26,24 @@ phases:
     name: "Planning"
     prevc: "P"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-r"
     name: "Review"
     prevc: "R"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -52,6 +52,8 @@ phases:
 ---
 
 # Fase N11 — Operação da conexão, roteamento e cadastros
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Depende de N8.5** (consumo do evento `CONNECTION`, que faz par com a sonda).
 > **Paralelizável com N10.** ⚠️ Mesma ressalva da N9 sobre o **contrato da
@@ -102,9 +104,14 @@ Auditar: `whatsapp_instance.state_updated` (com `origem`), `.reconectada`,
 
 ## Definition of Done
 - [ ] Tenant com duas conexões roteia cada uma para o seu departamento.
-- [ ] Conexão caída aparece no painel sem ninguém abrir a tela.
+  *Em 22/12: aberto: `departamento_da_conexao` é aplicado na ingestão; falta prova com duas conexões.*
+- [x] Conexão caída aparece no painel sem ninguém abrir a tela.
+  *Conferido em 22/12: testes "conexão caída vira aviso com caminho para resolver" e "conexão caída é detectada pela diferença".*
 - [ ] QR, bot, webhook, renomear e logout operáveis pela tela.
-- [ ] Whitelist gerenciável e auditada.
+- [x] Whitelist gerenciável e auditada.
+  Conferido em 22/12: teste `test_whitelist_crud`; auditoria `whatsapp.numero_ignorado.*` no `data_postgres`.
 - [ ] Convite chega por e-mail com URL absoluta; senha se recupera sozinha.
-- [ ] Cliente PJ cadastrável e vinculável a contatos.
+  *Em 22/12: aberto: convite e troca de senha têm teste; falta prova do e-mail recebido.*
+- [x] Cliente PJ cadastrável e vinculável a contatos.
+  *Conferido em 22/12: testes `create_cliente_recusa_cnpj_com_digito_errado`, `test_cliente_crud_and_m2m` e "vincular manda cliente, contato e a direção".*
 - [ ] Suítes verdes pelos scripts canônicos.

@@ -36,28 +36,30 @@ phases:
     name: "Review"
     prevc: "R"
     agent: "security-auditor"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [ci-verde]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "completed"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
     agent: "documentation-writer"
     status: "pending"
-lastUpdated: "2026-12-12T01:48:29.943Z"
+lastUpdated: "2026-12-22T13:30:00.000Z"
 ---
 
 # IA por contato na lista de contatos, com ativar/desativar todos e miniatura de imagem
+
+> **Conferência de 22/12/2026:** F0 a F6 e as correções do review estão na `dev` (merges `75d5234e`, `5987de87`, `ed176ea7`, `e643738b`, `26b386ce`, `b3ce38af`, `3159c5d0`, `562d8d6d`; betas 15 a 21). Falta só levar a produção, que é decisão do dono.
 
 Artefatos detalhados:
 - Plano completo: `.context/plans/bot-por-contato-e-miniatura/plano_completo_bot-por-contato-e-miniatura.md`

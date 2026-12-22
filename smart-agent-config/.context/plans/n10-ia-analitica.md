@@ -24,24 +24,24 @@ phases:
     name: "Planning"
     prevc: "P"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-r"
     name: "Review"
     prevc: "R"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "ai-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -50,6 +50,8 @@ phases:
 ---
 
 # Fase N10 — IA analítica no fluxo
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Depende de N8.5** (o texto analisado é o agregado do buffer).
 > **Paralelizável com N11** — esta é worker/`ia_engine`; aquela é infra e
@@ -88,8 +90,13 @@ de arquivo — só tipos e contagens.
 
 ## Definition of Done
 - [ ] `intent_detectado`/`entidades_extraidas` deixam de ser sempre vazios.
+  *Em 22/12: aberto: a gravação e a leitura existem (`atendimentos/analise.rs`); falta conferir com conversa real.*
 - [ ] Conversa nova ganha assunto e etiqueta sem intervenção.
+  *Em 22/12: aberto: regras com teste (`assunto_da_analise_usa_a_intencao_mais_confiante`, `casa_tag_da_intencao_com_nome_da_etiqueta`); falta conferir com conversa real.*
 - [ ] Contato completado sem sobrescrever o que humano preencheu.
 - [ ] PDF vira material treinado e responde na aba de teste.
-- [ ] Feedback com resposta correta gravado.
-- [ ] `cargo` + `pytest` (`ruff`/`mypy`) verdes; cobertura do `ia_engine` mantida.
+  *Em 22/12: aberto: a leitura do PDF tem teste (`test_le_pdf`); falta a resposta na aba de teste com PDF real.*
+- [x] Feedback com resposta correta gravado.
+  *Conferido em 22/12: teste `feedback_de_teste_grava_a_correcao_e_audita_sem_o_texto`.*
+- [x] `cargo` + `pytest` (`ruff`/`mypy`) verdes; cobertura do `ia_engine` mantida.
+  *Conferido em 22/12: CI da dev verde em `362ee935` (run 50976581498), com piso de cobertura.*

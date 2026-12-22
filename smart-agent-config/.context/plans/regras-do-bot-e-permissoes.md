@@ -24,24 +24,24 @@ phases:
     name: "Planning"
     prevc: "P"
     agent: "architect-specialist"
-    status: "pending"
+    status: "completed"
   - id: "phase-r"
     name: "Review"
     prevc: "R"
     agent: "security-auditor"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [rust-rapido, flutter-analise-testes]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
@@ -50,6 +50,8 @@ phases:
 ---
 
 # Regras do bot e permissões
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Este plano é só o delta.** N9, N10, N11 e N12 já cobrem mídia, chat, quadro,
 > ficha, IA analítica, conexões, whitelist, clientes, e-mail e cutover. O que
@@ -124,16 +126,21 @@ D6                       (por último: depende de D2 e do realtime do desktop, q
 
 ## Definition of Done
 
-- [ ] Existe papel somente-leitura, e ele **não** consegue escrever — provado por teste.
+- [x] Existe papel somente-leitura, e ele **não** consegue escrever — provado por teste.
+  *Conferido em 22/12: teste `viewer_nao_escreve_em_lugar_nenhum`.*
 - [ ] Nenhum usuário nasce com escopo de escrita por omissão.
+  *Em 22/12: aberto: o fallback por papel segue ligado até a decisão do dono (P18); teste `o_fallback_atual_ainda_da_escrita_a_quem_nao_e_admin`.*
 - [x] `confianca_resposta` gravada em toda resposta do bot.
 - [ ] Confiança abaixo do piso transfere **e atribui**, mesmo com o LLM dizendo o contrário.
-- [ ] Limiares editáveis por tenant.
+  *Em 22/12: aberto: o veto tem teste (`test_veto_transfere_abaixo_do_piso_mesmo_com_o_llm_confiante`); a atribuição depois do veto não foi comprovada ponta a ponta.*
+- [x] Limiares editáveis por tenant.
+  *Conferido em 22/12: `confianca_minima_transferencia` e `confianca_minima_automatica` gravados por tenant em `adapters/operacional.rs`.*
 - [x] Bot silenciável por instância e por conversa, **com caminho de volta**.
 - [x] Atendimento parado encerra sozinho, sem disparar pesquisa de satisfação
       (garantido pela estrutura: arquiva como `arquivado`, e o gatilho da
       pesquisa só age em `resolvido`).
-- [ ] O atendente é avisado do atendimento que recebeu, sem ver os dos outros.
+- [x] O atendente é avisado do atendimento que recebeu, sem ver os dos outros.
+  *Conferido em 22/12: `payload_da_atribuicao` dirige o aviso ao login do atendente; teste `sem_atribuicao_ou_sem_login_nao_ha_quem_avisar`.*
 - [x] Superusuário registra pagamento manual (já existia) e gere usuários
       (`AdminListUsers` / `AdminSetUserActive`, com recusa a bloquear o próprio
       acesso no servidor).

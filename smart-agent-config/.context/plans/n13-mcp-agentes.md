@@ -35,28 +35,30 @@ phases:
     name: "Review"
     prevc: "R"
     agent: "security-auditor"
-    status: "pending"
+    status: "completed"
   - id: "phase-e"
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "pending"
+    status: "completed"
     required_sensors: [tests-passing]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "in_progress"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
     agent: "documentation-writer"
     status: "pending"
-lastUpdated: "2026-09-09T22:28:51.807Z"
+lastUpdated: "2026-12-22T13:30:00.000Z"
 ---
 
 # Fase N13 — Módulo `mcp_server` (servidor MCP para agentes de IA)
+
+> **Conferência de 22/12/2026:** o andamento real está nos docs 36, 37 e 38 (pendências fechadas em 23/09); os `status: pending` das fases eram do molde original. As marcações abaixo foram conferidas no código em `362ee935`; o que ficou aberto traz o motivo.
 
 > **Independente de N10, N11 e N12** — o MCP projeta contratos que já existem.
 > **Exceção:** N13.3 altera rotas do `runtime_api` e **colide com N11**; entra
@@ -235,18 +237,30 @@ grava `user_id` com FK.
 ## Definition of Done
 
 - [ ] **O conector funciona sem colar configuração:** o usuário adiciona a URL no Claude, é levado ao login, consente e o agente passa a operar.
-- [ ] Um `staff` **não vê** `tenant:admin` na tela de consentimento.
-- [ ] Usuário rebaixado após conectar passa a operar com escopos **reduzidos** na renovação seguinte.
-- [ ] Desconectar no painel invalida o refresh na hora; o acesso em curso termina em ≤15 min — e esse número está escrito na tela.
+- [x] Um `staff` **não vê** `tenant:admin` na tela de consentimento.
+  *Conferido em 22/12: teste `staff_nao_enxerga_tenant_admin_para_marcar`.*
+- [x] Usuário rebaixado após conectar passa a operar com escopos **reduzidos** na renovação seguinte.
+  *Conferido em 22/12: teste `intersecao_encolhe_quando_o_usuario_e_rebaixado`; releitura no refresh em `oauth/mod.rs`.*
+- [x] Desconectar no painel invalida o refresh na hora; o acesso em curso termina em ≤15 min — e esse número está escrito na tela.
+  *Conferido em 22/12: testes `grant_revogado_sai_da_lista`, `janela_de_revogacao_arredonda_para_cima` e "devolve a janela de revogação vinda do servidor".*
 - [ ] **Um teste de recusa por obrigação da §4.6:** `redirect_uri` divergente, PKCE ausente, `code_verifier` errado, código reutilizado, código expirado, refresh reutilizado (derruba o grant), CIMD com `client_id` ≠ URL, CIMD apontando para IP privado.
-- [ ] Token de audiência alheia é **rejeitado** pelo `mcp_server`, e o token do cliente **não** aparece no metadata gRPC enviado ao `runtime_api`.
-- [ ] Um `manager` edita fluxo (hoje não consegue); um `viewer` **não** envia mensagem (hoje consegue).
-- [ ] Dois grants de escopos diferentes recebem `tools/list` diferentes, em ordem determinística e sem `cacheScope: "public"`.
+  *Em 22/12: aberto: há testes de PKCE, `redirect_uri` e IP privado; não confirmei um teste para cada uma das outras obrigações.*
+- [x] Token de audiência alheia é **rejeitado** pelo `mcp_server`, e o token do cliente **não** aparece no metadata gRPC enviado ao `runtime_api`.
+  *Conferido em 22/12: testes `test_token_de_audiencia_alheia_e_recusado` e `test_token_do_cliente_nao_vaza_para_o_backend`.*
+- [x] Um `manager` edita fluxo (hoje não consegue); um `viewer` **não** envia mensagem (hoje consegue).
+  *Conferido em 22/12: testes `manager_agora_edita_fluxo` e `viewer_nao_escreve_em_lugar_nenhum`.*
+- [x] Dois grants de escopos diferentes recebem `tools/list` diferentes, em ordem determinística e sem `cacheScope: "public"`.
+  *Conferido em 22/12: testes `test_dois_tokens_de_escopos_diferentes_recebem_listas_diferentes`, `test_lista_e_deterministica_entre_chamadas`, `test_nenhuma_tool_declara_cache_publico`.*
 - [ ] Nenhuma escrita irreversível sem confirmação — por `elicitation` quando o cliente a oferece, por argumento casado com o **nome** do alvo quando não.
+  *Em 22/12: aberto: a confirmação pelo nome tem teste (`test_toda_destrutiva_recusa_sem_confirmacao`); a parte de `elicitation` não foi comprovada.*
 - [ ] `dry_run` nunca escreve, provado contra o banco.
-- [ ] Container do `mcp_server` **não resolve** `postgres`/`data_postgres`, provado por teste.
+  *Em 22/12: aberto: provado contra o backend simulado (`test_dry_run_nao_executa_a_escrita`), não contra o banco.*
+- [x] Container do `mcp_server` **não resolve** `postgres`/`data_postgres`, provado por teste.
+  *Conferido em 22/12: teste `test_servico_de_dados_nao_resolve` (`test_isolamento_de_rede.py`).*
 - [ ] **Teste de aceitação:** um agente real, partindo de tenant vazio e do prompt *"configure um funil de vendas com 4 etapas e um departamento comercial"*, conclui sem intervenção humana.
+  *Em 22/12: aberto: exige um agente real em tenant vazio.*
 - [ ] `QueryAuditLog` responde "o que o agente do fulano fez ontem" com um único filtro.
+  *Em 22/12: aberto: o filtro de agentes existe e tem teste, mas não comprovei a consulta por usuário com um filtro só; teste `quem_nao_e_admin_ve_so_os_proprios_agentes`.*
 - [ ] `cargo` + `pytest` (`ruff`/`mypy`) + `flutter test` verdes; `caddy validate` verde e painel v1 intacto.
 
 ## Execution History
