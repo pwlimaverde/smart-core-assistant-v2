@@ -8,6 +8,7 @@ pub mod operacional;
 pub mod plans;
 pub mod quota;
 pub mod signup;
+pub mod sugestao_escrita;
 pub mod tenant;
 pub mod transferencia;
 pub mod treinamento;
@@ -29,6 +30,7 @@ pub use operacional::OperacionalStore;
 pub use plans::PlansStore;
 pub use quota::QuotaStore;
 pub use signup::{SignupIniciado, SignupStore, SlugIndisponivel, StatusSignup};
+pub use sugestao_escrita::SugestaoEscritaStore;
 pub use tenant::{ProgressoOnboarding, TenantStore};
 pub use transferencia::TransferenciaStore;
 pub use treinamento::{
@@ -68,6 +70,9 @@ pub use quota::MockQuotaStore;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use signup::MockSignupStore;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub use sugestao_escrita::MockSugestaoEscritaStore;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use tenant::MockTenantStore;

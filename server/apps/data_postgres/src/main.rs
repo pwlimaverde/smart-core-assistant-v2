@@ -104,6 +104,7 @@ mod encaminhamento;
 mod mcp_grants;
 mod onboarding;
 mod ports;
+mod sugestao_escrita;
 mod transferencia_rpc;
 mod uniao_rpc;
 
@@ -140,6 +141,8 @@ struct AppState {
     transferencia: std::sync::Arc<dyn ports::TransferenciaStore>,
     /// Junção de contatos (plano 47, F5).
     uniao: std::sync::Arc<dyn ports::UniaoStore>,
+    /// Preferência da sugestão de escrita (plano 46).
+    sugestao_escrita: std::sync::Arc<dyn ports::SugestaoEscritaStore>,
 }
 
 #[tokio::main]
@@ -318,6 +321,7 @@ async fn main() -> anyhow::Result<()> {
         vouchers: voucher_store,
         mcp_grants: mcp_grant_store,
         exclusao: std::sync::Arc::new(adapters::PgExclusaoStore::new(pool.clone())),
+        sugestao_escrita: std::sync::Arc::new(adapters::PgSugestaoEscritaStore::new(pool.clone())),
         uniao: std::sync::Arc::new(adapters::PgUniaoStore::new(
             pool.clone(),
             admin_pool.clone(),
@@ -2016,6 +2020,7 @@ async fn main() -> anyhow::Result<()> {
     // registro das decisões da IA.
     let server = transferencia_rpc::registrar_rotas(server, state.clone());
     let server = uniao_rpc::registrar_rotas(server, state.clone());
+    let server = sugestao_escrita::registrar_rotas(server, state.clone());
 
     tracing::info!("Servidor RPC configurado e pronto.");
 
