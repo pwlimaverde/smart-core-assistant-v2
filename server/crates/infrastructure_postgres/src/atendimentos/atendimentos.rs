@@ -1979,7 +1979,7 @@ pub async fn registrar_foto_do_contato(
         r#"WITH antes AS (
                SELECT id, foto_perfil
                  FROM oraculo_contato
-                WHERE tenant_id = $1 AND id = $2
+                WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL
                 FOR UPDATE
            )
            UPDATE oraculo_contato c

@@ -1196,7 +1196,9 @@ pub async fn enriquecer_contato_do_atendimento(
         r#"SELECT c.id, c.nome_contato, c.email
              FROM oraculo_atendimento a
              JOIN oraculo_contato c ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
-            WHERE a.tenant_id = $1 AND a.id = $2"#,
+                                   AND c.excluido_em IS NULL
+            WHERE a.tenant_id = $1 AND a.id = $2
+              FOR UPDATE OF c"#,
     )
     .bind(ctx.tenant_id)
     .bind(atendimento_id)
