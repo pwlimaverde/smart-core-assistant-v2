@@ -2,11 +2,13 @@ import 'package:api_client/api_client.dart' as proto;
 import 'package:api_client/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:tenant_module/src/features/contatos/data/datasources/contatos_datasources.dart';
 import 'package:tenant_module/src/features/contatos/data/repositories/contatos_repositories.dart';
 import 'package:tenant_module/src/features/contatos/domain/model/contato.dart';
 import 'package:tenant_module/src/features/contatos/domain/services/cadastro_de_contato.dart';
+import 'package:tenant_module/src/features/contatos/domain/services/juncao_de_contatos.dart';
 import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_usecases.dart';
 import 'package:tenant_module/src/features/contatos/presentation/controllers/contatos_controllers.dart';
 import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_contato.dart';
@@ -19,6 +21,8 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(proto.CreateMyContatoRequest());
+    registerFallbackValue(proto.PreverUniaoDeContatosRequest());
+    registerFallbackValue(proto.JuntarContatosRequest());
     registerFallbackValue(proto.UpdateMyContatoRequest());
     registerFallbackValue(proto.DefinirMyContatoAtivoRequest());
     registerFallbackValue(proto.ListMyContatosRequest());
@@ -559,6 +563,70 @@ void main() {
 
       expect(find.textContaining('Beto Exemplo'), findsOneWidget);
       expect(find.byKey(const ValueKey('numero-2')), findsOneWidget);
+    });
+
+    testWidgets('F5: número de outro contato oferece juntar os dois', (
+      tester,
+    ) async {
+      GetIt.instance.registerSingleton<JuncaoDeContatos>(
+        JuncaoDeContatos(
+          prever: PreverUniaoUsecase(
+            repository: PreverUniaoRepository(
+              datasource: PreverUniaoDatasource(client: client),
+            ),
+          ),
+          juntar: JuntarContatosUsecase(
+            repository: JuntarContatosRepository(
+              datasource: JuntarContatosDatasource(client: client),
+            ),
+          ),
+          listar: ListarUnioesUsecase(
+            repository: ListarUnioesRepository(
+              datasource: ListarUnioesDatasource(client: client),
+            ),
+          ),
+          desfazer: DesfazerUniaoUsecase(
+            repository: DesfazerUniaoRepository(
+              datasource: DesfazerUniaoDatasource(client: client),
+            ),
+          ),
+        ),
+      );
+      addTearDown(GetIt.instance.reset);
+      when(() => client.adicionarNumeroDoContato(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.NumerosDoContatoResponse(
+            outroContatoId: 9,
+            outroContatoNome: 'Beto Exemplo',
+          ),
+        ),
+      );
+      when(() => client.preverUniaoDeContatos(any())).thenAnswer(
+        (_) => respostaGrpc(proto.PreverUniaoDeContatosResponse(resumo: 'r')),
+      );
+      when(() => client.juntarContatos(any())).thenAnswer(
+        (_) => respostaGrpc(proto.JuntarContatosResponse(uniaoId: 5)),
+      );
+      final mudou = await montar(tester, editando: contato(numeros: dois));
+
+      await tester.tap(find.byKey(const ValueKey('adicionar-numero')));
+      await tester.pumpAndSettle();
+      await tester.enterText(campo('novo-numero'), '11 96666-0003');
+      await tester.tap(find.byKey(const ValueKey('confirmar-numero')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('juntar-com-o-dono')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirmar-juncao')));
+      await tester.pumpAndSettle();
+
+      final pedido =
+          verify(
+                () => client.preverUniaoDeContatos(captureAny()),
+              ).captured.first
+              as proto.PreverUniaoDeContatosRequest;
+      expect((pedido.principalId, pedido.unidoId), (1, 9));
+      // O cadastro aberto ficou velho: a janela fecha e a lista recarrega.
+      expect(mudou(), isTrue);
     });
 
     testWidgets('tornar principal manda só isso', (tester) async {
