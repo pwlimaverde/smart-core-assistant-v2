@@ -5,6 +5,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../errors/contatos_errors.dart';
 import '../model/contato.dart';
 import '../model/resultado_ia_em_lote.dart';
+import '../model/agenda.dart';
 import '../model/importacao.dart';
 import '../model/resultado_lista_branca.dart';
 import '../parameters/contatos_parameters.dart';
@@ -253,4 +254,103 @@ final class DesfazerImportacaoUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('desfazer importação de contatos', e, s);
+}
+
+/// B3 (plano 44) — listar conexões com agenda.
+final class ListarConexoesComAgendaUsecase
+    extends
+        UsecaseBaseCallData<
+          List<ConexaoComAgenda>,
+          List<ConexaoComAgenda>,
+          ListarConexoesComAgendaParameters,
+          ContatosError
+        > {
+  const ListarConexoesComAgendaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<ConexaoComAgenda>,
+    List<ConexaoComAgenda>,
+    ListarConexoesComAgendaParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('listar conexões com agenda', e, s);
+}
+
+/// B3 (plano 44) — sincronizar agenda.
+final class SincronizarAgendaUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoSincronizacaoAgenda,
+          ResultadoSincronizacaoAgenda,
+          SincronizarAgendaParameters,
+          ContatosError
+        > {
+  const SincronizarAgendaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoSincronizacaoAgenda,
+    ResultadoSincronizacaoAgenda,
+    SincronizarAgendaParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('sincronizar agenda', e, s);
+}
+
+/// B3 (plano 44) — contar agenda.
+final class ContarAgendaUsecase
+    extends
+        UsecaseBaseCallData<
+          ContagemAgenda,
+          ContagemAgenda,
+          ConexaoAgendaParameters,
+          ContatosError
+        > {
+  const ContarAgendaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ContagemAgenda,
+    ContagemAgenda,
+    ConexaoAgendaParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('contar agenda', e, s);
+}
+
+/// B3 (plano 44) — responder pergunta da agenda.
+final class ResponderPerguntaAgendaUsecase
+    extends
+        UsecaseBaseCallData<
+          bool,
+          bool,
+          ResponderPerguntaAgendaParameters,
+          ContatosError
+        > {
+  const ResponderPerguntaAgendaUsecase({required super.repository});
+
+  @override
+  ProcessData<bool, bool, ResponderPerguntaAgendaParameters, ContatosError>
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('responder pergunta da agenda', e, s);
 }

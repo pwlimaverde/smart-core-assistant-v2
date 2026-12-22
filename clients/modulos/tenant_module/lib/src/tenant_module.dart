@@ -16,6 +16,7 @@ import 'features/conexoes/presentation/routes/conexoes_routes.dart';
 import 'features/contatos/data/datasources/contatos_datasources.dart';
 import 'features/contatos/data/repositories/contatos_repositories.dart';
 import 'features/contatos/domain/usecases/contatos_usecases.dart';
+import 'features/contatos/domain/services/agenda_do_celular.dart';
 import 'features/contatos/presentation/routes/contatos_routes.dart';
 import 'features/versao/data/versao_datasource.dart';
 import 'features/versao/domain/versao_do_app.dart';
@@ -478,6 +479,35 @@ final class TenantModule extends AppModule {
       () => DesfazerImportacaoUsecase(
         repository: DesfazerImportacaoRepository(
           datasource: DesfazerImportacaoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    // B3 (plano 44) — a agenda do celular (tela de contatos e pareamento).
+    i.lazySingleton<AgendaDoCelular>(
+      () => AgendaDoCelular(
+        listar: ListarConexoesComAgendaUsecase(
+          repository: ListarConexoesComAgendaRepository(
+            datasource: ListarConexoesComAgendaDatasource(
+              client: _adminClient(),
+            ),
+          ),
+        ),
+        sincronizar: SincronizarAgendaUsecase(
+          repository: SincronizarAgendaRepository(
+            datasource: SincronizarAgendaDatasource(client: _adminClient()),
+          ),
+        ),
+        contar: ContarAgendaUsecase(
+          repository: ContarAgendaRepository(
+            datasource: ContarAgendaDatasource(client: _adminClient()),
+          ),
+        ),
+        responder: ResponderPerguntaAgendaUsecase(
+          repository: ResponderPerguntaAgendaRepository(
+            datasource: ResponderPerguntaAgendaDatasource(
+              client: _adminClient(),
+            ),
+          ),
         ),
       ),
     );

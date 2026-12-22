@@ -6,6 +6,7 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/model/resultado_ia_em_lote.dart';
+import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
 import '../../domain/parameters/contatos_parameters.dart';
@@ -129,11 +130,8 @@ final class ImportarArquivoRepository
   const ImportarArquivoRepository({required super.datasource});
 
   @override
-  ContatosError mapError(
-    Object e,
-    StackTrace s,
-    ImportarArquivoParameters p,
-  ) => _traduzir(e, 'importar arquivo de contatos');
+  ContatosError mapError(Object e, StackTrace s, ImportarArquivoParameters p) =>
+      _traduzir(e, 'importar arquivo de contatos');
 }
 
 final class ListarImportacoesRepository
@@ -168,4 +166,61 @@ final class DesfazerImportacaoRepository
     StackTrace s,
     DesfazerImportacaoParameters p,
   ) => _traduzir(e, 'desfazer importação de contatos');
+}
+
+final class ListarConexoesComAgendaRepository
+    extends
+        RepositoryBase<
+          List<ConexaoComAgenda>,
+          ListarConexoesComAgendaParameters,
+          ContatosError
+        > {
+  const ListarConexoesComAgendaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    ListarConexoesComAgendaParameters p,
+  ) => _traduzir(e, 'listar conexões com agenda');
+}
+
+final class SincronizarAgendaRepository
+    extends
+        RepositoryBase<
+          ResultadoSincronizacaoAgenda,
+          SincronizarAgendaParameters,
+          ContatosError
+        > {
+  const SincronizarAgendaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    SincronizarAgendaParameters p,
+  ) => _traduzir(e, 'sincronizar agenda');
+}
+
+final class ContarAgendaRepository
+    extends
+        RepositoryBase<ContagemAgenda, ConexaoAgendaParameters, ContatosError> {
+  const ContarAgendaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, ConexaoAgendaParameters p) =>
+      _traduzir(e, 'contar agenda');
+}
+
+final class ResponderPerguntaAgendaRepository
+    extends
+        RepositoryBase<bool, ResponderPerguntaAgendaParameters, ContatosError> {
+  const ResponderPerguntaAgendaRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(
+    Object e,
+    StackTrace s,
+    ResponderPerguntaAgendaParameters p,
+  ) => _traduzir(e, 'responder pergunta da agenda');
 }

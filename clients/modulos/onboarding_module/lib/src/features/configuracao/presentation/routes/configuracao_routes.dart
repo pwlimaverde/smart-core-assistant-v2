@@ -26,6 +26,10 @@ final class ConexaoWhatsappRoute extends GetItModule {
         criar: inject<CriarConexaoUsecase>(),
         estado: inject<EstadoConexaoUsecase>(),
         progresso: inject<ProgressoUsecase>(),
+        responderAgenda:
+            GetIt.instance.isRegistered<ResponderPerguntaAgendaUsecase>()
+            ? inject<ResponderPerguntaAgendaUsecase>()
+            : null,
       ),
     );
   }

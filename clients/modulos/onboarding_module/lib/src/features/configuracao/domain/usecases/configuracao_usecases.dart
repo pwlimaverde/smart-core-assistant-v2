@@ -160,3 +160,24 @@ final class ConsultarProgressoUsecase
   ConfiguracaoError onUnexpected(Object e, StackTrace s) =>
       _inesperado('consultar progresso', e, s);
 }
+
+/// B3 (plano 44) — a resposta da pergunta da agenda no pareamento.
+final class ResponderPerguntaAgendaUsecase
+    extends
+        UsecaseBaseCallData<
+          bool,
+          bool,
+          ResponderPerguntaAgendaParameters,
+          ConfiguracaoError
+        > {
+  const ResponderPerguntaAgendaUsecase({required super.repository});
+
+  @override
+  ProcessData<bool, bool, ResponderPerguntaAgendaParameters, ConfiguracaoError>
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ConfiguracaoError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('responder pergunta da agenda', e, s);
+}

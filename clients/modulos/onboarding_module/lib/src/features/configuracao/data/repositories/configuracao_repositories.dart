@@ -123,3 +123,20 @@ final class ConsultarProgressoRepository
   ConfiguracaoError mapError(Object e, StackTrace s, NoParams p) =>
       _traduzir(e, 'consultar progresso');
 }
+
+final class ResponderPerguntaAgendaRepository
+    extends
+        RepositoryBase<
+          bool,
+          ResponderPerguntaAgendaParameters,
+          ConfiguracaoError
+        > {
+  const ResponderPerguntaAgendaRepository({required super.datasource});
+
+  @override
+  ConfiguracaoError mapError(
+    Object e,
+    StackTrace s,
+    ResponderPerguntaAgendaParameters p,
+  ) => _traduzir(e, 'responder pergunta da agenda');
+}

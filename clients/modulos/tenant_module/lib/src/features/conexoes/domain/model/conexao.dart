@@ -129,7 +129,15 @@ class EstadoPareamento {
   final String estado;
   final String qrCode;
 
-  const EstadoPareamento({required this.estado, required this.qrCode});
+  /// B3 (plano 44) — conectada, com agenda e sem resposta à pergunta
+  /// "Deseja sincronizar os contatos do celular?".
+  final bool agendaPerguntaPendente;
+
+  const EstadoPareamento({
+    required this.estado,
+    required this.qrCode,
+    this.agendaPerguntaPendente = false,
+  });
 
   bool get conectado => estado == 'connected';
 

@@ -95,6 +95,14 @@ final class OnboardingModule extends AppModule {
         ),
       ),
     );
+    // B3 (plano 44) — a resposta da pergunta da agenda no pareamento.
+    i.lazySingleton<ResponderPerguntaAgendaUsecase>(
+      () => ResponderPerguntaAgendaUsecase(
+        repository: ResponderPerguntaAgendaRepository(
+          datasource: ResponderPerguntaAgendaDatasource(client: _admin()),
+        ),
+      ),
+    );
     i.lazySingleton<CriarDepartamentoUsecase>(
       () => CriarDepartamentoUsecase(
         repository: CriarDepartamentoRepository(

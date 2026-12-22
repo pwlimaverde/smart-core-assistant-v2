@@ -40,7 +40,11 @@ final class EstadoConexaoDatasource
     final resp = await _client.getMyWhatsappInstanceStatus(
       GetMyWhatsappInstanceStatusRequest(id: parameters.id),
     );
-    return EstadoConexao(estado: resp.connectionState, qrCode: resp.qrCode);
+    return EstadoConexao(
+      estado: resp.connectionState,
+      qrCode: resp.qrCode,
+      agendaPerguntaPendente: resp.agendaPerguntaPendente,
+    );
   }
 }
 
@@ -120,5 +124,26 @@ final class ProgressoDatasource
       ),
     );
     return ProgressoOnboarding(passo: resp.passo, concluido: resp.concluido);
+  }
+}
+
+/// B3 (plano 44) — grava a resposta da pergunta da agenda. O onboarding não
+/// espera a agenda: com "Sim", a sincronização fica pendente na tela de
+/// contatos.
+final class ResponderPerguntaAgendaDatasource
+    implements Datasource<bool, ResponderPerguntaAgendaParameters> {
+  final AdminServiceClient _client;
+
+  const ResponderPerguntaAgendaDatasource({required this._client});
+
+  @override
+  Future<bool> call(ResponderPerguntaAgendaParameters parameters) async {
+    final resp = await _client.responderPerguntaDaAgenda(
+      ResponderPerguntaDaAgendaRequest(
+        instanceId: parameters.id,
+        sincronizar: parameters.sincronizar,
+      ),
+    );
+    return resp.alterado;
   }
 }

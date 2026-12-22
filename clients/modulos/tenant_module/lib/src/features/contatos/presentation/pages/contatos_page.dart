@@ -8,13 +8,16 @@ import '../../../../shared/permissoes.dart';
 import '../../../../shared/exclusao.dart';
 import '../../../../shared/widgets/tenant_drawer.dart';
 import '../../domain/errors/contatos_errors.dart';
+import '../../domain/model/agenda.dart';
 import '../../domain/model/contato.dart';
+import '../../domain/services/agenda_do_celular.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
 import '../widgets/dialogo_importacoes.dart';
 import '../widgets/dialogo_importar_arquivo.dart';
 import '../widgets/dialogo_lista_branca.dart';
+import '../widgets/dialogo_sincronizar_agenda.dart';
 
 /// Contatos do tenant — quem fala com a empresa pelo WhatsApp.
 ///
@@ -37,11 +40,96 @@ class _ContatosPageState extends State<ContatosPage> {
   final _busca = TextEditingController();
   Timer? _debounce;
 
+  /// B3 (plano 44) — a agenda do celular, quando registrada e a sessão pode
+  /// importar (`operacional:admin`).
+  AgendaDoCelular? _agenda;
+  List<ConexaoComAgenda> _conexoes = const [];
+
   @override
   void initState() {
     super.initState();
     _controller = inject<ContatosController>();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _controller.carregar());
+    if (GetIt.instance.isRegistered<AgendaDoCelular>() &&
+        sessaoPodeAlterar('/tenant/contatos/importar')) {
+      _agenda = inject<AgendaDoCelular>();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _controller.carregar();
+      unawaited(_carregarConexoes());
+    });
+  }
+
+  /// B3 — as conexões com o estado da agenda (botão e faixa). Best-effort:
+  /// sem elas, a tela segue sem o botão.
+  Future<void> _carregarConexoes() async {
+    final agenda = _agenda;
+    if (agenda == null) return;
+    final res = await agenda.conexoes();
+    if (!mounted) return;
+    if (res case Success(:final value)) {
+      setState(() => _conexoes = value.where((c) => c.disponivel).toList());
+    }
+  }
+
+  /// B3 — "Sincronizar contatos" (gatilho `botao`).
+  Future<void> _sincronizarPeloBotao() async {
+    final agenda = _agenda;
+    if (agenda == null) return;
+    final conectadas = _conexoes.where((c) => c.conectada).toList();
+    if (conectadas.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nenhuma conexão com agenda está conectada agora. Conecte o '
+            'WhatsApp na tela Conexões e tente de novo.',
+          ),
+        ),
+      );
+      return;
+    }
+    final aplicou = await abrirSincronizacaoDaAgenda(
+      context,
+      agenda: agenda,
+      conexoes: conectadas,
+      gatilho: 'botao',
+    );
+    if (aplicou) await _controller.carregar();
+    await _carregarConexoes();
+  }
+
+  /// B3 — a faixa "Sincronização pendente — revisar": faz a pergunta (se
+  /// ainda não respondida) ou abre a sincronização do pareamento.
+  Future<void> _revisarPendencia(ConexaoComAgenda conexao) async {
+    final agenda = _agenda;
+    if (agenda == null) return;
+    var sincronizar = conexao.sincronizacaoPendente;
+    if (conexao.perguntaPendente) {
+      final resposta = await perguntarSincronizarAgenda(context);
+      if (resposta == null || !mounted) return;
+      final res = await agenda.responderPergunta(
+        instanceId: conexao.id,
+        sincronizar: resposta,
+      );
+      if (!mounted) return;
+      if (res case Failure(:final error)) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+        return;
+      }
+      sincronizar = resposta;
+    }
+    if (sincronizar && mounted) {
+      final aplicou = await abrirSincronizacaoDaAgenda(
+        context,
+        agenda: agenda,
+        conexoes: [conexao],
+        gatilho: 'pareamento',
+        aguardarAgenda: true,
+      );
+      if (aplicou) await _controller.carregar();
+    }
+    await _carregarConexoes();
   }
 
   @override
@@ -67,6 +155,15 @@ class _ContatosPageState extends State<ContatosPage> {
       title: 'Contatos',
       drawer: const TenantDrawer(),
       actions: [
+        // B3 (plano 44) — sincronizar com a agenda do celular, para quem
+        // administra e tem conexão com agenda.
+        if (_agenda != null && _conexoes.isNotEmpty)
+          IconButton(
+            key: const ValueKey('sincronizar-contatos'),
+            icon: const Icon(Icons.sync),
+            tooltip: 'Sincronizar contatos. $textoDoLimiteDaAgenda',
+            onPressed: _sincronizarPeloBotao,
+          ),
         // D2 (plano 44) — importar arquivo .vcf/.csv e o histórico de lotes.
         // Importar contatos de terceiros em massa é do administrador.
         if (sessaoPodeAlterar('/tenant/contatos/importar')) ...[
@@ -126,6 +223,17 @@ class _ContatosPageState extends State<ContatosPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // B3 (plano 44) — pendência da agenda depois do pareamento.
+            for (final c in _conexoes.where(
+              (c) => c.perguntaPendente || c.sincronizacaoPendente,
+            )) ...[
+              _FaixaDaAgenda(
+                key: ValueKey('faixa-agenda-${c.id}'),
+                conexao: c,
+                aoRevisar: () => _revisarPendencia(c),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             TextField(
               controller: _busca,
               onChanged: _aoDigitar,
@@ -255,8 +363,9 @@ class _LinhaContato extends StatelessWidget {
                     if (item.telefone.isNotEmpty) item.telefone,
                     if (item.email.isNotEmpty) item.email,
                   ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: muted),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],
             ),
@@ -273,8 +382,9 @@ class _LinhaContato extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Text(
             _quando(item.ultimaInteracao),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: muted),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: muted),
           ),
           const SizedBox(width: AppSpacing.sm),
           _InterruptorDeIa(item: item, controller: controller),
@@ -325,6 +435,54 @@ class _LinhaContato extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// B3 (plano 44) — "Sincronização pendente — revisar".
+class _FaixaDaAgenda extends StatelessWidget {
+  final ConexaoComAgenda conexao;
+  final VoidCallback aoRevisar;
+
+  const _FaixaDaAgenda({
+    super.key,
+    required this.conexao,
+    required this.aoRevisar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cor = context.colors.warning;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: cor.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: cor.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.sync_problem, color: cor),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              conexao.perguntaPendente
+                  ? 'Sincronização pendente — a conexão "${conexao.nome}" '
+                        'pergunta se deseja sincronizar os contatos do celular.'
+                  : 'Sincronização pendente — revisar os contatos do celular '
+                        'da conexão "${conexao.nome}".',
+            ),
+          ),
+          TextButton(
+            key: ValueKey('revisar-agenda-${conexao.id}'),
+            onPressed: aoRevisar,
+            child: const Text('Revisar'),
+          ),
         ],
       ),
     );

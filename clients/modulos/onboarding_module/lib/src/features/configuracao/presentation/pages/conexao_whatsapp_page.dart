@@ -32,6 +32,9 @@ class _ConexaoWhatsappPageState extends State<ConexaoWhatsappPage> {
 
   Timer? _poll;
   bool _criando = false;
+
+  /// Um segundo toque durante a gravação avançaria o roteiro duas vezes.
+  bool _respondendoAgenda = false;
   String? _erro;
 
   @override
@@ -109,7 +112,29 @@ class _ConexaoWhatsappPageState extends State<ConexaoWhatsappPage> {
           final conectado =
               state is SuccessState<EstadoConexao> && state.data.conectado;
           if (conectado) {
-            return _Conectado(onContinuar: _avancar);
+            return _Conectado(
+              onContinuar: _avancar,
+              // B3 (plano 44) — a pergunta da agenda. O roteiro não espera a
+              // agenda: grava a resposta e segue; com "Sim", a sincronização
+              // fica pendente na tela de contatos.
+              perguntaDaAgenda: _controller.perguntaDaAgendaPendente,
+              onResponderAgenda: (sincronizar) async {
+                if (_respondendoAgenda) return;
+                _respondendoAgenda = true;
+                await _controller.responderAgenda(sincronizar);
+                if (sincronizar && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Combinado: a sincronização ficou pendente na tela de '
+                        'Contatos, para você revisar quando a agenda chegar.',
+                      ),
+                    ),
+                  );
+                }
+                await _avancar();
+              },
+            );
           }
 
           final qr = state is SuccessState<EstadoConexao>
@@ -281,12 +306,19 @@ class _Qr extends StatelessWidget {
 
 class _Conectado extends StatelessWidget {
   final VoidCallback onContinuar;
+  final bool perguntaDaAgenda;
+  final Future<void> Function(bool sincronizar)? onResponderAgenda;
 
-  const _Conectado({required this.onContinuar});
+  const _Conectado({
+    required this.onContinuar,
+    this.perguntaDaAgenda = false,
+    this.onResponderAgenda,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final responder = onResponderAgenda;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -300,7 +332,36 @@ class _Conectado extends StatelessWidget {
           ).textTheme.bodyMedium?.copyWith(color: colors.fgMuted),
         ),
         const SizedBox(height: AppSpacing.lg),
-        PrimaryButton(label: 'Continuar', onPressed: onContinuar),
+        if (perguntaDaAgenda && responder != null) ...[
+          Text(
+            'Deseja sincronizar os contatos do celular?',
+            key: const ValueKey('onboarding-pergunta-agenda'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Traz nome e número da agenda que o WhatsApp sincronizou. Você '
+            'revisa uma prévia na tela de Contatos antes de gravar.',
+            textAlign: TextAlign.center,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.fgMuted),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          PrimaryButton(
+            key: const ValueKey('onboarding-agenda-sim'),
+            label: 'Sim, sincronizar',
+            onPressed: () => responder(true),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton(
+            key: const ValueKey('onboarding-agenda-agora-nao'),
+            onPressed: () => responder(false),
+            child: const Text('Agora não'),
+          ),
+        ] else
+          PrimaryButton(label: 'Continuar', onPressed: onContinuar),
       ],
     );
   }

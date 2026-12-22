@@ -101,7 +101,11 @@ final class EstadoPareamentoDatasource
     final resp = await _client.getMyWhatsappInstanceStatus(
       proto.GetMyWhatsappInstanceStatusRequest(id: parameters.id),
     );
-    return EstadoPareamento(estado: resp.connectionState, qrCode: resp.qrCode);
+    return EstadoPareamento(
+      estado: resp.connectionState,
+      qrCode: resp.qrCode,
+      agendaPerguntaPendente: resp.agendaPerguntaPendente,
+    );
   }
 }
 
