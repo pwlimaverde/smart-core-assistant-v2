@@ -4,10 +4,13 @@ import 'package:meta/meta.dart';
 /// de novo.
 const maximoDeDestinos = 5;
 
+/// Mensagens por encaminhamento. O servidor confere de novo.
+const maximoDeMensagens = 30;
+
 /// Limite de caracteres da legenda no WhatsApp.
 const maximoDaLegenda = 1024;
 
-/// Atendimento em aberto que pode receber a mídia.
+/// Atendimento em aberto que pode receber as mensagens.
 ///
 /// Nome, telefone e foto são dado pessoal: exibir, nunca logar.
 @immutable
@@ -60,8 +63,9 @@ final class ResultadoDoEncaminhamento {
   final int atendimentoId;
   final bool aceito;
 
-  /// Mensagem criada no atendimento de destino; 0 quando recusado.
-  final int mensagemId;
+  /// Mensagens criadas no atendimento de destino, na ordem de saída; vazio
+  /// quando recusado.
+  final List<int> mensagemIds;
 
   /// Por que foi recusado, pronto para a tela.
   final String motivo;
@@ -69,7 +73,7 @@ final class ResultadoDoEncaminhamento {
   const ResultadoDoEncaminhamento({
     required this.atendimentoId,
     required this.aceito,
-    this.mensagemId = 0,
+    this.mensagemIds = const [],
     this.motivo = '',
   });
 }

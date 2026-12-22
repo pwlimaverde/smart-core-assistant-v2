@@ -124,7 +124,7 @@ final class MensagemThread {
   /// P8 — quem reagiu a esta mensagem, e com quê. Vazio na imensa maioria.
   final List<ReacaoDaMensagem> reacoes;
 
-  /// Mídia encaminhada de outro atendimento: a bolha mostra o selo.
+  /// Mensagem encaminhada de outro atendimento: a bolha mostra o selo.
   final bool encaminhada;
 
   /// P8 — o que não cabe em [conteudo]: alternativas da enquete, itens da
@@ -172,13 +172,31 @@ final class MensagemThread {
     return texto;
   }
 
-  /// Dá para encaminhar: tem arquivo vivo e já existe no servidor (id > 0).
-  /// Figurinha não é mídia encaminhável.
-  bool get podeEncaminhar =>
-      id > 0 &&
-      (midia?.urlAssinada.isNotEmpty ?? false) &&
-      tipo != 'sticker' &&
-      tipo != 'stickerMessage';
+  /// Dá para encaminhar: já existe no servidor (id > 0) e é texto ou tem
+  /// arquivo vivo de um tipo que o WhatsApp aceita. O servidor confere de novo.
+  bool get podeEncaminhar {
+    if (id <= 0) return false;
+    final anexo = midia;
+    if (anexo == null) {
+      return _tiposDeTexto.contains(tipo) && conteudo.trim().isNotEmpty;
+    }
+    if (tipo == 'sticker' || tipo == 'stickerMessage') return false;
+    final mimetype = anexo.mimetype.split(';').first.trim().toLowerCase();
+    if (anexo.urlAssinada.isEmpty || mimetype.isEmpty) return false;
+    if (mimetype.startsWith('image/')) {
+      return const {'image/jpeg', 'image/png', 'image/webp'}.contains(mimetype);
+    }
+    return !mimetype.startsWith('video/') || mimetype == 'video/mp4';
+  }
+
+  /// O que a conversa grava para texto puro: o app, a ingestão e os nomes do
+  /// WhatsApp.
+  static const _tiposDeTexto = {
+    'texto',
+    'text',
+    'conversation',
+    'extendedTextMessage',
+  };
 
   /// P8 — as alternativas da enquete, na ordem em que o autor as escreveu.
   List<String> get opcoesDaEnquete =>

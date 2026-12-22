@@ -20,13 +20,14 @@ MensagemThread _documento({
   String remetente = 'cliente',
   String conteudo = 'tabela.pdf',
   bool encaminhada = false,
+  DateTime? quando,
 }) => MensagemThread(
   id: 9,
   atendimentoId: 7,
   tipo: 'documentMessage',
   conteudo: conteudo,
   remetente: remetente,
-  timestamp: DateTime(2026, 8, 1),
+  timestamp: quando ?? DateTime(2026, 8, 1),
   statusEnvio: 'sent',
   encaminhada: encaminhada,
   midia: const MidiaMensagem(
@@ -36,6 +37,21 @@ MensagemThread _documento({
     nomeArquivo: 'tabela.pdf',
     tamanhoBytes: 2048,
   ),
+);
+
+MensagemThread _texto(
+  int id,
+  String conteudo, {
+  required int minuto,
+  String tipo = 'texto',
+}) => MensagemThread(
+  id: id,
+  atendimentoId: 7,
+  tipo: tipo,
+  conteudo: conteudo,
+  remetente: 'atendente',
+  timestamp: DateTime(2026, 8, 1, 10, minuto),
+  statusEnvio: 'sent',
 );
 
 List<DestinoDeEncaminhamento> _destinos(int quantos) => [
@@ -77,7 +93,7 @@ void main() {
       ..registerSingleton<DefinirBotDaConversaUsecase>(u.definirBot)
       ..registerSingleton<DefinirValorCampoUsecase>(u.definirValorCampo)
       ..registerSingleton<ListarDestinosEncaminhamentoUsecase>(u.destinos)
-      ..registerSingleton<EncaminharMidiaUsecase>(u.encaminhar);
+      ..registerSingleton<EncaminharMensagensUsecase>(u.encaminhar);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -107,7 +123,7 @@ void main() {
   /// Solta a conversa e deixa vencer o acompanhamento da entrega.
   Future<void> desmontar(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(VigiaDeEncaminhamento.duracao);
+    await tester.pump(VigiaDeEncaminhamento.duracao * 2);
   }
 
   testWidgets('escolhe dois destinos, confirma e avisa', (tester) async {
@@ -125,7 +141,7 @@ void main() {
     expect(find.text('Encaminhar mídia'), findsNothing);
     expect(find.text('Encaminhando para 2 atendimentos'), findsOneWidget);
     expect(gateway.encaminhamentos.single.atendimentoIds, [1, 2]);
-    expect(gateway.encaminhamentos.single.mensagemId, 9);
+    expect(gateway.encaminhamentos.single.mensagemIds, [9]);
     expect(gateway.encaminhamentos.single.legenda, isEmpty);
     expect(gateway.encaminhamentos.single.actionId, isNotEmpty);
     await desmontar(tester);
@@ -174,7 +190,7 @@ void main() {
         ResultadoDoEncaminhamento(
           atendimentoId: id,
           aceito: id == 1,
-          mensagemId: id == 1 ? 71 : 0,
+          mensagemIds: [if (id == 1) 71],
           motivo: id == 1 ? '' : 'O atendimento já foi encerrado',
         ),
     ];
@@ -235,6 +251,140 @@ void main() {
     expect(find.widgetWithText(TextField, 'Tabela nova'), findsOneWidget);
     expect(find.textContaining('enviado por um cliente'), findsNothing);
     await desmontar(tester);
+  });
+
+  group('seleção de várias mensagens', () {
+    setUp(() {
+      gateway.thread = [
+        _texto(8, 'Segue a tabela', minuto: 1),
+        _documento(quando: DateTime(2026, 8, 1, 10, 2)),
+        _texto(10, 'Qualquer dúvida, chame', minuto: 3),
+        // Figurinha: aparece, mas não pode ser marcada.
+        _texto(11, 'figurinha', minuto: 4, tipo: 'stickerMessage'),
+      ];
+    });
+
+    Future<void> selecionar(WidgetTester tester, String texto) async {
+      await tester.tap(find.text(texto), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Selecionar'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> escolher(WidgetTester tester, int id) async {
+      await tester.tap(find.byKey(ValueKey('escolher-$id')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('texto e mídia saem juntos, na ordem da conversa', (
+      tester,
+    ) async {
+      await montar(tester);
+      await selecionar(tester, 'Qualquer dúvida, chame');
+      expect(find.text('1 selecionada'), findsOneWidget);
+      // Clicar na própria bolha também marca.
+      await tester.tap(find.text('Segue a tabela'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      await escolher(tester, 9);
+      expect(find.text('3 selecionadas'), findsOneWidget);
+      final figurinha = tester.widget<Checkbox>(
+        find.byKey(const ValueKey('escolher-11')),
+      );
+      expect(figurinha.onChanged, isNull);
+
+      await tester.tap(find.text('Encaminhar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Encaminhar 3 mensagens'), findsOneWidget);
+      expect(find.text('2 textos, 1 documento'), findsOneWidget);
+      expect(find.text('Legenda (opcional)'), findsNothing);
+      await marcar(tester, 1);
+      await marcar(tester, 2);
+      await tester.tap(find.text('Encaminhar para 2 atendimentos'));
+      await tester.pumpAndSettle();
+
+      final pedido = gateway.encaminhamentos.single;
+      expect(pedido.mensagemIds, [8, 9, 10]);
+      expect(pedido.atendimentoIds, [1, 2]);
+      expect(pedido.legenda, isNull);
+      expect(
+        find.text('Encaminhando 3 mensagens para 2 atendimentos'),
+        findsOneWidget,
+      );
+      expect(find.byType(Checkbox), findsNothing);
+      await desmontar(tester);
+    });
+
+    testWidgets('desistir do diálogo mantém a escolha; o X a limpa', (
+      tester,
+    ) async {
+      await montar(tester);
+      await selecionar(tester, 'Segue a tabela');
+      await escolher(tester, 9);
+      await tester.tap(find.text('Encaminhar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selecionadas'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Cancelar seleção'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsNothing);
+      expect(gateway.encaminhamentos, isEmpty);
+      await desmontar(tester);
+    });
+
+    testWidgets('uma mídia só, pela seleção, ainda aceita legenda', (
+      tester,
+    ) async {
+      await montar(tester);
+      await selecionar(tester, 'Segue a tabela');
+      await escolher(tester, 8);
+      expect(find.text('0 selecionadas'), findsOneWidget);
+      await escolher(tester, 9);
+      await tester.tap(find.text('Encaminhar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Encaminhar mídia'), findsOneWidget);
+      expect(find.text('Legenda (opcional)'), findsOneWidget);
+      await desmontar(tester);
+    });
+
+    testWidgets('um texto vai direto pelo menu, sem atalho na bolha', (
+      tester,
+    ) async {
+      gateway.thread = [_texto(8, 'Segue a tabela', minuto: 1)];
+      await montar(tester);
+      expect(find.byTooltip('Encaminhar'), findsNothing);
+      await tester.tap(find.text('Segue a tabela'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Encaminhar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Encaminhar mensagem'), findsOneWidget);
+      await marcar(tester, 1);
+      await tester.tap(find.text('Encaminhar para 1 atendimento'));
+      await tester.pumpAndSettle();
+      expect(gateway.encaminhamentos.single.mensagemIds, [8]);
+      expect(gateway.encaminhamentos.single.legenda, isNull);
+      await desmontar(tester);
+    });
+
+    testWidgets('trava na trigésima mensagem', (tester) async {
+      gateway.thread = [
+        for (var i = 1; i <= 31; i++) _texto(i, 'm$i', minuto: i),
+      ];
+      await montar(tester);
+      tester.view.physicalSize = const Size(1400, 3000);
+      await tester.pumpAndSettle();
+      await selecionar(tester, 'm1');
+      for (var i = 2; i <= 31; i++) {
+        await escolher(tester, i);
+      }
+      expect(find.text('30 selecionadas'), findsOneWidget);
+      expect(
+        find.text('Selecione no máximo 30 mensagens por vez.'),
+        findsOneWidget,
+      );
+      await desmontar(tester);
+    });
   });
 
   testWidgets('quem só lê não vê a ação', (tester) async {

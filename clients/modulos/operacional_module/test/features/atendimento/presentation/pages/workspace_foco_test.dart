@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,7 +45,9 @@ void main() {
       ..registerSingleton<AlternarEtiquetaUsecase>(u.alternarEtiqueta)
       ..registerSingleton<CriarNotaUsecase>(u.criarNota)
       ..registerSingleton<DefinirBotDaConversaUsecase>(u.definirBot)
-      ..registerSingleton<DefinirValorCampoUsecase>(u.definirValorCampo);
+      ..registerSingleton<DefinirValorCampoUsecase>(u.definirValorCampo)
+      ..registerSingleton<ListarDestinosEncaminhamentoUsecase>(u.destinos)
+      ..registerSingleton<EncaminharMensagensUsecase>(u.encaminhar);
   }
 
   late FakeAtendimentoGateway gatewayAtual;
@@ -230,6 +233,31 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(MiniBarraDaConversa), findsOneWidget);
+  });
+
+  testWidgets('Esc cancela a seleção de mensagens antes de mexer no foco', (
+    tester,
+  ) async {
+    await abrirOQuadro(tester);
+    gatewayAtual.thread = [
+      mensagemDeTeste(id: 1, conteudo: 'olá', timestamp: DateTime(2026)),
+    ];
+    await abrirACoversa(tester);
+    await tester.tap(find.text('olá'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Selecionar'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selecionada'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('1 selecionada'), findsNothing);
+    // As informações continuam abertas: foi só a seleção.
+    expect(find.byType(PainelFicha), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PainelFicha), findsNothing);
   });
 
   testWidgets('os modos de foco trocam pelo seletor e por Alt+1/2/3', (

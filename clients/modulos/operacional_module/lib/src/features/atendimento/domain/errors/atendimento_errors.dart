@@ -539,7 +539,7 @@ final class EnviarMidiaInesperado extends EnviarMidiaError
     : super('Não foi possível enviar o arquivo. Tente novamente.');
 }
 
-/// Erros do encaminhamento de mídia: a lista de destinos e o envio falham pelos
+/// Erros do encaminhamento: a lista de destinos e o envio falham pelos
 /// mesmos motivos e aparecem no mesmo diálogo.
 sealed class EncaminhamentoError extends AppError {
   const EncaminhamentoError(super.message);
@@ -548,7 +548,7 @@ sealed class EncaminhamentoError extends AppError {
 final class EncaminhamentoAcessoNegado extends EncaminhamentoError
     with UnauthorizedFailure {
   const EncaminhamentoAcessoNegado()
-    : super('Você não tem permissão para encaminhar esta mídia.');
+    : super('Você não tem permissão para encaminhar mensagens.');
 }
 
 final class EncaminhamentoSessaoExpirada extends EncaminhamentoError
@@ -559,7 +559,7 @@ final class EncaminhamentoSessaoExpirada extends EncaminhamentoError
 
 final class EncaminhamentoRecusado extends EncaminhamentoError {
   const EncaminhamentoRecusado(String? detalhe)
-    : super(detalhe ?? 'Esta mídia não pode ser encaminhada.');
+    : super(detalhe ?? 'Esta mensagem não pode ser encaminhada.');
 }
 
 final class EncaminhamentoIndisponivel extends EncaminhamentoError

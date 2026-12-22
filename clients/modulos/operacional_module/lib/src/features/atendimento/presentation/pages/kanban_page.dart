@@ -108,6 +108,10 @@ class _KanbanPageState extends State<KanbanPage> {
   /// O painel de informações do atendimento aberto, à direita da conversa.
   final _detalhes = ValueNotifier<bool>(false);
 
+  /// A conversa está escolhendo mensagens: o `Esc` cancela a escolha antes de
+  /// mexer no foco.
+  final _selecao = SelecaoDaConversa();
+
   /// O último quadro carregado: durante um recarregamento o estado passa por
   /// "carregando", e o painel da conversa não deve perder o cartão nesse meio.
   KanbanViewModel? _ultimoQuadro;
@@ -252,6 +256,10 @@ class _KanbanPageState extends State<KanbanPage> {
     }
 
     if (tecla == LogicalKeyboardKey.escape) {
+      if (_selecao.cancelar case final cancelar?) {
+        cancelar();
+        return true;
+      }
       if (_detalhes.value) {
         _detalhes.value = false;
         return true;
@@ -554,6 +562,7 @@ class _KanbanPageState extends State<KanbanPage> {
       atendimentoId: aberta,
       aoFechar: _fechar,
       detalhesAbertos: _detalhes,
+      selecao: _selecao,
       noQuadro: _noQuadro(aberta),
       aoAbrirConversa: (id) {
         if (mounted) _abrir(id);

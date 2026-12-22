@@ -266,20 +266,21 @@ abstract interface class AtendimentoGateway {
     int offset,
   });
 
-  /// Atendimentos em aberto que podem receber a mídia de [mensagemId].
+  /// Atendimentos em aberto que podem receber a mensagem [mensagemId].
   Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
     required int mensagemId,
     String busca,
   });
 
-  /// Encaminha a mídia de [mensagemId]; devolve o resultado de cada destino.
+  /// Encaminha as mensagens de uma conversa, na ordem dela; devolve o resultado
+  /// de cada destino. [legenda] só vale para uma mídia e troca a original.
   ///
   /// O arquivo é copiado no servidor: nada desce nem sobe por aqui.
-  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
-    required int mensagemId,
+  Future<List<ResultadoDoEncaminhamento>> encaminharMensagens({
+    required List<int> mensagemIds,
     required List<int> atendimentoIds,
     required String actionId,
-    String legenda,
+    String? legenda,
   });
 
   /// Abre o stream realtime de eventos do tenant (fila/Kanban/chat).

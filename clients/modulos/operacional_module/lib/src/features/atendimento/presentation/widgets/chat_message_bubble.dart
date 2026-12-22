@@ -73,9 +73,12 @@ class ChatMessageBubble extends StatelessWidget {
   /// ele (a conversa embutida na ficha, por exemplo, não cita).
   final VoidCallback? aoCitar;
 
-  /// Encaminhar a mídia desta mensagem a outros atendimentos. Só tem efeito
-  /// quando a mensagem [MensagemThread.podeEncaminhar].
+  /// Encaminhar esta mensagem a outros atendimentos. Só tem efeito quando a
+  /// mensagem [MensagemThread.podeEncaminhar].
   final VoidCallback? aoEncaminhar;
+
+  /// Começar a escolher mensagens por esta. Só aparece junto de encaminhar.
+  final VoidCallback? aoSelecionar;
 
   /// P1.1-D — posição no bloco de mensagens consecutivas. O padrão `unica`
   /// mantém a bolha completa onde não há vizinhas (ficha, testes).
@@ -93,6 +96,7 @@ class ChatMessageBubble extends StatelessWidget {
     required this.mensagem,
     this.aoCitar,
     this.aoEncaminhar,
+    this.aoSelecionar,
     this.posicao = PosicaoNoGrupo.unica,
     this.aoMidiaExpirada,
     this.abrirUrl,
@@ -235,7 +239,9 @@ class ChatMessageBubble extends StatelessWidget {
       ),
     );
 
-    final seta = encaminhar == null
+    // O atalho ao lado da bolha é só da mídia, como no WhatsApp; no texto,
+    // encaminhar fica no menu.
+    final seta = encaminhar == null || mensagem.midia == null
         ? null
         : IconButton(
             tooltip: 'Encaminhar',
@@ -311,6 +317,8 @@ class ChatMessageBubble extends StatelessWidget {
         if (aoCitar case final citar?)
           PopupMenuItem(value: citar, child: const Text('Responder')),
         PopupMenuItem(value: encaminhar, child: const Text('Encaminhar')),
+        if (aoSelecionar case final selecionar?)
+          PopupMenuItem(value: selecionar, child: const Text('Selecionar')),
       ],
     );
     acao?.call();
@@ -332,7 +340,7 @@ class ChatMessageBubble extends StatelessWidget {
   };
 }
 
-/// Selo da mídia que veio de outro atendimento.
+/// Selo da mensagem que veio de outro atendimento.
 class _SeloEncaminhada extends StatelessWidget {
   final Color fg;
 

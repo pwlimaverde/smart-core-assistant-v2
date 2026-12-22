@@ -10,24 +10,27 @@ import '../../domain/model/midia_mensagem.dart';
 import '../controllers/encaminhamento_controller.dart';
 import 'avatar_do_contato.dart';
 
-/// Escolhe até 5 atendimentos em aberto e encaminha a mídia de [mensagem].
+/// Escolhe até 5 atendimentos em aberto e encaminha [mensagens], na ordem dada.
+///
+/// Com uma mídia só, a legenda pode ser trocada; nos demais casos cada mensagem
+/// leva o texto ou a legenda que já tem.
 ///
 /// O [controller] é de quem chama, que também o fecha. Devolve `true` quando
 /// todos os destinos foram aceitos e `null` quando a pessoa fechou antes.
-Future<bool?> mostrarDialogoEncaminharMidia(
+Future<bool?> mostrarDialogoEncaminhar(
   BuildContext context, {
-  required MensagemThread mensagem,
+  required List<MensagemThread> mensagens,
   required EncaminhamentoController controller,
 }) => showDialog<bool>(
   context: context,
-  builder: (_) => _Dialogo(mensagem: mensagem, controller: controller),
+  builder: (_) => _Dialogo(mensagens: mensagens, controller: controller),
 );
 
 class _Dialogo extends StatefulWidget {
-  final MensagemThread mensagem;
+  final List<MensagemThread> mensagens;
   final EncaminhamentoController controller;
 
-  const _Dialogo({required this.mensagem, required this.controller});
+  const _Dialogo({required this.mensagens, required this.controller});
 
   @override
   State<_Dialogo> createState() => _DialogoState();
@@ -38,17 +41,22 @@ class _DialogoState extends State<_Dialogo> {
   late final TextEditingController _legenda;
 
   EncaminhamentoController get _controller => widget.controller;
-  MidiaMensagem get _midia => widget.mensagem.midia!;
+  List<MensagemThread> get _mensagens => widget.mensagens;
+
+  /// O anexo, quando a escolha é uma mídia só.
+  MidiaMensagem? get _midia =>
+      _mensagens.length == 1 ? _mensagens.single.midia : null;
+
+  bool get _temLegenda => _midia != null && _midia!.tipo != TipoMidia.audio;
 
   @override
   void initState() {
     super.initState();
     // Só o texto de um atendente é reaproveitado: o que um cliente escreveu não
     // pode ir a outro sem alguém decidir.
+    final primeira = _mensagens.first;
     _legenda = TextEditingController(
-      text: widget.mensagem.remetente == 'atendente'
-          ? widget.mensagem.legenda
-          : '',
+      text: primeira.remetente == 'atendente' ? primeira.legenda : '',
     );
     unawaited(_controller.carregar());
   }
@@ -61,8 +69,17 @@ class _DialogoState extends State<_Dialogo> {
   }
 
   void _enviar() => unawaited(
-    _controller.encaminhar(_midia.tipo == TipoMidia.audio ? '' : _legenda.text),
+    // Áudio não tem legenda, mas continua sendo uma mídia só.
+    _controller.encaminhar(
+      _midia == null ? null : (_temLegenda ? _legenda.text : ''),
+    ),
   );
+
+  String get _titulo => _midia != null
+      ? 'Encaminhar mídia'
+      : _mensagens.length == 1
+      ? 'Encaminhar mensagem'
+      : 'Encaminhar ${_mensagens.length} mensagens';
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +93,7 @@ class _DialogoState extends State<_Dialogo> {
           // Fechar no meio esconderia o resultado do envio.
           canPop: !estado.enviando,
           child: AlertDialog(
-            title: const Text('Encaminhar mídia'),
+            title: Text(_titulo),
             content: SizedBox(
               width: 480,
               child: SingleChildScrollView(
@@ -84,19 +101,24 @@ class _DialogoState extends State<_Dialogo> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Previa(midia: _midia),
+                    if (_midia case final midia?)
+                      _Previa(midia: midia)
+                    else
+                      _PreviaDaSelecao(mensagens: _mensagens),
                     const SizedBox(height: AppSpacing.md),
                     if (estado.erroDoEnvio case final erro?) ...[
                       _Aviso(texto: erro, erro: true),
                       const SizedBox(height: AppSpacing.md),
                     ],
                     if (parcial) ..._recusados(estado) else ..._escolha(estado),
-                    if (widget.mensagem.enviadaPeloContato) ...[
+                    if (_mensagens.any((m) => m.enviadaPeloContato)) ...[
                       const SizedBox(height: AppSpacing.sm),
-                      const _Aviso(
-                        texto:
-                            'Este arquivo foi enviado por um cliente. '
-                            'Confirme se pode ser compartilhado.',
+                      _Aviso(
+                        texto: _midia != null
+                            ? 'Este arquivo foi enviado por um cliente. '
+                                  'Confirme se pode ser compartilhado.'
+                            : 'Há conteúdo enviado por um cliente. '
+                                  'Confirme se pode ser compartilhado.',
                       ),
                     ],
                   ],
@@ -189,7 +211,7 @@ class _DialogoState extends State<_Dialogo> {
           ),
         ),
       ),
-    if (_midia.tipo != TipoMidia.audio) ...[
+    if (_temLegenda) ...[
       const SizedBox(height: AppSpacing.sm),
       TextField(
         controller: _legenda,
@@ -231,7 +253,7 @@ class _DialogoState extends State<_Dialogo> {
   List<Widget> _recusados(EncaminhamentoEstado estado) => [
     Text(
       estado.aceitos > 0
-          ? 'Encaminhada para ${estado.aceitos}. Não foi possível encaminhar '
+          ? 'Encaminhado para ${estado.aceitos}. Não foi possível encaminhar '
                 'para:'
           : 'Não foi possível encaminhar para:',
     ),
@@ -245,6 +267,52 @@ class _DialogoState extends State<_Dialogo> {
         subtitle: Text(estado.recusados[destino.atendimentoId] ?? ''),
       ),
   ];
+}
+
+/// O texto escolhido, ou quantas mensagens de cada tipo vão sair.
+class _PreviaDaSelecao extends StatelessWidget {
+  final List<MensagemThread> mensagens;
+
+  const _PreviaDaSelecao({required this.mensagens});
+
+  /// "2 textos, 1 imagem", na ordem em que os tipos aparecem.
+  static String resumir(List<MensagemThread> mensagens) {
+    final porTipo = <TipoMidia?, int>{};
+    for (final m in mensagens) {
+      porTipo.update(m.midia?.tipo, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return [
+      for (final MapEntry(key: tipo, value: n) in porTipo.entries)
+        switch (tipo) {
+          null => n == 1 ? '1 texto' : '$n textos',
+          TipoMidia.imagem => n == 1 ? '1 imagem' : '$n imagens',
+          TipoMidia.audio => n == 1 ? '1 áudio' : '$n áudios',
+          TipoMidia.video => n == 1 ? '1 vídeo' : '$n vídeos',
+          TipoMidia.documento => n == 1 ? '1 documento' : '$n documentos',
+        },
+    ].join(', ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (mensagens.length == 1) {
+      return Text(
+        mensagens.single.conteudo,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(resumir(mensagens)),
+        Text(
+          'Saem na ordem da conversa, com alguns segundos entre uma e outra.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
 }
 
 /// O arquivo que vai ser encaminhado: imagem reduzida, ou ícone, nome e tamanho.
