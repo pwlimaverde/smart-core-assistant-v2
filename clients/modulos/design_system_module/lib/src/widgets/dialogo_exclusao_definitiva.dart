@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 
 /// O que a exclusão vai atingir, como o servidor descreveu na simulação.
-typedef DescricaoDeExclusao = ({String rotulo, int conversas, String emUso});
+///
+/// `numeros` são os telefones do contato, que ficam livres (0 nos demais itens).
+typedef DescricaoDeExclusao = ({
+  String rotulo,
+  int conversas,
+  int numeros,
+  String emUso,
+});
 
 /// Abre o diálogo de **exclusão definitiva** (doc_dev/planejamento/39).
 ///
@@ -141,6 +148,13 @@ class _DialogoExclusaoDefinitivaState
                 'e não pode ser restaurado. Se precisar de novo, será '
                 'preciso criar outro.',
               ),
+              if (d.numeros > 1) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Os ${d.numeros} números dele saem junto: quem voltar a '
+                  'escrever vira um contato novo.',
+                ),
+              ],
               if (d.conversas > 0) ...[
                 const SizedBox(height: 8),
                 Text(

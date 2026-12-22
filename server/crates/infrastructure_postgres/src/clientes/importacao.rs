@@ -120,7 +120,8 @@ pub enum DesfechoDesfazer {
 }
 
 /// Contato criado por um lote que o desfazer pode apagar: nunca conversou,
-/// não está ligado a cliente e não está na lista branca (B-D8). Para
+/// não está ligado a cliente, não tem número ignorado (B-D8) e não ganhou
+/// número depois do lote (plano 47). Para
 /// consultas sobre `oraculo_contato c`, com `$1` = tenant e `$lote` = a
 /// expressão SQL do id do lote.
 macro_rules! removivel_do_lote {
@@ -135,8 +136,12 @@ macro_rules! removivel_do_lote {
                                 WHERE a.tenant_id = c.tenant_id AND a.contato_id = c.id)
                AND NOT EXISTS (SELECT 1 FROM oraculo_cliente_contatos cc
                                 WHERE cc.tenant_id = c.tenant_id AND cc.contato_id = c.id)
+               AND NOT EXISTS (SELECT 1 FROM oraculo_contato_telefone nd
+                                WHERE nd.tenant_id = c.tenant_id AND nd.contato_id = c.id
+                                  AND nd.excluido_em IS NULL AND NOT nd.principal
+                                  AND nd.importacao_id IS DISTINCT FROM c.importacao_id)
                AND NOT ",
-            crate::contato_na_lista_branca!()
+            crate::contato_com_numero_ignorado!()
         )
     };
 }
@@ -332,15 +337,29 @@ async fn carregar_base(
         return Ok(Base::default());
     }
     let vivos = sqlx::query_as::<_, LinhaDeContatoVivo>(concat!(
-        "SELECT c.id, c.telefone, c.nome_contato,
+        "SELECT c.id, n.telefone, n.principal, c.nome_contato,
                 EXISTS (SELECT 1 FROM oraculo_cliente_contatos cc
                          WHERE cc.tenant_id = c.tenant_id AND cc.contato_id = c.id) AS vinculado,
                 ",
-        crate::contato_na_lista_branca!(),
+        crate::numero_na_lista_branca!("n.telefone"),
         " AS na_lista
            FROM oraculo_contato c
-          WHERE c.tenant_id = $1 AND c.excluido_em IS NULL
-            AND c.telefone = ANY($2::text[])"
+           JOIN (SELECT t.contato_id, t.telefone, t.principal
+                   FROM oraculo_contato_telefone t
+                  WHERE t.tenant_id = $1 AND t.excluido_em IS NULL
+                    AND t.telefone = ANY($2::text[])
+                 UNION ALL
+                 -- Contato antigo sem linha própria; o dono do número vale mais.
+                 SELECT o.id, o.telefone, TRUE
+                   FROM oraculo_contato o
+                  WHERE o.tenant_id = $1 AND o.excluido_em IS NULL
+                    AND o.telefone = ANY($2::text[])
+                    AND NOT EXISTS (SELECT 1 FROM oraculo_contato_telefone d
+                                     WHERE d.tenant_id = o.tenant_id AND d.excluido_em IS NULL
+                                       AND telefone_chave(d.telefone)
+                                           = telefone_chave(o.telefone))) n
+             ON n.contato_id = c.id
+          WHERE c.tenant_id = $1 AND c.excluido_em IS NULL"
     ))
     .bind(ctx.tenant_id)
     .bind(&formas)
@@ -351,6 +370,7 @@ async fn carregar_base(
         l.telefone.map(|telefone| ContatoVivo {
             id: l.id,
             telefone,
+            principal: l.principal,
             nome: l.nome_contato,
             vinculado_a_cliente: l.vinculado,
             na_lista_branca: l.na_lista,
@@ -358,9 +378,14 @@ async fn carregar_base(
     })
     .collect();
     let telefones_excluidos: Vec<String> = sqlx::query_scalar(
-        r#"SELECT DISTINCT telefone FROM oraculo_contato
+        r#"SELECT telefone FROM oraculo_contato
             WHERE tenant_id = $1 AND excluido_em IS NOT NULL
-              AND telefone = ANY($2::text[])"#,
+              AND telefone = ANY($2::text[])
+           UNION
+           SELECT t.telefone FROM oraculo_contato_telefone t
+             JOIN oraculo_contato c ON c.id = t.contato_id AND c.tenant_id = t.tenant_id
+            WHERE t.tenant_id = $1 AND c.excluido_em IS NOT NULL
+              AND t.telefone = ANY($2::text[])"#,
     )
     .bind(ctx.tenant_id)
     .bind(&formas)
@@ -399,6 +424,7 @@ struct LinhaDeImportacao {
 struct LinhaDeContatoVivo {
     id: i32,
     telefone: Option<String>,
+    principal: bool,
     nome_contato: Option<String>,
     vinculado: bool,
     na_lista: bool,

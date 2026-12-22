@@ -618,7 +618,7 @@ async fn painel_nao_abre_segundo_atendimento_para_o_mesmo_contato() {
 
     // É o que o adaptador consulta antes de criar o segundo.
     let ativo = PostgresAtendimentoRepository
-        .buscar_ativo_por_contato(&mut tx, &ctx, contato.id)
+        .buscar_ativo_por_contato(&mut tx, &ctx, contato.id, Some("5511977776666"))
         .await
         .unwrap();
 
@@ -672,12 +672,14 @@ async fn mensagem_nova_em_resolvido_abre_atendimento_novo() {
     configurar_tenant_transacao(&mut tx, tenant.id).await;
     let ctx = criar_contexto_teste(tenant.id);
 
+    let telefone = "5511955554401";
     let (contato_id, anterior_id) =
-        contato_com_atendimento_em(&mut tx, &ctx, "5511955554401", "resolvido").await;
+        contato_com_atendimento_em(&mut tx, &ctx, telefone, "resolvido").await;
 
-    let (atendimento, novo) = atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id)
-        .await
-        .unwrap();
+    let (atendimento, novo) =
+        atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id, telefone)
+            .await
+            .unwrap();
     assert!(novo, "resolvido não pode ser reaproveitado");
     assert_ne!(atendimento.id, anterior_id);
     assert_eq!(atendimento.status, "fila");
@@ -705,12 +707,14 @@ async fn mensagem_nova_em_arquivado_abre_atendimento_novo() {
     let ctx = criar_contexto_teste(tenant.id);
 
     for (i, status) in ["arquivado", "cancelado"].into_iter().enumerate() {
+        let telefone = &format!("551195555441{i}");
         let (contato_id, anterior_id) =
-            contato_com_atendimento_em(&mut tx, &ctx, &format!("551195555441{i}"), status).await;
+            contato_com_atendimento_em(&mut tx, &ctx, telefone, status).await;
 
-        let (atendimento, novo) = atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id)
-            .await
-            .unwrap();
+        let (atendimento, novo) =
+            atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id, telefone)
+                .await
+                .unwrap();
         assert!(novo, "{status} não pode ser reaberto pela mensagem nova");
         assert_ne!(atendimento.id, anterior_id);
 
@@ -736,12 +740,14 @@ async fn mensagem_nova_em_fila_continua_no_mesmo_atendimento() {
     configurar_tenant_transacao(&mut tx, tenant.id).await;
     let ctx = criar_contexto_teste(tenant.id);
 
+    let telefone = "5511955554420";
     let (contato_id, anterior_id) =
-        contato_com_atendimento_em(&mut tx, &ctx, "5511955554420", "fila").await;
+        contato_com_atendimento_em(&mut tx, &ctx, telefone, "fila").await;
 
-    let (atendimento, novo) = atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id)
-        .await
-        .unwrap();
+    let (atendimento, novo) =
+        atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id, telefone)
+            .await
+            .unwrap();
     assert!(!novo, "a fila é reaproveitada");
     assert_eq!(atendimento.id, anterior_id);
 
@@ -759,17 +765,19 @@ async fn mensagem_nova_nao_cai_em_atendimento_excluido() {
     configurar_tenant_transacao(&mut tx, tenant.id).await;
     let ctx = criar_contexto_teste(tenant.id);
 
+    let telefone = "5511955554430";
     let (contato_id, anterior_id) =
-        contato_com_atendimento_em(&mut tx, &ctx, "5511955554430", "fila").await;
+        contato_com_atendimento_em(&mut tx, &ctx, telefone, "fila").await;
     sqlx::query("UPDATE oraculo_atendimento SET excluido_em = NOW() WHERE id = $1")
         .bind(anterior_id)
         .execute(&mut *tx)
         .await
         .unwrap();
 
-    let (atendimento, novo) = atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id)
-        .await
-        .unwrap();
+    let (atendimento, novo) =
+        atendimento_para_mensagem_do_contato(&mut tx, &ctx, contato_id, telefone)
+            .await
+            .unwrap();
     assert!(novo, "excluído não pode receber mensagem nova");
     assert_ne!(atendimento.id, anterior_id);
 
@@ -834,6 +842,7 @@ async fn test_exclusao_definitiva_de_contato_e_atendimento() {
         .expect("contato existe");
     assert_eq!(d.rotulo, "Contato Excluido");
     assert_eq!(d.conversas, 1);
+    assert_eq!(d.numeros, 1);
     assert_eq!(
         excluir(
             &mut tx,

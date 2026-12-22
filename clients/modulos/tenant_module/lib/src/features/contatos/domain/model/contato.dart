@@ -37,15 +37,28 @@ class NumeroDeContato {
   /// `telefone`, `lid` ou `indefinido`. Só `telefone` é um número reconhecido.
   final String tipo;
 
+  /// F3 — este número está na lista branca ("Números ignorados").
+  final bool naListaBranca;
+
   const NumeroDeContato({
     required this.id,
     required this.telefone,
     this.rotulo = 'celular',
     this.principal = false,
     this.tipo = 'telefone',
+    this.naListaBranca = false,
   });
 
   bool get reconhecido => tipo == 'telefone';
+
+  NumeroDeContato comListaBranca(bool naListaBranca) => NumeroDeContato(
+    id: id,
+    telefone: telefone,
+    rotulo: rotulo,
+    principal: principal,
+    tipo: tipo,
+    naListaBranca: naListaBranca,
+  );
 }
 
 /// F2 (plano 47) — uma empresa (cliente) ligada ao contato.
@@ -95,8 +108,8 @@ class Contato {
   /// Vazia sem imagem ou sem permissão de ver aquela conversa.
   final String miniaturaUrl;
 
-  /// A1/A2 (plano 44) — o número está na lista branca ("Números ignorados"):
-  /// as mensagens dele são descartadas na entrada, sem atendimento, IA nem
+  /// A1/A2 (plano 44) — **todos** os números estão na lista branca ("Números
+  /// ignorados"); quando são só alguns, ver [algunsIgnorados]. As mensagens são descartadas na entrada, sem atendimento, IA nem
   /// pesquisa. O `iaAtiva` guardado não muda enquanto ele está na lista.
   final bool naListaBranca;
 
@@ -152,6 +165,11 @@ class Contato {
   Contato comListaBranca(bool naListaBranca) =>
       _copia(naListaBranca: naListaBranca);
 
+  /// D21 (plano 47) — alguns números ignorados, não todos: a pessoa continua
+  /// sendo atendida pelos outros.
+  bool get algunsIgnorados =>
+      !naListaBranca && numeros.any((n) => n.naListaBranca);
+
   Contato _copia({bool? iaAtiva, bool? naListaBranca}) => Contato(
     id: id,
     telefone: telefone,
@@ -171,7 +189,9 @@ class Contato {
     segmento: segmento,
     observacoes: observacoes,
     emails: emails,
-    numeros: numeros,
+    numeros: naListaBranca == null
+        ? numeros
+        : [for (final n in numeros) n.comListaBranca(naListaBranca)],
     empresas: empresas,
   );
 

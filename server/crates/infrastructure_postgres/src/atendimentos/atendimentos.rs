@@ -258,11 +258,15 @@ pub trait AtendimentoRepository: Send + Sync {
         atendimento_id: i32,
     ) -> Result<(), DbError>;
 
+    /// A conversa aberta do contato **neste número** (D4 do plano 47): há uma
+    /// por número, como no WhatsApp. `telefone = None` é o contato sem telefone
+    /// gravado, em que vale qualquer conversa aberta dele.
     async fn buscar_ativo_por_contato(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         ctx: &RequestContext,
         contato_id: i32,
+        telefone: Option<&str>,
     ) -> Result<Option<Atendimento>, DbError>;
 
     /// Posiciona o atendimento na etapa inicial do Kanban, atribuindo fluxo e
@@ -731,22 +735,28 @@ impl AtendimentoRepository for PostgresAtendimentoRepository {
         tx: &mut Transaction<'_, Postgres>,
         ctx: &RequestContext,
         contato_id: i32,
+        telefone: Option<&str>,
     ) -> Result<Option<Atendimento>, DbError> {
         let row = sqlx::query_as::<_, Atendimento>(
-            r#"SELECT id, tenant_id, contato_id, departamento_id, fluxo_atendimento_id,
-                      status, etapa_atual_id, data_inicio, data_fim, data_ultima_mensagem,
-                      assunto, prioridade, atendente_humano_id, contexto_conversa,
-                      historico_status, tags, avaliacao, feedback,
-                      data_primeira_resposta, bot_pode_atender,
-                      sentimento_nota, sentimento_label
-               FROM oraculo_atendimento
-               WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL
-                 AND status NOT IN ('resolvido', 'cancelado', 'arquivado')
-               ORDER BY data_inicio DESC
+            r#"SELECT a.id, a.tenant_id, a.contato_id, a.departamento_id, a.fluxo_atendimento_id,
+                      a.status, a.etapa_atual_id, a.data_inicio, a.data_fim, a.data_ultima_mensagem,
+                      a.assunto, a.prioridade, a.atendente_humano_id, a.contexto_conversa,
+                      a.historico_status, a.tags, a.avaliacao, a.feedback,
+                      a.data_primeira_resposta, a.bot_pode_atender,
+                      a.sentimento_nota, a.sentimento_label
+               FROM oraculo_atendimento a
+               JOIN oraculo_contato c ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
+               WHERE a.tenant_id = $1 AND a.contato_id = $2 AND a.excluido_em IS NULL
+                 AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado')
+                 AND ($3::text IS NULL
+                      OR telefone_chave(COALESCE(a.telefone_conversa, c.telefone))
+                         = telefone_chave($3))
+               ORDER BY a.data_inicio DESC
                LIMIT 1"#,
         )
         .bind(ctx.tenant_id)
         .bind(contato_id)
+        .bind(telefone)
         .fetch_optional(&mut **tx)
         .await?;
         Ok(row)
@@ -999,26 +1009,31 @@ pub async fn definir_assunto_se_vazio(
 /// ele ou, se o instante for anterior a todos, o primeiro. Excluído não conta.
 ///
 /// É o "atendimento correto" de uma mensagem antiga (histórico do aparelho):
-/// ela entra na conversa da época, e não na de hoje.
+/// ela entra na conversa da época, e não na de hoje. Só conta a conversa do
+/// `telefone` por onde a mensagem passou (plano 47).
 #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
 pub async fn atendimento_do_contato_no_instante(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
     contato_id: i32,
+    telefone: &str,
     instante: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<i32>, DbError> {
     let row = sqlx::query_as::<_, (i32,)>(
-        r#"SELECT id FROM oraculo_atendimento
-           WHERE tenant_id = $1 AND contato_id = $2 AND excluido_em IS NULL
-           ORDER BY (data_inicio <= $3) DESC,
-                    CASE WHEN data_inicio <= $3 THEN data_inicio END DESC,
-                    data_inicio ASC,
-                    id ASC
+        r#"SELECT a.id FROM oraculo_atendimento a
+             JOIN oraculo_contato c ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
+           WHERE a.tenant_id = $1 AND a.contato_id = $2 AND a.excluido_em IS NULL
+             AND telefone_chave(COALESCE(a.telefone_conversa, c.telefone)) = telefone_chave($4)
+           ORDER BY (a.data_inicio <= $3) DESC,
+                    CASE WHEN a.data_inicio <= $3 THEN a.data_inicio END DESC,
+                    a.data_inicio ASC,
+                    a.id ASC
            LIMIT 1"#,
     )
     .bind(ctx.tenant_id)
     .bind(contato_id)
     .bind(instante)
+    .bind(telefone)
     .fetch_optional(&mut **tx)
     .await?;
     Ok(row.map(|(id,)| id))
@@ -1081,6 +1096,7 @@ pub async fn listar_ativos_do_tenant(
              AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
+                  OR COALESCE(a.telefone_conversa, '') LIKE '%' || $3 || '%'
                   OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
                   OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
                                JOIN oraculo_cliente bc
@@ -1133,25 +1149,138 @@ pub async fn listar_ativos_do_tenant(
 /// Não existe mais reabertura de arquivado: ela trocava só o status para `fila` e
 /// deixava o cartão na coluna de finalização, onde a conversa seguia recebendo
 /// mensagem como se estivesse resolvida.
+///
+/// `telefone` é o número por onde a mensagem chegou, como está gravado no
+/// contato: a conversa é a daquele número (D4 do plano 47).
 #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
 pub async fn atendimento_para_mensagem_do_contato(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
     contato_id: i32,
+    telefone: &str,
 ) -> Result<(Atendimento, bool), DbError> {
-    // Trava por contato até o fim da transação: duas mensagens simultâneas do
-    // mesmo contato encerrado não podem, cada uma, não achar ativo e criar o seu.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))")
-        .bind(ctx.tenant_id)
-        .bind(contato_id)
-        .execute(&mut **tx)
-        .await?;
+    // Trava por número até o fim da transação: duas mensagens simultâneas do
+    // mesmo número não podem, cada uma, não achar ativo e criar o seu.
+    crate::clientes::contato_numeros::travar(tx, ctx, telefone).await?;
     let repo = PostgresAtendimentoRepository;
-    if let Some(ativo) = repo.buscar_ativo_por_contato(tx, ctx, contato_id).await? {
+    if let Some(ativo) = repo
+        .buscar_ativo_por_contato(tx, ctx, contato_id, Some(telefone))
+        .await?
+    {
         return Ok((ativo, false));
     }
     let novo = repo.criar(tx, ctx, contato_id, None, None, None).await?;
+    gravar_telefone_da_conversa(tx, ctx, novo.id, telefone).await?;
     Ok((novo, true))
+}
+
+/// A conversa nasce com o número principal do contato (gatilho da 0073); quando
+/// ela é de outro número, grava-se o certo.
+pub async fn gravar_telefone_da_conversa(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    atendimento_id: i32,
+    telefone: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE oraculo_atendimento SET telefone_conversa = $3
+          WHERE tenant_id = $1 AND id = $2 AND telefone_conversa IS DISTINCT FROM $3",
+    )
+    .bind(ctx.tenant_id)
+    .bind(atendimento_id)
+    .bind(telefone)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// O que a ingestão precisa saber de uma mensagem que chegou.
+#[derive(Debug, Clone)]
+pub struct ConversaDaMensagem {
+    pub contato_id: i32,
+    pub atendimento: Atendimento,
+    pub nova: bool,
+    /// F2 (plano 40) — a IA responde a este contato?
+    pub ia_ativa: bool,
+}
+
+/// O contato e a conversa de uma mensagem que chegou por `telefone`, criando o
+/// que faltar.
+///
+/// A trava do número vem antes de procurar o contato: se ele estiver sendo
+/// juntado a outro neste instante, a leitura já encontra o dono certo (D5 do
+/// plano 47).
+#[tracing::instrument(
+    skip_all,
+    name = "contato.resolver_numero",
+    fields(
+        tenant_id = %ctx.tenant_id,
+        contato_id = tracing::field::Empty,
+        resultado = tracing::field::Empty,
+    )
+)]
+pub async fn conversa_da_mensagem(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    telefone: &str,
+    push_name: Option<&str>,
+) -> Result<ConversaDaMensagem, DbError> {
+    use crate::clientes::contato_numeros;
+    use crate::clientes::contatos::{
+        atualizar_perfil_whatsapp, ia_ativa_do_contato, ContatoRepository,
+        PostgresContatoRepository,
+    };
+
+    let repo_contato = PostgresContatoRepository;
+    let span = tracing::Span::current();
+    contato_numeros::travar(tx, ctx, telefone).await?;
+    // Excluído não é encontrado aqui: quem foi excluído e volta a escrever vira
+    // contato NOVO, sem o histórico excluído (doc 39).
+    let (contato_id, telefone_gravado) =
+        match contato_numeros::achar(tx, ctx, telefone, None).await? {
+            Some(n) => {
+                span.record("resultado", n.resultado());
+                (n.contato_id, n.telefone)
+            }
+            None => {
+                span.record("resultado", "novo");
+                let novo = repo_contato.salvar(tx, ctx, telefone, push_name).await?;
+                (novo.id, telefone.to_string())
+            }
+        };
+    span.record("contato_id", contato_id);
+
+    // Inativo que voltou a escrever: é uma pessoa real mandando mensagem, e a
+    // conversa precisa aparecer para quem atende.
+    let inativo = repo_contato
+        .buscar_por_id(tx, ctx, contato_id)
+        .await?
+        .is_some_and(|c| !c.ativo);
+    if inativo {
+        repo_contato.desativar(tx, ctx, contato_id, true).await?;
+        tracing::info!(contato_id, "contato inativo voltou a escrever; reativado");
+    }
+    // O nome de perfil acompanha o que o próprio cliente usa no WhatsApp. Só
+    // chega aqui o nome de quem escreveu: o worker não repassa o do aparelho do
+    // negócio (mensagem enviada por ele).
+    if let Some(nome) = push_name.filter(|n| !n.trim().is_empty()) {
+        atualizar_perfil_whatsapp(tx, ctx, telefone, Some(nome)).await?;
+    }
+    let (atendimento, nova) =
+        atendimento_para_mensagem_do_contato(tx, ctx, contato_id, &telefone_gravado).await?;
+    // F2 — a barreira do contato do worker: lida a cada mensagem, na mesma
+    // transação, para o interruptor e o lote valerem já na próxima. Sem linha
+    // (não acontece: o contato acabou de ser resolvido) vale "responde", como a
+    // instância.
+    let ia_ativa = ia_ativa_do_contato(tx, ctx, contato_id)
+        .await?
+        .unwrap_or(true);
+    Ok(ConversaDaMensagem {
+        contato_id,
+        atendimento,
+        nova,
+        ia_ativa,
+    })
 }
 
 /// P3 — o atendimento ativo de um telefone, sem criar nada.
@@ -1169,16 +1298,15 @@ pub async fn buscar_ativo_por_telefone(
     let row = sqlx::query_as::<_, (i32,)>(
         r#"SELECT a.id
              FROM oraculo_atendimento a
-             JOIN oraculo_contato c
-               ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
-            WHERE a.tenant_id = $1
-              AND c.telefone = ANY($2::text[])
+            WHERE a.tenant_id = $1 AND a.excluido_em IS NULL
+              AND a.telefone_conversa = ANY($2::text[])
               AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado')
             ORDER BY a.data_inicio DESC
             LIMIT 1"#,
     )
     .bind(ctx.tenant_id)
     // F0: a presença chega pelo JID; a linha pode ter o celular em outra forma.
+    // A conversa é a daquele número, não a de outro número da mesma pessoa.
     .bind(domain_whatsapp::telefone::variantes(telefone))
     .fetch_optional(&mut **tx)
     .await?;
@@ -1367,7 +1495,7 @@ pub async fn exportar_quadro(
     let rows = sqlx::query_as::<_, LinhaDoQuadro>(
         r#"SELECT a.id,
                   c.nome_contato AS contato,
-                  c.telefone,
+                  COALESCE(a.telefone_conversa, c.telefone) AS telefone,
                   a.assunto,
                   a.status,
                   a.prioridade,
@@ -1393,6 +1521,7 @@ pub async fn exportar_quadro(
              AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
+                  OR COALESCE(a.telefone_conversa, '') LIKE '%' || $3 || '%'
                   OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
                   OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
                                JOIN oraculo_cliente bc
@@ -1621,6 +1750,9 @@ pub struct ContatoDoQuadro {
     pub atendente_nome: String,
     /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
     pub empresa: String,
+    /// F3 (plano 47) — o contato tem mais de um número: o cartão mostra também o
+    /// final do `telefone`, que é o da conversa (D9).
+    pub varios_numeros: bool,
 }
 
 #[tracing::instrument(skip_all, fields(quantidade = ids.len()))]
@@ -1634,7 +1766,7 @@ pub async fn contatos_do_quadro(
         r#"SELECT a.id AS atendimento_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS nome,
-                  COALESCE(c.telefone, '') AS telefone,
+                  COALESCE(a.telefone_conversa, c.telefone, '') AS telefone,
                   COALESCE(c.foto_perfil, '') AS foto_chave,
                   c.foto_verificada_em,
                   a.revisao_pendente,
@@ -1644,7 +1776,10 @@ pub async fn contatos_do_quadro(
                   COALESCE(m.remetente, '') AS ultima_mensagem_remetente,
                   COALESCE(at.nome, '') AS atendente_nome, "#,
         crate::empresa_do_contato!(),
-        r#" AS empresa
+        r#" AS empresa,
+                  (SELECT COUNT(*) > 1 FROM oraculo_contato_telefone vt
+                    WHERE vt.tenant_id = c.tenant_id AND vt.contato_id = c.id
+                      AND vt.excluido_em IS NULL) AS varios_numeros
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1710,7 +1845,7 @@ pub async fn contato_do_atendimento(
         "SELECT c.id AS contato_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS nome,
-                  COALESCE(c.telefone, '') AS telefone,
+                  COALESCE(a.telefone_conversa, c.telefone, '') AS telefone,
                   COALESCE(c.foto_perfil, '') AS foto_chave,
                   c.foto_verificada_em,
                   COALESCE(c.email, '') AS email,
@@ -1816,7 +1951,8 @@ pub async fn registrar_foto_do_contato(
 
 /// P6 — por onde e com que número buscar a foto do contato.
 ///
-/// A conexão é a mesma regra do envio (`conexao_do_contato`, migração 0050).
+/// Vale o número principal (D19 do plano 47), pela conexão em que ele escreveu
+/// (`conexao_da_conversa`, migração 0073).
 /// `None` = contato de outro tenant, sem telefone ou sem conexão ativa.
 #[tracing::instrument(skip_all, fields(contato_id = contato_id))]
 pub async fn destino_da_foto_do_contato(
@@ -1829,7 +1965,7 @@ pub async fn destino_da_foto_do_contato(
         r#"SELECT wc.instance_id::bigint, oc.telefone
              FROM oraculo_contato oc
              CROSS JOIN LATERAL (
-                 SELECT conexao_do_contato(oc.tenant_id, oc.id) AS instance_id
+                 SELECT conexao_da_conversa(oc.tenant_id, oc.id, oc.telefone) AS instance_id
              ) wc
             WHERE oc.tenant_id = $1 AND oc.id = $2
               AND oc.excluido_em IS NULL

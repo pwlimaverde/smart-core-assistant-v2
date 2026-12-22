@@ -113,7 +113,17 @@ async def test_list_contatos_usa_o_nome_do_contato_e_cai_no_do_whatsapp():
         {
             "ListMyContatos": pb.ListMyContatosResponse(
                 contatos=[
-                    pb.MyContato(id=1, nome_contato="Maria Silva", telefone="5511999"),
+                    pb.MyContato(
+                        id=1,
+                        nome_contato="Maria Silva",
+                        telefone="5511999",
+                        numeros=[
+                            pb.NumeroDoContato(
+                                telefone="5511999", rotulo="celular", principal=True
+                            ),
+                            pb.NumeroDoContato(telefone="5511777", rotulo="trabalho"),
+                        ],
+                    ),
                     pb.MyContato(id=2, nome_perfil_whatsapp="Zé", telefone="5511888"),
                 ]
             )
@@ -125,6 +135,8 @@ async def test_list_contatos_usa_o_nome_do_contato_e_cai_no_do_whatsapp():
 
     assert r[0]["nome"] == "Maria Silva"
     assert r[1]["nome"] == "Zé"
+    assert [n["telefone"] for n in r[0]["numeros"]] == ["5511999", "5511777"]
+    assert r[1]["numeros"] == []
 
 
 async def test_list_contatos_repassa_a_busca_e_o_teto():

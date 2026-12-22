@@ -40,7 +40,7 @@ void main() {
     final confirmados = <String>[];
     final resultados = await _abrir(
       tester,
-      descricao: (rotulo: 'Paulo W', conversas: 2, emUso: ''),
+      descricao: (rotulo: 'Paulo W', conversas: 2, numeros: 3, emUso: ''),
       excluir: (c) async {
         confirmados.add(c);
         return null;
@@ -67,7 +67,7 @@ void main() {
   testWidgets('mostra o erro do servidor e não fecha', (tester) async {
     final resultados = await _abrir(
       tester,
-      descricao: (rotulo: 'Nota', conversas: 0, emUso: ''),
+      descricao: (rotulo: 'Nota', conversas: 0, numeros: 0, emUso: ''),
       excluir: (_) async => 'o nome digitado não é o do item',
     );
 
@@ -83,7 +83,12 @@ void main() {
   testWidgets('item em uso não oferece a exclusão', (tester) async {
     final resultados = await _abrir(
       tester,
-      descricao: (rotulo: 'Vendas', conversas: 0, emUso: 'há 2 conversa(s)'),
+      descricao: (
+        rotulo: 'Vendas',
+        conversas: 0,
+        numeros: 0,
+        emUso: 'há 2 conversa(s)',
+      ),
       excluir: (_) async => fail('não pode excluir item em uso'),
     );
 

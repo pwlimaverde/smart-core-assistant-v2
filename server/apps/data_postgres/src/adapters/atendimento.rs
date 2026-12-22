@@ -183,7 +183,8 @@ async fn solicitar_pesquisa_satisfacao(
         return Ok(false);
     }
 
-    // Contato na whitelist de IGNORADOS não recebe a pesquisa.
+    // Número na whitelist de IGNORADOS não recebe a pesquisa: vale o número
+    // desta conversa, com ou sem o nono dígito, e não os outros do contato.
     //
     // Parece redundante — quem está na lista não gera atendimento, porque o
     // `webhook_ingress` descarta na ingestão. Mas o filtro age no momento da
@@ -197,8 +198,11 @@ async fn solicitar_pesquisa_satisfacao(
            FROM oraculo_atendimento a
            JOIN oraculo_contato c ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
            JOIN whatsapp_whitelist w
-             ON w.tenant_id = a.tenant_id AND w.phone_number = c.telefone AND w.active = TRUE
-           WHERE a.tenant_id = $1 AND a.id = $2"#,
+             ON w.tenant_id = a.tenant_id AND w.active AND w.excluido_em IS NULL
+            AND w.phone_number IN (COALESCE(a.telefone_conversa, c.telefone),
+                                   telefone_variante(COALESCE(a.telefone_conversa, c.telefone)))
+           WHERE a.tenant_id = $1 AND a.id = $2
+           LIMIT 1"#,
     )
     .bind(ctx.tenant_id)
     .bind(atendimento_id)
@@ -1052,11 +1056,17 @@ impl AtendimentoStore for PgAtendimentoStore {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            // A mesma invariante da ingestão, na mesma transação: conferir
-            // fora dela deixaria a janela em que duas pessoas clicam ao mesmo
-            // tempo e nascem dois cartões para o mesmo cliente.
+            // A mesma invariante e a mesma trava da ingestão, na mesma
+            // transação: conferir fora dela deixaria a janela em que duas
+            // pessoas clicam ao mesmo tempo, ou a mensagem chega junto, e
+            // nascem dois cartões para o mesmo número. A conversa é a do
+            // número principal (D4 do plano 47).
+            let telefone = infrastructure_postgres::clientes::contato_numeros::travar_principal(
+                &mut tx, &ctx, contato_id,
+            )
+            .await?;
             if let Some(existente) = repo
-                .buscar_ativo_por_contato(&mut tx, &ctx, contato_id)
+                .buscar_ativo_por_contato(&mut tx, &ctx, contato_id, telefone.as_deref())
                 .await?
             {
                 return Ok(((existente, true), tx));
@@ -1108,68 +1118,18 @@ impl AtendimentoStore for PgAtendimentoStore {
         telefone: &str,
         push_name: Option<String>,
     ) -> Result<(i32, Atendimento, bool, bool), DbError> {
-        let repo_contato = PostgresContatoRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         let telefone = telefone.to_string();
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            // 1. Busca ou cria o contato
-            // Excluído não é encontrado aqui (a busca ignora excluídos): quem
-            // foi excluído e volta a escrever vira contato NOVO, sem o histórico
-            // excluído — a exclusão é definitiva (doc 39).
-            let contato = match repo_contato
-                .buscar_por_telefone(&mut tx, &ctx, &telefone)
-                .await?
-            {
-                // Inativo que voltou a escrever: é uma pessoa real mandando
-                // mensagem, e a conversa precisa aparecer para quem atende.
-                Some(c) if !c.ativo => {
-                    repo_contato.desativar(&mut tx, &ctx, c.id, true).await?;
-                    tracing::info!(
-                        contato_id = c.id,
-                        "contato inativo voltou a escrever; reativado"
-                    );
-                    c
-                }
-                Some(c) => c,
-                None => {
-                    repo_contato
-                        .salvar(&mut tx, &ctx, &telefone, push_name.as_deref())
-                        .await?
-                }
-            };
-            // O nome de perfil acompanha o que o próprio cliente usa no
-            // WhatsApp. Só chega aqui o nome de quem escreveu: o worker não
-            // repassa o do aparelho do negócio (mensagem enviada por ele).
-            if let Some(nome) = push_name.as_deref().filter(|n| !n.trim().is_empty()) {
-                infrastructure_postgres::clientes::contatos::atualizar_perfil_whatsapp(
-                    &mut tx,
-                    &ctx,
-                    &telefone,
-                    Some(nome),
-                )
-                .await?;
-            }
-
-            // 2. Política de ticket: reaproveita só atendimento ativo; encerrado
-            // (resolvido/cancelado/arquivado) abre um novo.
-            let (atendimento, is_new) =
-                infrastructure_postgres::atendimentos::atendimentos::atendimento_para_mensagem_do_contato(
-                    &mut tx, &ctx, contato.id,
-                )
-                .await?;
-
-            // F2 — a barreira do contato do worker: lida a cada mensagem, na
-            // mesma transação, para o interruptor e o lote valerem já na
-            // próxima. Sem linha (não acontece: o contato acabou de ser
-            // resolvido) vale "responde", como a instância.
-            let ia_ativa = infrastructure_postgres::clientes::contatos::ia_ativa_do_contato(
-                &mut tx, &ctx, contato.id,
+            let c = infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem(
+                &mut tx,
+                &ctx,
+                &telefone,
+                push_name.as_deref(),
             )
-            .await?
-            .unwrap_or(true);
-
-            Ok(((contato.id, atendimento, is_new, ia_ativa), tx))
+            .await?;
+            Ok(((c.contato_id, c.atendimento, c.nova, c.ia_ativa), tx))
         })
         .await
     }

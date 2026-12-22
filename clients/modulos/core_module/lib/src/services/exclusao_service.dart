@@ -39,7 +39,12 @@ class ExclusaoService {
     int id,
   ) async {
     final r = await _admin().simularExclusao(tipo, id);
-    return (rotulo: r.rotulo, conversas: r.conversas.toInt(), emUso: r.emUso);
+    return (
+      rotulo: r.rotulo,
+      conversas: r.conversas.toInt(),
+      numeros: r.numeros.toInt(),
+      emUso: r.emUso,
+    );
   }
 
   /// Exclui definitivamente, conferindo o nome digitado no servidor.

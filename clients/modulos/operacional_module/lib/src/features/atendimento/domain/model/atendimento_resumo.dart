@@ -35,6 +35,10 @@ final class AtendimentoResumo {
   /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
   final String contatoEmpresa;
 
+  /// F3 (plano 47) — o contato tem mais de um número: dois cartões da mesma
+  /// pessoa se distinguem pelo final do [contatoTelefone], o desta conversa.
+  final bool contatoVariosNumeros;
+
   /// P16 — a IA respondeu abaixo da confiança automática e ninguém conferiu.
   final bool revisaoPendente;
 
@@ -56,10 +60,10 @@ final class AtendimentoResumo {
       ? contatoTelefone
       : 'Contato #$contatoId';
 
-  /// A linha abaixo do nome: a empresa; sem ela, o telefone, quando ele já não
-  /// é o próprio título.
+  /// A linha abaixo do nome: a empresa (com o final do número, se a pessoa tem
+  /// mais de um); sem ela, o telefone, quando ele já não é o próprio título.
   String get detalheDoContato => contatoEmpresa.isNotEmpty
-      ? contatoEmpresa
+      ? empresaComFinal(contatoEmpresa, contatoTelefone, contatoVariosNumeros)
       : contatoNome.isNotEmpty
       ? contatoTelefone
       : '';
@@ -83,6 +87,7 @@ final class AtendimentoResumo {
     this.contatoTelefone = '',
     this.contatoFotoUrl = '',
     this.contatoEmpresa = '',
+    this.contatoVariosNumeros = false,
     this.revisaoPendente = false,
     this.ultimaMensagem = '',
     this.ultimaMensagemTipo = '',
@@ -120,6 +125,7 @@ final class AtendimentoResumo {
     contatoTelefone: contatoTelefone,
     contatoFotoUrl: contatoFotoUrl ?? this.contatoFotoUrl,
     contatoEmpresa: contatoEmpresa,
+    contatoVariosNumeros: contatoVariosNumeros,
     revisaoPendente: revisaoPendente,
     ultimaMensagem: ultimaMensagem,
     ultimaMensagemTipo: ultimaMensagemTipo,
@@ -139,3 +145,10 @@ final class AtendimentoResumo {
   @override
   int get hashCode => Object.hash(id, etapaAtualId, status, naoLidas);
 }
+
+/// "Gráfica Exemplo · final 0002" quando a pessoa tem vários números; só a
+/// empresa quando tem um.
+String empresaComFinal(String empresa, String telefone, bool variosNumeros) =>
+    variosNumeros && telefone.length > 4
+    ? '$empresa · final ${telefone.substring(telefone.length - 4)}'
+    : empresa;

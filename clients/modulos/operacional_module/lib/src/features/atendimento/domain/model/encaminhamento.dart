@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'atendimento_resumo.dart' show empresaComFinal;
+
 /// Destinos por encaminhamento, o mesmo limite do WhatsApp. O servidor confere
 /// de novo.
 const maximoDeDestinos = 5;
@@ -21,6 +23,9 @@ final class DestinoDeEncaminhamento {
 
   /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
   final String empresa;
+
+  /// F3 — o contato tem mais de um número; [telefone] é o desta conversa.
+  final bool variosNumeros;
   final String fotoUrl;
   final String status;
   final String atendente;
@@ -30,6 +35,7 @@ final class DestinoDeEncaminhamento {
     this.nome = '',
     this.telefone = '',
     this.empresa = '',
+    this.variosNumeros = false,
     this.fotoUrl = '',
     this.status = '',
     this.atendente = '',
@@ -44,7 +50,10 @@ final class DestinoDeEncaminhamento {
   /// Empresa (sem ela, o telefone, quando não é o próprio título), situação e
   /// responsável.
   String get detalhes => [
-    if (empresa.isNotEmpty) empresa else if (nome.isNotEmpty) telefone,
+    if (empresa.isNotEmpty)
+      empresaComFinal(empresa, telefone, variosNumeros)
+    else if (nome.isNotEmpty)
+      telefone,
     switch (status) {
       'fila' => 'Na fila',
       'em_atendimento' => 'Em atendimento',

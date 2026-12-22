@@ -44,6 +44,7 @@ Contato _contato(proto.MyContato c) => Contato(
               rotulo: n.rotulo,
               principal: n.principal,
               tipo: n.tipo,
+              naListaBranca: n.naListaBranca,
             ),
         ],
   empresas: _empresas(c.empresas),

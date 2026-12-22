@@ -2453,6 +2453,10 @@ async fn handler_list_atendimentos(store: &dyn ports::AtendimentoStore, env: Env
                             obj.insert("contato_nome".into(), serde_json::json!(c.nome));
                             obj.insert("contato_telefone".into(), serde_json::json!(c.telefone));
                             obj.insert("contato_empresa".into(), serde_json::json!(c.empresa));
+                            obj.insert(
+                                "contato_varios_numeros".into(),
+                                serde_json::json!(c.varios_numeros),
+                            );
                             // P6 — a chave do avatar no R2; o `runtime_api`
                             // assina em lote e devolve `contato_foto_url`.
                             obj.insert(
@@ -9261,6 +9265,7 @@ async fn handler_excluir_item(
                     "simulacao": true,
                     "rotulo": d.rotulo,
                     "conversas": d.conversas,
+                    "numeros": d.numeros,
                     "em_uso": d.em_uso.unwrap_or_default(),
                 }),
             ),
@@ -17753,6 +17758,7 @@ mod tests_exclusao_unit {
             Ok(Some(DescricaoExclusao {
                 rotulo: "Paulo W".into(),
                 conversas: 2,
+                numeros: 3,
                 em_uso: None,
             }))
         });
@@ -17769,6 +17775,7 @@ mod tests_exclusao_unit {
         let corpo: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
         assert_eq!(corpo["rotulo"], "Paulo W");
         assert_eq!(corpo["conversas"], 2);
+        assert_eq!(corpo["numeros"], 3);
     }
 
     /// Conexão só pelo DeleteWhatsappInstance, que apaga no provedor antes.

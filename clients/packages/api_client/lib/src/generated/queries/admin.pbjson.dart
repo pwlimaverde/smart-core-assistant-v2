@@ -8,7 +8,8 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, unused_import
+// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
+// ignore_for_file: unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -1781,6 +1782,13 @@ const AtendimentoResumo$json = {
     },
     {'1': 'atendente_nome', '3': 22, '4': 1, '5': 9, '10': 'atendenteNome'},
     {'1': 'contato_empresa', '3': 23, '4': 1, '5': 9, '10': 'contatoEmpresa'},
+    {
+      '1': 'contato_varios_numeros',
+      '3': 24,
+      '4': 1,
+      '5': 8,
+      '10': 'contatoVariosNumeros'
+    },
   ],
   '8': [
     {'1': '_sentimento_nota'},
@@ -1806,8 +1814,9 @@ final $typed_data.Uint8List atendimentoResumoDescriptor = $convert.base64Decode(
     'VsdGltYU1lbnNhZ2VtEjAKFHVsdGltYV9tZW5zYWdlbV90aXBvGBQgASgJUhJ1bHRpbWFNZW5z'
     'YWdlbVRpcG8SOgoZdWx0aW1hX21lbnNhZ2VtX3JlbWV0ZW50ZRgVIAEoCVIXdWx0aW1hTWVuc2'
     'FnZW1SZW1ldGVudGUSJQoOYXRlbmRlbnRlX25vbWUYFiABKAlSDWF0ZW5kZW50ZU5vbWUSJwoP'
-    'Y29udGF0b19lbXByZXNhGBcgASgJUg5jb250YXRvRW1wcmVzYUISChBfc2VudGltZW50b19ub3'
-    'RhQhMKEV9zZW50aW1lbnRvX2xhYmVs');
+    'Y29udGF0b19lbXByZXNhGBcgASgJUg5jb250YXRvRW1wcmVzYRI0ChZjb250YXRvX3Zhcmlvc1'
+    '9udW1lcm9zGBggASgIUhRjb250YXRvVmFyaW9zTnVtZXJvc0ISChBfc2VudGltZW50b19ub3Rh'
+    'QhMKEV9zZW50aW1lbnRvX2xhYmVs');
 
 @$core.Deprecated('Use marcarRevisadoRequestDescriptor instead')
 const MarcarRevisadoRequest$json = {
@@ -2504,6 +2513,13 @@ const DestinoDeEncaminhamento$json = {
       '10': 'dataUltimaMensagem'
     },
     {'1': 'contato_empresa', '3': 8, '4': 1, '5': 9, '10': 'contatoEmpresa'},
+    {
+      '1': 'contato_varios_numeros',
+      '3': 9,
+      '4': 1,
+      '5': 8,
+      '10': 'contatoVariosNumeros'
+    },
   ],
 };
 
@@ -2515,7 +2531,8 @@ final $typed_data.Uint8List destinoDeEncaminhamentoDescriptor = $convert.base64D
     'gJUg5jb250YXRvRm90b1VybBIWCgZzdGF0dXMYBSABKAlSBnN0YXR1cxIlCg5hdGVuZGVudGVf'
     'bm9tZRgGIAEoCVINYXRlbmRlbnRlTm9tZRIwChRkYXRhX3VsdGltYV9tZW5zYWdlbRgHIAEoA1'
     'ISZGF0YVVsdGltYU1lbnNhZ2VtEicKD2NvbnRhdG9fZW1wcmVzYRgIIAEoCVIOY29udGF0b0Vt'
-    'cHJlc2E=');
+    'cHJlc2ESNAoWY29udGF0b192YXJpb3NfbnVtZXJvcxgJIAEoCFIUY29udGF0b1Zhcmlvc051bW'
+    'Vyb3M=');
 
 @$core.Deprecated('Use listarDestinosEncaminhamentoResponseDescriptor instead')
 const ListarDestinosEncaminhamentoResponse$json = {
@@ -4429,6 +4446,7 @@ const NumeroDoContato$json = {
     {'1': 'rotulo', '3': 3, '4': 1, '5': 9, '10': 'rotulo'},
     {'1': 'principal', '3': 4, '4': 1, '5': 8, '10': 'principal'},
     {'1': 'tipo', '3': 5, '4': 1, '5': 9, '10': 'tipo'},
+    {'1': 'na_lista_branca', '3': 6, '4': 1, '5': 8, '10': 'naListaBranca'},
   ],
 };
 
@@ -4436,7 +4454,8 @@ const NumeroDoContato$json = {
 final $typed_data.Uint8List numeroDoContatoDescriptor = $convert.base64Decode(
     'Cg9OdW1lcm9Eb0NvbnRhdG8SDgoCaWQYASABKAVSAmlkEhoKCHRlbGVmb25lGAIgASgJUgh0ZW'
     'xlZm9uZRIWCgZyb3R1bG8YAyABKAlSBnJvdHVsbxIcCglwcmluY2lwYWwYBCABKAhSCXByaW5j'
-    'aXBhbBISCgR0aXBvGAUgASgJUgR0aXBv');
+    'aXBhbBISCgR0aXBvGAUgASgJUgR0aXBvEiYKD25hX2xpc3RhX2JyYW5jYRgGIAEoCFINbmFMaX'
+    'N0YUJyYW5jYQ==');
 
 @$core.Deprecated('Use empresaDoContatoDescriptor instead')
 const EmpresaDoContato$json = {
@@ -5606,6 +5625,7 @@ const ExcluirMyItemResponse$json = {
     {'1': 'rotulo', '3': 4, '4': 1, '5': 9, '10': 'rotulo'},
     {'1': 'conversas', '3': 5, '4': 1, '5': 3, '10': 'conversas'},
     {'1': 'em_uso', '3': 6, '4': 1, '5': 9, '10': 'emUso'},
+    {'1': 'numeros', '3': 7, '4': 1, '5': 3, '10': 'numeros'},
   ],
 };
 
@@ -5614,7 +5634,8 @@ final $typed_data.Uint8List excluirMyItemResponseDescriptor = $convert.base64Dec
     'ChVFeGNsdWlyTXlJdGVtUmVzcG9uc2USGAoHc3VjZXNzbxgBIAEoCFIHc3VjZXNzbxI1ChZhdG'
     'VuZGltZW50b3NfZXhjbHVpZG9zGAIgAygDUhVhdGVuZGltZW50b3NFeGNsdWlkb3MSHAoJc2lt'
     'dWxhY2FvGAMgASgIUglzaW11bGFjYW8SFgoGcm90dWxvGAQgASgJUgZyb3R1bG8SHAoJY29udm'
-    'Vyc2FzGAUgASgDUgljb252ZXJzYXMSFQoGZW1fdXNvGAYgASgJUgVlbVVzbw==');
+    'Vyc2FzGAUgASgDUgljb252ZXJzYXMSFQoGZW1fdXNvGAYgASgJUgVlbVVzbxIYCgdudW1lcm9z'
+    'GAcgASgDUgdudW1lcm9z');
 
 @$core.Deprecated('Use definirMyItemAtivoRequestDescriptor instead')
 const DefinirMyItemAtivoRequest$json = {

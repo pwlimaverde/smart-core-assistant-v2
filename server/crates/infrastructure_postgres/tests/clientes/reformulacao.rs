@@ -648,3 +648,220 @@ async fn test_espelho_dos_numeros_do_contato() {
 
     tx.rollback().await.unwrap();
 }
+
+/// Uma conexão ativa, com o número `jid` tendo escrito por ela.
+async fn conexao_de(tx: &mut Tx<'_>, ctx: &RequestContext, jid: &str, contato: i32) -> i32 {
+    let instancia: i32 = sqlx::query_scalar(
+        "INSERT INTO whatsapp_instance (tenant_id, name, api_key, provider, connection_state)
+         VALUES ($1, $2, '{}'::jsonb, 'evolution', 'connected') RETURNING id",
+    )
+    .bind(ctx.tenant_id)
+    .bind(format!("f3b-{}", uuid::Uuid::new_v4()))
+    .fetch_one(&mut **tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO whatsapp_contact (tenant_id, instance_id, jid, contact_id)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(ctx.tenant_id)
+    .bind(instancia)
+    .bind(jid)
+    .bind(contato)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    instancia
+}
+
+async fn acrescentar_numero(tx: &mut Tx<'_>, ctx: &RequestContext, contato: i32, telefone: &str) {
+    sqlx::query(
+        "INSERT INTO oraculo_contato_telefone (tenant_id, contato_id, telefone)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato)
+    .bind(telefone)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+/// F3b — dois números em duas conexões: cada conversa responde pelo seu número
+/// e pela sua conexão, a mensagem do segundo número não cria contato, e trocar
+/// o principal não muda o destino do que já existe.
+#[tokio::test]
+async fn test_cada_conversa_responde_pelo_seu_numero() {
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        buscar_ativo_por_telefone, conversa_da_mensagem,
+    };
+    use infrastructure_postgres::atendimentos::mensagens::{
+        resolver_destino_do_atendimento, MensagemRepository, NovaMensagem,
+        PostgresMensagemRepository,
+    };
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F3b").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let (a, b) = ("5511988880001", "5511977770002");
+
+    let ana = repo.salvar(&mut tx, &ctx, a, Some("Ana")).await.unwrap().id;
+    acrescentar_numero(&mut tx, &ctx, ana, b).await;
+    let con_a = conexao_de(&mut tx, &ctx, a, ana).await;
+    let con_b = conexao_de(&mut tx, &ctx, b, ana).await;
+
+    let de_a = conversa_da_mensagem(&mut tx, &ctx, a, Some("Ana"))
+        .await
+        .unwrap();
+    // Sem o nono dígito, é o mesmo número B.
+    let de_b = conversa_da_mensagem(&mut tx, &ctx, "551177770002", Some("Ana Trabalho"))
+        .await
+        .unwrap();
+    assert_eq!((de_a.contato_id, de_b.contato_id), (ana, ana));
+    assert!(de_a.nova && de_b.nova);
+    assert_ne!(de_a.atendimento.id, de_b.atendimento.id);
+    let de_novo = conversa_da_mensagem(&mut tx, &ctx, b, None).await.unwrap();
+    assert!(!de_novo.nova);
+    assert_eq!(de_novo.atendimento.id, de_b.atendimento.id);
+
+    // O nome que veio pelo número secundário não renomeia o contato.
+    let perfis: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT c.nome_perfil_whatsapp, t.nome_perfil
+           FROM oraculo_contato c
+           JOIN oraculo_contato_telefone t ON t.contato_id = c.id AND t.telefone = $2
+          WHERE c.id = $1",
+    )
+    .bind(ana)
+    .bind(b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(perfis, (Some("Ana".into()), Some("Ana Trabalho".into())));
+
+    let destino = |id: i32, con: i32, tel: &str| (id, Some((con as i64, tel.to_string())));
+    for troca_principal in [false, true] {
+        if troca_principal {
+            sqlx::query("UPDATE oraculo_contato SET telefone = $2 WHERE id = $1")
+                .bind(ana)
+                .bind(b)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        for (id, esperado) in [
+            destino(de_a.atendimento.id, con_a, a),
+            destino(de_b.atendimento.id, con_b, b),
+        ] {
+            assert_eq!(
+                resolver_destino_do_atendimento(&mut tx, &ctx, id)
+                    .await
+                    .unwrap(),
+                esperado
+            );
+            let msg = PostgresMensagemRepository
+                .criar(&mut tx, &ctx, NovaMensagem::nova(id, "texto", "Oi", "bot"))
+                .await
+                .unwrap();
+            let envio = PostgresMensagemRepository
+                .resolver_destino_envio_outbound(&mut tx, &ctx, msg.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(Some((envio.instance_id as i64, envio.to_number)), esperado);
+        }
+        // "Digitando": a conversa daquele número.
+        assert_eq!(
+            buscar_ativo_por_telefone(&mut tx, &ctx, b).await.unwrap(),
+            Some(de_b.atendimento.id)
+        );
+    }
+
+    // Ignorar B não ignora A, e o contato não ganha o selo de "todos".
+    sqlx::query(
+        "INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number) VALUES ($1, 'B', $2)",
+    )
+    .bind(tenant.id)
+    .bind(b)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let linha = obter_da_lista(&mut tx, &ctx, ana).await.unwrap().unwrap();
+    assert!(!linha.na_lista_branca);
+    let marcas: Vec<(String, bool)> = linha
+        .numeros
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["telefone"].as_str().unwrap().to_string(),
+                n["na_lista_branca"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(marcas, vec![(b.to_string(), true), (a.to_string(), false)]);
+
+    // Outro tenant com o mesmo número não alcança o contato nem a conversa.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F3b B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert_eq!(
+        buscar_ativo_por_telefone(&mut tx, &ctx_b, b).await.unwrap(),
+        None
+    );
+    let outro = conversa_da_mensagem(&mut tx, &ctx_b, b, None)
+        .await
+        .unwrap();
+    assert_ne!(outro.contato_id, ana);
+
+    tx.rollback().await.unwrap();
+}
+
+/// F3b — duas mensagens simultâneas do mesmo número, uma em cada forma do
+/// celular: um contato e uma conversa. Grava de verdade (duas transações) e
+/// apaga o tenant no fim.
+#[tokio::test]
+async fn test_mensagens_simultaneas_abrem_uma_conversa() {
+    use infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem;
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F3b Corrida").await;
+    tx.commit().await.unwrap();
+    let ctx = criar_contexto_teste(tenant.id);
+
+    let chegada = |telefone: &'static str| {
+        let (pool, ctx) = (pool.clone(), ctx.clone());
+        tokio::spawn(async move {
+            let mut tx = pool.begin().await.unwrap();
+            configurar_tenant_transacao(&mut tx, ctx.tenant_id).await;
+            let c = conversa_da_mensagem(&mut tx, &ctx, telefone, None)
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            tx.commit().await.unwrap();
+            (c.contato_id, c.atendimento.id, c.nova)
+        })
+    };
+    let (um, dois) = tokio::join!(chegada("5511988880009"), chegada("551188880009"));
+    let (um, dois) = (um.unwrap(), dois.unwrap());
+
+    let mut tx = pool.begin().await.unwrap();
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    for sql in [
+        "DELETE FROM oraculo_atendimento WHERE tenant_id = $1",
+        "DELETE FROM oraculo_contato WHERE tenant_id = $1",
+        "DELETE FROM tenants_tenant WHERE id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(tenant.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    assert_eq!((um.0, um.1), (dois.0, dois.1));
+    assert!(um.2 != dois.2, "só uma das duas abre a conversa");
+}
