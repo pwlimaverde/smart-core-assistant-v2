@@ -97,6 +97,15 @@ class ConfigAvancada {
   /// existentes. `null` = servidor anterior ao campo.
   final bool? iaContatoNovo;
 
+  /// Plano 46 — sugestão de escrita por IA no chat: uma chave de
+  /// [modosDeSugestao]. `null` = o negócio herda o padrão; vazio, ao gravar,
+  /// volta a herdar.
+  final String? sugestaoEscrita;
+
+  /// O modo que vale de fato. `null` = servidor anterior ao recurso, e a tela
+  /// não o oferece.
+  final String? sugestaoEscritaEfetiva;
+
   const ConfigAvancada({
     this.tiposDeEntidadeJson = '',
     this.prompts = const {},
@@ -113,8 +122,17 @@ class ConfigAvancada {
     this.pesquisaSatisfacaoEfetiva,
     this.transcricaoEfetiva,
     this.iaContatoNovo,
+    this.sugestaoEscrita,
+    this.sugestaoEscritaEfetiva,
   });
 }
+
+/// O que o negócio permite na sugestão de escrita.
+const modosDeSugestao = <String, String>{
+  'bloqueada': 'Bloqueada',
+  'desligada': 'Disponível: cada atendente liga para si',
+  'ligada': 'Ligada para todos: cada atendente pode desligar',
+};
 
 /// Os prompts que o assistente consulta — os mesmos da v1. Um prompt do
 /// negócio só vale para as chaves daqui; o resto herda o global.
@@ -131,6 +149,7 @@ const promptsConhecidos = <String, String>{
   'PROMPT_INTERPRET_MEDIA_VIDEO': 'Interpretação de vídeo',
   'PROMPT_INTERPRET_MEDIA_DOCUMENT': 'Leitura de documento',
   'PROMPT_TRANSCRIBE_RESUMO': 'Resumo da transcrição de áudio',
+  'PROMPT_SUGESTAO_ESCRITA_SYSTEM': 'Sugestão de escrita (instruções)',
   'PROMPT_SYSTEM_ANALISE_CONTEUDO': 'Análise de conteúdo (sistema)',
   'PROMPT_HUMAN_ANALISE_CONTEUDO': 'Análise de conteúdo (pergunta)',
   'PROMPT_SYSTEM_MELHORIA_CONTEUDO': 'Melhoria de conteúdo (sistema)',
