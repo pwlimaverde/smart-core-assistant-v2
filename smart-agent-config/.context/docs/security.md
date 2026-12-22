@@ -40,6 +40,22 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **Filtro explícito:** a conta do banco de hoje ignora a RLS, então toda consulta, subconsulta e
   gatilho filtra `tenant_id` por conta própria. A RLS das tabelas novas é a segunda barreira.
 
+## Texto digitado e IA (sugestão de escrita)
+
+- **O recurso nasce bloqueado.** Ligar por empresa é decisão do dono, e só com chave de IA paga: na
+  cota gratuita o provedor pode usar os textos para treino.
+- **O que sai:** o texto da mensagem em digitação, depois da pausa, para o provedor configurado.
+  Telefone, documento, número de 5 dígitos ou mais, e-mail e link viram marcadores antes do envio.
+  **Nome de pessoa, endereço por extenso e assunto da conversa não são mascarados.**
+- **O que fica:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
+  Redis. O cache é memória do `runtime_api`, com 10 minutos de validade e chave em SHA-256.
+- **Aviso:** no primeiro uso em cada aparelho a pessoa lê que o texto vai à IA antes do primeiro
+  envio, e pode desligar ali mesmo.
+- **Texto do atendente é entrada não confiável:** vai delimitado, com a instrução de só revisar, e a
+  resposta passa por conferência em código.
+- **Limite conhecido:** a conferência garante números, links e tamanho, não o sentido. Uma negação
+  perdida passa; por isso a prévia é inteira e a troca exige clique.
+
 ## Webhook Security
 
 - `messaging_gateway` valida assinatura/origem do Evolution Go antes de processar qualquer payload.

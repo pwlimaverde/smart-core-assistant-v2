@@ -255,7 +255,7 @@ async fn conferir_limites(
         }
         // Uma vez por dia por empresa, ao chegar a 80% do teto.
         if recurso == "sugestao_dia" && usados == teto - teto / 5 {
-            registrar_sugestao_teto_proximo();
+            registrar_sugestao_teto_proximo(1);
             tracing::warn!(
                 error_code = "SUGESTAO_TETO_PROXIMO",
                 %tenant_id,

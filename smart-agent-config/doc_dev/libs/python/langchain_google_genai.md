@@ -11,6 +11,7 @@
 
 ## Histórico de Atualizações
 
+- **2026-12-22** — Chamadas com alguém esperando na tela (plano 46): repetição, prazo e raciocínio.
 - **2026-07-17** — Documentação inicial criada via Context7. Foco em ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings, suporte a structured output com pydantic v2, compatibilidade de dimensões de embedding (1536 para pgvector) e init_chat_model.
 
 ---
@@ -366,3 +367,19 @@ embeddings = GoogleGenerativeAIEmbeddings(
 - [Google AI Studio](https://aistudio.google.com) — Obter chave de API
 - [Documentação Gemini](https://ai.google.dev/docs)
 - [Modelos Disponíveis](https://ai.google.dev/models)
+
+---
+
+## Chamadas interativas (plano 46)
+
+Para quem espera na tela, uma tentativa e resposta curta (`spec_interativo` em
+`llm/provider_factory.py`):
+
+- **`max_retries=1`** é "sem repetição" no Google; `0` volta ao padrão do SDK, de 5 tentativas. Na
+  OpenAI e na Groq é o contrário: `0` desliga.
+- **Prazo:** use `asyncio.timeout`, não o `timeout` do SDK. O do Google é repassado ao servidor, que
+  recusa prazo menor que 10 s.
+- **Raciocínio mínimo:** no 2.5 Flash e Flash-Lite, `thinking_budget=0`; o 2.5 Pro aceita no mínimo
+  128; do 3 em diante, `thinking_level` (`minimal`, ou `low` no Pro).
+- **Tokens:** `with_structured_output(..., include_raw=True)` devolve a mensagem original, com
+  `usage_metadata`.

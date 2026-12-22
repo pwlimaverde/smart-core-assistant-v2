@@ -807,3 +807,82 @@ groups:
                 - evaluator:
                     type: gt
                     params: [0]
+
+      # Plano 46 — sugestão de escrita. É opcional e falha em silêncio na tela:
+      # sem alerta, ninguém saberia que parou. Acima de 5 pedidos, para um erro
+      # isolado de madrugada não virar 100%.
+      - uid: sugestao-escrita-falhando
+        title: Sugestão de escrita falhando
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            Mais de 30% dos pedidos de sugestão de escrita ficaram sem resposta nos últimos 15 minutos. O envio de mensagens não é afetado. Procure SUGESTAO_IA_FALHOU no log do runtime_api: provedor fora do ar, chave recusada ou lentidão. Sem esse código, o problema é no Redis ou são pedidos simultâneos demais.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_sugestao_escrita_total{situacao=\"indisponivel\"}[15m])) or vector(0)) / (sum(increase(smartcore_sugestao_escrita_total{situacao!~\"desligada|tamanho_invalido\"}[15m])) > 5)"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [30]
+
+      # Conta uma vez por dia por empresa. Qual empresa está no log: tenant em
+      # rótulo de métrica explodiria a série.
+      - uid: sugestao-escrita-teto
+        title: Empresa perto do teto diário de sugestões de escrita
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            Uma empresa passou de 80% do teto diário de sugestões de escrita. Ao chegar ao teto, as sugestões dela param por até 24 horas. O log SUGESTAO_TETO_PROXIMO do runtime_api diz qual.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 3600, to: 0 }
+            model:
+              expr: "sum(increase(smartcore_sugestao_escrita_teto_proximo_total[1h]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]

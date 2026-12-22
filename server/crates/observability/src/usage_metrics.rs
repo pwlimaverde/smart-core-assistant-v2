@@ -325,9 +325,10 @@ pub fn registrar_sugestao_escrita(situacao: &'static str) {
     contador_sugestao_escrita().add(1, &[KeyValue::new("situacao", situacao)]);
 }
 
-/// Uma empresa chegou a 80% do teto diário de sugestões. O log do mesmo
-/// instante diz qual.
-pub fn registrar_sugestao_teto_proximo() {
+/// Empresas que chegaram a 80% do teto diário de sugestões. O log do mesmo
+/// instante diz qual. Zero na subida cria a série: sem isso, o primeiro aviso
+/// não contaria como aumento.
+pub fn registrar_sugestao_teto_proximo(quantidade: u64) {
     static C: OnceLock<Counter<u64>> = OnceLock::new();
     C.get_or_init(|| {
         global::meter("smartcore_usage")
@@ -335,7 +336,7 @@ pub fn registrar_sugestao_teto_proximo() {
             .with_description("Empresas que chegaram a 80% do teto diário de sugestões")
             .init()
     })
-    .add(1, &[]);
+    .add(quantidade, &[]);
 }
 
 #[cfg(test)]
@@ -400,7 +401,7 @@ mod tests {
     #[test]
     fn registrar_sugestao_escrita_nao_entra_em_panico() {
         registrar_sugestao_escrita("sugerida");
-        registrar_sugestao_teto_proximo();
+        registrar_sugestao_teto_proximo(0);
     }
 
     #[test]

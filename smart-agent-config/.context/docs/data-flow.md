@@ -88,6 +88,21 @@ número que chegou → oraculo_contato_telefone → contato (a pessoa)
 - Juntar move números, e-mails, empresas e conversas para o contato que fica, numa transação só. A prévia devolve um resumo do que foi visto; se algo mudou até a confirmação, a junção é recusada e a prévia é refeita.
 - Importar da agenda cria um contato com todos os números. Se eles já pertencem a contatos diferentes, nada é juntado: vira sugestão em `contato_par`.
 
+### Sugestão de escrita (plano 46)
+```
+pausa de 1 s na digitação → App → runtime_api.SugerirEscrita(atendimento, texto)
+  1. data_postgres.PrepararSugestaoEscrita: acesso ao fluxo, modo da empresa, escolha do atendente, limites
+  2. cache em memória (10 min) → vaga (8 simultâneas) → contadores no Redis (minuto, hora, dia)
+  3. ia_engine.SugerirEscrita: máscara → LLM (uma tentativa, 3,5 s) → conferência → volta dos marcadores
+→ prévia acima do campo → "Usar sugestão" troca o texto; só a próxima tecla pede outra
+```
+- Só o passo 3 vê o texto. Ao `data_postgres` vai o id da conversa; ao Redis, só contagem.
+- Modos da empresa: `bloqueada` (padrão), `desligada` (cada atendente liga) e `ligada` (cada atendente pode desligar). A escolha na conversa vence a geral do atendente, que vence a da empresa; o bloqueio vence todas.
+- Falha, limite e demora voltam como situação, não como erro: a sugestão não aparece, e o envio não espera por ela.
+- Número, link ou marcador diferente do digitado descarta a sugestão inteira.
+- A correção automática (lista fechada de palavras) e o sublinhado de erros do Windows rodam no aparelho, sem IA e sem rede.
+- Ajuste: `SMARTCORE_IA_ENGINE_TIMEOUT_SUGESTAO_MS` (4000); modo, modelo, pausa e tetos na configuração global ou da empresa.
+
 ### Mensagem enviada pelo atendente (outbound)
 
 ```

@@ -119,3 +119,8 @@ def test_should_summarize_successfully(mocker):
     assert summary == "Texto resumido pelo Mock."
     mock_llm.invoke.assert_called_once()
 ```
+
+### 2.5 Texto do usuário sem template
+Texto livre pode ter chaves (`{`), que o `ChatPromptTemplate` lê como variável. Para conteúdo de
+pessoa, monte `SystemMessage` e `HumanMessage` direto, com o texto entre delimitadores (feature
+`sugerir_escrita`).
