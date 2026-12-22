@@ -235,7 +235,7 @@ Várias mídias de uma vez; encaminhar texto, figurinha, contato ou localizaçã
 
 ## 10. O que não foi verificado
 
-- `CopyObject` com a credencial real do bucket: a documentação do R2 confirma suporte; o teste fica na F2.
+- ~~`CopyObject` com a credencial real do bucket~~: verificado em 2026-12-22 com objeto temporário no R2 (mesmos bytes e `Content-Type`, sobrevive à origem, `NoSuchKey` sem origem).
 - Como o WhatsApp rotula mídia própria encaminhada: não achei fonte oficial. A D12 é escolha de produto, não cópia comprovada.
 - Limites reais de envio do WhatsApp: não são públicos; 3 a 7 s e 60 por hora são valores conservadores nossos, ajustáveis.
 - Geração dos stubs Dart: este servidor tem `protoc`, mas não `dart`; a F3 precisa do `protoc_plugin` compatível com os stubs atuais (referência: commit `4fb297aa`), por container ou outra máquina.
