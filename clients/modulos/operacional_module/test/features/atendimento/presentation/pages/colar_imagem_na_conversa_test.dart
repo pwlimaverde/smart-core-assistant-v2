@@ -142,6 +142,22 @@ void main() {
     await desmontar(tester);
   });
 
+  testWidgets('Enter na prévia envia a imagem, sem precisar do mouse', (
+    tester,
+  ) async {
+    await montar(tester);
+
+    await colarComCtrlV(tester);
+    expect(find.text('Enviar imagem?'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enviar imagem?'), findsNothing);
+    expect(gateway.chamadasEnviarMidia, 1);
+    expect(gateway.mimetypeEnviado, 'image/png');
+    await desmontar(tester);
+  });
+
   testWidgets('"Cancelar" na prévia não envia', (tester) async {
     await montar(tester);
 
