@@ -1,6 +1,6 @@
 # 47 — Plano: reformulação dos contatos
 
-> **Status:** planejado em 2026-12-22; implementação ainda não iniciada.
+> **Status:** F0 a F6 implementadas em 2026-12-22 (migrações 0071 a 0074), com revisão e auditoria de segurança da F3 e da F5. Falta o teste com um aparelho real e dois números, que depende do dono.
 > **Canonizado:** a fonte da verdade é `.context/plans/contatos-reformulacao.md` (plano completo, info_aux e pesquisa na pasta `.context/plans/contatos-reformulacao/`); este arquivo é cópia de referência.
 
 ---

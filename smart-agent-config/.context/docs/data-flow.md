@@ -43,6 +43,8 @@ Dados entram exclusivamente via webhook do Evolution Go. O `messaging_gateway` �
 3. Worker consome evento:
    a. DEBOUNCE por contato (acumula rajada, adquire lock)
    b. domain_conversation: normaliza e atualiza thread
+      contato = dono do número em oraculo_contato_telefone (com ou sem o nono dígito);
+      a conversa guarda o número em oraculo_atendimento.telefone_conversa
    c. domain_ticket: política (reaproveita ativo / reabre / cria novo)
    d. ia_engine (gRPC): converte mídia, classifica intents, RAG, gera resposta
    e. domain_kanban: atualiza etapa/fluxo, registra MovimentoFluxo
@@ -75,6 +77,16 @@ outbox.disponivel_em (3 a 7 s entre envios) → relay na hora certa → worker �
 - Sai na ordem da conversa, um destino por vez; o destino recebe a seleção inteira ou nada.
 - O mesmo `action_id` devolve o mesmo resultado. Destino recusado volta com motivo e não impede os demais.
 - Ajuste por ambiente: `SMARTCORE_ENCAMINHAMENTO_TETO_HORA` (60), `_INTERVALO_MIN_MS` (3000) e `_INTERVALO_MAX_MS` (7000).
+
+### Contato com vários números
+```
+número que chegou → oraculo_contato_telefone → contato (a pessoa)
+                  → conversa daquele número (telefone_conversa) → resposta sai para o MESMO número
+```
+- Duas conversas da mesma pessoa, uma por número, são normais e não se misturam.
+- Quem grava número trava antes a chave dele, em ordem fixa, e relê o dono depois da trava. Vale para a ingestão, o cadastro, a importação e a junção.
+- Juntar move números, e-mails, empresas e conversas para o contato que fica, numa transação só. A prévia devolve um resumo do que foi visto; se algo mudou até a confirmação, a junção é recusada e a prévia é refeita.
+- Importar da agenda cria um contato com todos os números. Se eles já pertencem a contatos diferentes, nada é juntado: vira sugestão em `contato_par`.
 
 ### Mensagem enviada pelo atendente (outbound)
 

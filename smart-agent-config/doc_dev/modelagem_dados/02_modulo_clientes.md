@@ -11,6 +11,9 @@ erDiagram
     Tenant ||--o{ Contato : "has"
     Tenant ||--o{ Cliente : "has"
     Contato }o--o{ Cliente : "belongs to (Many-to-Many)"
+    Contato ||--|{ ContatoTelefone : "numbers"
+    Contato ||--o{ ContatoEmail : "e-mails"
+    Contato ||--o{ ContatoUniao : "merged into"
     Contato ||--o{ EvolutionContact : "linked by (Sync)"
     Contato ||--o{ WhiteList : "can be registered in"
 ```
@@ -20,18 +23,22 @@ erDiagram
 ## 1. Módulo: `clientes`
 
 ### `Contato`
-Armazena a entidade dos usuários finais do WhatsApp. Identifica a pessoa que iniciou o contato de forma única pelo número do telefone e pelo escopo do inquilino (Tenant).
+Armazena a entidade dos usuários finais do WhatsApp. É a **pessoa**, dentro do inquilino (Tenant). Desde o plano 47 ela pode ter vários números e vários e-mails (ver `ContatoTelefone` e `ContatoEmail`).
 
 *   **Nome da Tabela:** `oraculo_contato`
 *   **Campos:**
     *   `id` (INT, Chave Primária): ID incremental automático.
     *   `tenant_id` (UUID, Chave Estrangeira, Não Nulo): Relacionamento com `Tenant`. Cascade ao deletar.
-    *   `telefone` (VARCHAR(20), Opcional/Nulo): Número de telefone do contato.
+    *   `telefone` (VARCHAR(20), Opcional/Nulo): Número **principal** do contato. É espelho da linha principal de `oraculo_contato_telefone`, mantido por gatilho nos dois sentidos (migração 0073).
         *   *Validador:* `validate_telefone`. Valida se tem entre 10 e 15 caracteres numéricos.
         *   *Normalização (no save):* Remove caracteres não numéricos e prefixa com o DDI `"55"` (Brasil) caso não comece com ele (ex: `11999999999` vira `5511999999999`).
     *   `nome_contato` (VARCHAR(100), Opcional/Nulo): Nome atribuído manualmente ou identificado no sistema para o contato.
     *   `slug` (SLUG, Opcional/Nulo, Padrão: `""`): Slug URL-friendly gerado de forma automática com base no `nome_contato`.
-    *   `email` (VARCHAR(254), Opcional/Nulo): E-mail do contato para fins de CRM.
+    *   `email` (VARCHAR(254), Opcional/Nulo): E-mail **principal**, espelho de `oraculo_contato_email` (migração 0071).
+    *   `cargo`, `setor`, `segmento` (VARCHAR(100), Opcional/Nulo): Dados profissionais.
+    *   `observacoes` (TEXT, Opcional/Nulo): Nota interna. Nunca vai a log, trace ou auditoria.
+    *   `campos_pela_ia` (TEXT[], Padrão: `{}`): Campos preenchidos pela IA e ainda não revistos por uma pessoa.
+    *   `excluido_em` (TIMESTAMPTZ, Opcional/Nulo): Exclusão lógica. Também marca o contato que saiu numa junção, com `metadados.unido_a`.
     *   `nome_perfil_whatsapp` (VARCHAR(100), Opcional/Nulo): Nome de perfil que o contato definiu em seu próprio WhatsApp (obtido via webhook Evolution).
     *   `data_cadastro` (TIMESTAMPTZ, Não Nulo): Data em que o contato interagiu pela primeira vez no sistema (gerado automaticamente no insert).
     *   `ultima_interacao` (TIMESTAMPTZ, Não Nulo): Data e hora da última mensagem inbound ou outbound do contato (atualizado no update do model).
@@ -40,11 +47,38 @@ Armazena a entidade dos usuários finais do WhatsApp. Identifica a pessoa que in
     *   `foto_perfil` (VARCHAR(255) / FILE, Opcional/Nulo): Avatar do contato armazenado localmente na pasta `contatos/fotos/%Y/%m/`. Obtido a partir do `profilePictureUrl` enviado pelo WhatsApp.
     *   `foto_perfil_url_origem` (VARCHAR(512), Opcional/Nulo): URL original do avatar de origem no WhatsApp para atuar como chave de cache e evitar novos downloads desnecessários.
 *   **Restrições e Unicidade:**
-    *   Unicidade composta: A combinação de `tenant_id` e `telefone` deve ser única (um contato de WhatsApp só pode existir uma vez por tenant, mas pode interagir com tenants diferentes na mesma base).
+    *   Unicidade composta: A combinação de `tenant_id` e `telefone` deve ser única entre contatos não excluídos (um contato de WhatsApp só pode existir uma vez por tenant, mas pode interagir com tenants diferentes na mesma base).
 *   **Regras de Negócio (no Método `save`):**
     *   **Geração de Slug:** Se o slug estiver vazio e o `nome_contato` estiver presente, gera automaticamente um slug único. Se houver colisão de slugs no escopo do tenant, anexa um sufixo numérico.
     *   **Normalização de Telefone:** Limpa qualquer caractere não numérico e adiciona o DDI `"55"`.
 *   **Ordenação:** Ordenado decrescentemente por `ultima_interacao` (contatos recentes primeiro).
+
+---
+
+### `ContatoTelefone`
+Números de cada contato (migração 0073). Código novo lê e grava por aqui; a coluna `oraculo_contato.telefone` serve só a quem precisa do principal.
+
+*   **Nome da Tabela:** `oraculo_contato_telefone`
+*   **Campos principais:** `contato_id`, `telefone` (só dígitos, 8 a 15), `tipo` (`telefone`, `lid` ou `indefinido`), `rotulo` (`celular`, `trabalho`, `casa`, `outro`), `principal`, `nome_perfil`, `origem`, `importacao_id`, `excluido_em`.
+*   **Restrições:**
+    *   Um só principal vivo por contato.
+    *   O mesmo número vivo não pode estar em dois contatos do mesmo tenant. A comparação usa `telefone_chave()`, que iguala o celular com e sem o nono dígito.
+    *   A chave estrangeira é `(tenant_id, contato_id)`: número e contato são sempre do mesmo tenant.
+
+### `ContatoEmail`
+E-mails de cada contato (migração 0071), com o mesmo desenho de principal espelhado na coluna.
+
+*   **Nome da Tabela:** `oraculo_contato_email`
+*   **Campos principais:** `contato_id`, `email`, `rotulo` (`trabalho`, `pessoal`, `outro`), `principal`, `pela_ia`.
+*   **Restrições:** o e-mail não se repete no contato, sem distinguir maiúsculas. Contatos diferentes podem ter o mesmo e-mail.
+
+### `ContatoUniao`, `ContatoUniaoItem` e `ContatoPar`
+Junção de dois contatos da mesma pessoa, desfazer e sugestões (migração 0074).
+
+*   **`contato_uniao`:** uma linha por junção: `principal_id` (fica), `unido_id` (sai), `escolhas`, quem fez e quando, e `desfeita_em`.
+*   **`contato_uniao_item`:** o que mudou em cada linha, com a foto `antes`/`depois` da ficha. Só existe para desfazer: o worker apaga as fotos depois de 30 dias, e excluir o contato as apaga na hora.
+*   **`contato_par`:** duplas `sugerido` ou `distintos` ("não são a mesma pessoa"). Um par marcado como distinto não volta a ser sugerido.
+*   **Regras:** juntar é sempre decisão de uma pessoa com `operacional:admin`, dupla a dupla. Não há junção automática nem "juntar todos". Só a junção mais nova de um contato pode ser desfeita, em até 30 dias.
 
 ---
 
