@@ -1333,9 +1333,7 @@ async fn conferir_midia_no_storage(
     if inspecao.kind == MessageKind::Error as i32 {
         let err = inspecao.error.unwrap_or_default();
         if err.code == "VALIDATION_FAILED" {
-            return Err(Status::failed_precondition(sem_rotulo_do_erro(
-                err.message,
-            )));
+            return Err(Status::failed_precondition(sem_rotulo_do_erro(err.message)));
         }
         // Sem o texto do storage na resposta: pode carregar a chave do objeto.
         tracing::warn!(error_code = %err.code, "conferência da mídia falhou no storage");
