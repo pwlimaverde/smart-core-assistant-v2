@@ -3,6 +3,12 @@
 Slug: `sugestao-de-escrita` · revisão 1 em 2026-12-22 · base: `dev` em `a1dadf14`.
 Referências externas: `.context/plans/sugestao-de-escrita/info_aux_sugestao-de-escrita.md`.
 
+> **Estado em 2026-12-22:** F1 a F7 implementadas na `dev` (beta do servidor `v0.2.5-beta.59`; Windows `win-v0.2.5-beta.5`). O recurso está bloqueado em todas as empresas.
+> **Falta da F8: medir a IA.** O provedor da dev recusou as 30 chamadas (HTTP 429). Nenhuma sugestão foi gerada, então latência, qualidade e preservação de números pelo modelo **não foram medidas**. Uma nova tentativa 40 minutos depois também foi recusada. O motivo exato da recusa não está nos logs; a mesma chave já recusava leitura de mídia desde as 18h UTC. **Não ligar para nenhuma empresa antes da medição.**
+> Para medir, com a cota de volta (para na primeira recusa; use uma empresa da dev):
+> `docker exec -i smart-core-v2-dev-ia_engine-1 python - 127.0.0.1:50060 <tenant_id> < smart-agent-config/.context/plans/sugestao-de-escrita/medir_sugestao.py`
+> **Diferença do plano:** na F7 o canal `smartcore/ortografia` é chamado direto pelo `operacional_module`, como o canal da janela já era. As pontes `lib/platform/corretor_ortografico_{native,web}.dart` não foram necessárias.
+
 > Etapa só de estudo e planejamento: nenhum código, banco ou ambiente foi alterado. O estado atual foi conferido lendo o código e consultando a dev e a prod; nada foi compilado nem testado.
 
 ## 1. Objetivo e critérios de aceite
@@ -324,7 +330,7 @@ Usar o histórico da conversa; sugerir a resposta pronta; escolher tom; traduç�
 
 ## 12. O que não foi verificado
 
-- Latência e qualidade do Gemini nesta tarefa: não houve chamada de teste.
+- Latência e qualidade do Gemini nesta tarefa: a medição foi tentada e recusada pelo provedor (429).
 - Se a `GOOGLE_API_KEY` da dev é de projeto com cobrança. Existe outra configuração, `GOOGLE_API_KEY_FREE`, que o código não usa.
 - Preço do `gpt-4o-mini`, configurado na prod: não consultado.
 - Aceitação de `max_retries`, `timeout` e parâmetros de raciocínio na versão travada do projeto: conferido na documentação, não executado. Os testes da F2 confirmam.
