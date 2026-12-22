@@ -79,6 +79,12 @@ from ia_engine.features.sentimento import (
     SentimentoRepository,
     SentimentoUsecase,
 )
+from ia_engine.features.sugerir_escrita import (
+    SugerirEscritaDataSource,
+    SugerirEscritaParameters,
+    SugerirEscritaRepository,
+    SugerirEscritaUsecase,
+)
 from ia_engine.features.transcribe import (
     AudioTranscriber,
     TranscribeDataSource,
@@ -91,7 +97,7 @@ from ia_engine.features.transcribe import (
 from ia_engine.llm.embeddings_factory import build_embeddings
 from ia_engine.llm.provider_factory import build_chat_model
 from ia_engine.shared.history import ChatTurnTuple
-from ia_engine.telemetry import observar_rpc
+from ia_engine.telemetry import anotar_span, observar_rpc, registrar_tokens
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
@@ -429,6 +435,47 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 await self._abort(
                     context, error, "ExtrairTextoDocumento", request.tenant_id
                 )
+            case _:  # pragma: no cover - provado pelo mypy
+                assert_never(result)
+
+    @observar_rpc("SugerirEscrita", "ia.sugerir_escrita")
+    async def SugerirEscrita(
+        self, request: pb.SugerirEscritaIaRequest, context: grpc.aio.ServicerContext
+    ) -> pb.SugerirEscritaIaResponse:
+        await self._require(
+            context, request.texto, "texto", "SugerirEscrita", request.tenant_id
+        )
+        config = await self._config(context, "SugerirEscrita", request.tenant_id)
+        spec = config.spec_sugestao()
+        anotar_span(caracteres=len(request.texto), modelo=spec.model)
+        usecase = SugerirEscritaUsecase(
+            SugerirEscritaRepository(
+                SugerirEscritaDataSource(chat_model_factory=self._chat_model_factory)
+            )
+        )
+        result = await usecase(
+            SugerirEscritaParameters(
+                texto=request.texto, llm=spec, prompts=dict(config.prompts)
+            )
+        )
+        match result:
+            case Success(sugestao):
+                registrar_tokens(
+                    "SugerirEscrita",
+                    spec.model,
+                    sugestao.tokens_entrada,
+                    sugestao.tokens_saida,
+                )
+                anotar_span(resultado=sugestao.resultado)
+                return pb.SugerirEscritaIaResponse(
+                    sugestao=sugestao.texto,
+                    mudou=sugestao.mudou,
+                    descartada=sugestao.descartada,
+                    tokens_entrada=sugestao.tokens_entrada,
+                    tokens_saida=sugestao.tokens_saida,
+                )
+            case Failure(error):
+                await self._abort(context, error, "SugerirEscrita", request.tenant_id)
             case _:  # pragma: no cover - provado pelo mypy
                 assert_never(result)
 

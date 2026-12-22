@@ -15,7 +15,12 @@ import pytest
 
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.llm.errors import ProviderConfigException
-from ia_engine.llm.provider_factory import _coerce, _extra_params, build_chat_model
+from ia_engine.llm.provider_factory import (
+    _coerce,
+    _extra_params,
+    build_chat_model,
+    spec_interativo,
+)
 
 
 # --------------------------------------------------------------- validação
@@ -131,3 +136,61 @@ def test_extra_params_ignora_chaves_vazias():
         extra_params=(("", "ignorado"), ("top_p", "0.9")),
     )
     assert _extra_params(spec) == {"top_p": 0.9}
+
+
+# ------------------------------------------------- variante para quem espera
+@pytest.mark.parametrize(
+    ("provider", "model", "extras"),
+    [
+        (
+            "google_genai",
+            "gemini-2.5-flash-lite",
+            {"max_retries": "1", "thinking_budget": "0"},
+        ),
+        (
+            "google_genai",
+            "gemini-2.5-pro",
+            {"max_retries": "1", "thinking_budget": "128"},
+        ),
+        (
+            "google_genai",
+            "gemini-3.5-flash-lite",
+            {"max_retries": "1", "thinking_level": "minimal"},
+        ),
+        (
+            "google_genai",
+            "gemini-3.1-pro-preview",
+            {"max_retries": "1", "thinking_level": "low"},
+        ),
+        ("google_genai", "gemini-2.0-flash", {"max_retries": "1"}),
+        ("openai", "gpt-4o-mini", {"max_retries": "0"}),
+        ("groq", "llama-3.3-70b-versatile", {"max_retries": "0"}),
+    ],
+)
+def test_spec_interativo_uma_tentativa_e_raciocinio_minimo(
+    provider: str, model: str, extras: dict[str, str]
+):
+    base = LlmProviderSpec(
+        provider=provider, model=model, api_key="k", temperature=0.7
+    )
+    spec = spec_interativo(base, max_tokens=200)
+    assert dict(spec.extra_params) == {"max_tokens": "200", **extras}
+    assert spec.temperature == 0.0
+
+
+def test_spec_interativo_e_aceito_pelos_sdks():
+    """Os nomes dos parâmetros existem de verdade em cada integração."""
+    google = build_chat_model(
+        spec_interativo(
+            LlmProviderSpec("google_genai", "gemini-2.5-flash-lite", "k"),
+            max_tokens=200,
+        )
+    )
+    assert google.max_output_tokens == 200  # type: ignore[attr-defined]
+    assert google.max_retries == 1  # type: ignore[attr-defined]
+    assert google.thinking_budget == 0  # type: ignore[attr-defined]
+    openai = build_chat_model(
+        spec_interativo(LlmProviderSpec("openai", "gpt-4o-mini", "k"), max_tokens=200)
+    )
+    assert openai.max_tokens == 200  # type: ignore[attr-defined]
+    assert openai.max_retries == 0  # type: ignore[attr-defined]

@@ -145,3 +145,14 @@ def test_log_json_com_excecao_leva_o_traceback() -> None:
 
     assert "ValueError: falha" in linha["exception"]
     assert linha["objeto"].startswith("<object object")
+
+
+def test_tokens_por_direcao_sem_contar_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    contador = _Contador()
+    monkeypatch.setattr(telemetry, "_metricas", SimpleNamespace(tokens=contador))
+
+    telemetry.registrar_tokens("SugerirEscrita", "gemini-x", 300, 0)
+
+    assert contador.chamadas == [
+        (300, {"rpc": "SugerirEscrita", "modelo": "gemini-x", "direcao": "entrada"})
+    ]
