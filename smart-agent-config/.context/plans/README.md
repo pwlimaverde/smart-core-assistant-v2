@@ -24,8 +24,9 @@ This directory contains plans for coordinating work across documentation and pla
 19. [Regras Do Bot E Permissoes](./regras-do-bot-e-permissoes.md)
 20. [Servidor Reestruturacao Dev Prod](./servidor-reestruturacao-dev-prod.md)
 21. [Servidor Releases Windows](./servidor-releases-windows.md)
-22. [Vigia Servicos Vps](./vigia-servicos-vps.md)
-23. [Visual Cliente Windows](./visual-cliente-windows.md)
+22. [Sugestao De Escrita](./sugestao-de-escrita.md)
+23. [Vigia Servicos Vps](./vigia-servicos-vps.md)
+24. [Visual Cliente Windows](./visual-cliente-windows.md)
 
 ## How To Create Or Update Plans
 - Run "dotcontext plan <name>" to scaffold a new plan template.
