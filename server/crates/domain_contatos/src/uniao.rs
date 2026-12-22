@@ -75,9 +75,12 @@ impl Ficha {
 
     /// Faz a marca de "preenchido pela IA" acompanhar o valor.
     fn copiar_marca(&mut self, de: &Ficha, coluna: &str) {
-        self.campos_pela_ia.retain(|c| c != coluna);
-        if de.campos_pela_ia.iter().any(|c| c == coluna) {
-            self.campos_pela_ia.push(coluna.to_string());
+        let tem = |f: &Ficha| f.campos_pela_ia.iter().any(|c| c == coluna);
+        match (tem(self), tem(de)) {
+            (false, true) => self.campos_pela_ia.push(coluna.to_string()),
+            (true, false) => self.campos_pela_ia.retain(|c| c != coluna),
+            // Já está certa: mexer só mudaria a ordem.
+            _ => {}
         }
     }
 }
