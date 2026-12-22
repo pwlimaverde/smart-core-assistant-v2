@@ -24,6 +24,17 @@ class ContagensImportacao {
   /// O que a confirmação aplica: é o número do botão e o `esperado`.
   final int aAplicar;
 
+  /// Números novos em contatos que já existem.
+  final int numerosAAcrescentar;
+
+  /// Cartões com números de dois ou mais contatos: nada é gravado neles.
+  final int aRevisar;
+
+  /// Números deixados de fora de cartões que entram.
+  final int numerosIgnorados;
+  final int numerosDeExcluidos;
+  final int numerosAlemDoLimite;
+
   const ContagensImportacao({
     this.novos = 0,
     this.nomesAAtualizar = 0,
@@ -37,6 +48,11 @@ class ContagensImportacao {
     this.gruposEOutros = 0,
     this.acimaDoTeto = 0,
     this.aAplicar = 0,
+    this.numerosAAcrescentar = 0,
+    this.aRevisar = 0,
+    this.numerosIgnorados = 0,
+    this.numerosDeExcluidos = 0,
+    this.numerosAlemDoLimite = 0,
   });
 }
 
@@ -123,6 +139,11 @@ class LoteDeImportacao {
   final int criados;
   final int renomeados;
   final int removiveis;
+
+  /// Números acrescentados a contatos que já existiam, e os que o "Desfazer"
+  /// ainda pode tirar.
+  final int numeros;
+  final int numerosRemoviveis;
   final bool desfeita;
   final bool podeDesfazer;
 
@@ -134,12 +155,14 @@ class LoteDeImportacao {
     required this.criados,
     required this.renomeados,
     required this.removiveis,
+    this.numeros = 0,
+    this.numerosRemoviveis = 0,
     required this.desfeita,
     required this.podeDesfazer,
   });
 
   /// Lote que só atualizou nomes: não há o que desfazer (B-D8).
-  bool get soRenomeou => criados == 0 && renomeados > 0;
+  bool get soRenomeou => criados == 0 && numeros == 0 && renomeados > 0;
 }
 
 /// O resultado do "Desfazer".
@@ -147,6 +170,11 @@ class LoteDeImportacao {
 class ResultadoDesfazer {
   final int removidos;
   final int mantidos;
+  final int numerosRemovidos;
 
-  const ResultadoDesfazer({required this.removidos, required this.mantidos});
+  const ResultadoDesfazer({
+    required this.removidos,
+    required this.mantidos,
+    this.numerosRemovidos = 0,
+  });
 }

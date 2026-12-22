@@ -18823,6 +18823,11 @@ class ContagensDeImportacao extends $pb.GeneratedMessage {
     $core.int? gruposEOutros,
     $core.int? acimaDoTeto,
     $core.int? aAplicar,
+    $core.int? numerosAAcrescentar,
+    $core.int? aRevisar,
+    $core.int? numerosIgnorados,
+    $core.int? numerosDeExcluidos,
+    $core.int? numerosAlemDoLimite,
   }) {
     final result = create();
     if (novos != null) result.novos = novos;
@@ -18838,6 +18843,14 @@ class ContagensDeImportacao extends $pb.GeneratedMessage {
     if (gruposEOutros != null) result.gruposEOutros = gruposEOutros;
     if (acimaDoTeto != null) result.acimaDoTeto = acimaDoTeto;
     if (aAplicar != null) result.aAplicar = aAplicar;
+    if (numerosAAcrescentar != null)
+      result.numerosAAcrescentar = numerosAAcrescentar;
+    if (aRevisar != null) result.aRevisar = aRevisar;
+    if (numerosIgnorados != null) result.numerosIgnorados = numerosIgnorados;
+    if (numerosDeExcluidos != null)
+      result.numerosDeExcluidos = numerosDeExcluidos;
+    if (numerosAlemDoLimite != null)
+      result.numerosAlemDoLimite = numerosAlemDoLimite;
     return result;
   }
 
@@ -18867,6 +18880,11 @@ class ContagensDeImportacao extends $pb.GeneratedMessage {
     ..aI(10, _omitFieldNames ? '' : 'gruposEOutros')
     ..aI(11, _omitFieldNames ? '' : 'acimaDoTeto')
     ..aI(12, _omitFieldNames ? '' : 'aAplicar')
+    ..aI(13, _omitFieldNames ? '' : 'numerosAAcrescentar')
+    ..aI(14, _omitFieldNames ? '' : 'aRevisar')
+    ..aI(15, _omitFieldNames ? '' : 'numerosIgnorados')
+    ..aI(16, _omitFieldNames ? '' : 'numerosDeExcluidos')
+    ..aI(17, _omitFieldNames ? '' : 'numerosAlemDoLimite')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -18992,8 +19010,8 @@ class ContagensDeImportacao extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   void clearAcimaDoTeto() => $_clearField(11);
 
-  /// O que a confirmação aplica: novos + nomes a atualizar − acima do teto.
-  /// É o número do botão e o `esperado` da confirmação.
+  /// O que a confirmação aplica: novos + nomes a atualizar + números a
+  /// acrescentar − acima do teto. É o número do botão e o `esperado`.
   @$pb.TagNumber(12)
   $core.int get aAplicar => $_getIZ(11);
   @$pb.TagNumber(12)
@@ -19002,6 +19020,54 @@ class ContagensDeImportacao extends $pb.GeneratedMessage {
   $core.bool hasAAplicar() => $_has(11);
   @$pb.TagNumber(12)
   void clearAAplicar() => $_clearField(12);
+
+  /// Números novos em contatos que já existem.
+  @$pb.TagNumber(13)
+  $core.int get numerosAAcrescentar => $_getIZ(12);
+  @$pb.TagNumber(13)
+  set numerosAAcrescentar($core.int value) => $_setSignedInt32(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasNumerosAAcrescentar() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearNumerosAAcrescentar() => $_clearField(13);
+
+  /// Cartões com números de dois ou mais contatos: nada é gravado neles.
+  @$pb.TagNumber(14)
+  $core.int get aRevisar => $_getIZ(13);
+  @$pb.TagNumber(14)
+  set aRevisar($core.int value) => $_setSignedInt32(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasARevisar() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearARevisar() => $_clearField(14);
+
+  /// Números deixados de fora de cartões que entraram.
+  @$pb.TagNumber(15)
+  $core.int get numerosIgnorados => $_getIZ(14);
+  @$pb.TagNumber(15)
+  set numerosIgnorados($core.int value) => $_setSignedInt32(14, value);
+  @$pb.TagNumber(15)
+  $core.bool hasNumerosIgnorados() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearNumerosIgnorados() => $_clearField(15);
+
+  @$pb.TagNumber(16)
+  $core.int get numerosDeExcluidos => $_getIZ(15);
+  @$pb.TagNumber(16)
+  set numerosDeExcluidos($core.int value) => $_setSignedInt32(15, value);
+  @$pb.TagNumber(16)
+  $core.bool hasNumerosDeExcluidos() => $_has(15);
+  @$pb.TagNumber(16)
+  void clearNumerosDeExcluidos() => $_clearField(16);
+
+  @$pb.TagNumber(17)
+  $core.int get numerosAlemDoLimite => $_getIZ(16);
+  @$pb.TagNumber(17)
+  set numerosAlemDoLimite($core.int value) => $_setSignedInt32(16, value);
+  @$pb.TagNumber(17)
+  $core.bool hasNumerosAlemDoLimite() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearNumerosAlemDoLimite() => $_clearField(17);
 }
 
 /// D1 — uma linha que não virou contato: número da linha e motivo, nunca o
@@ -19836,6 +19902,8 @@ class ImportacaoDeContatos extends $pb.GeneratedMessage {
     $core.int? removiveis,
     $core.bool? desfeita,
     $core.bool? podeDesfazer,
+    $core.int? numeros,
+    $core.int? numerosRemoviveis,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -19847,6 +19915,8 @@ class ImportacaoDeContatos extends $pb.GeneratedMessage {
     if (removiveis != null) result.removiveis = removiveis;
     if (desfeita != null) result.desfeita = desfeita;
     if (podeDesfazer != null) result.podeDesfazer = podeDesfazer;
+    if (numeros != null) result.numeros = numeros;
+    if (numerosRemoviveis != null) result.numerosRemoviveis = numerosRemoviveis;
     return result;
   }
 
@@ -19873,6 +19943,8 @@ class ImportacaoDeContatos extends $pb.GeneratedMessage {
     ..aI(7, _omitFieldNames ? '' : 'removiveis')
     ..aOB(8, _omitFieldNames ? '' : 'desfeita')
     ..aOB(9, _omitFieldNames ? '' : 'podeDesfazer')
+    ..aI(10, _omitFieldNames ? '' : 'numeros')
+    ..aI(11, _omitFieldNames ? '' : 'numerosRemoviveis')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -19977,6 +20049,26 @@ class ImportacaoDeContatos extends $pb.GeneratedMessage {
   $core.bool hasPodeDesfazer() => $_has(8);
   @$pb.TagNumber(9)
   void clearPodeDesfazer() => $_clearField(9);
+
+  /// Números acrescentados a contatos que já existiam, e os que o "Desfazer"
+  /// ainda pode tirar.
+  @$pb.TagNumber(10)
+  $core.int get numeros => $_getIZ(9);
+  @$pb.TagNumber(10)
+  set numeros($core.int value) => $_setSignedInt32(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasNumeros() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearNumeros() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $core.int get numerosRemoviveis => $_getIZ(10);
+  @$pb.TagNumber(11)
+  set numerosRemoviveis($core.int value) => $_setSignedInt32(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasNumerosRemoviveis() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearNumerosRemoviveis() => $_clearField(11);
 }
 
 class ListarImportacoesDeContatosResponse extends $pb.GeneratedMessage {
@@ -20098,10 +20190,12 @@ class DesfazerImportacaoDeContatosResponse extends $pb.GeneratedMessage {
   factory DesfazerImportacaoDeContatosResponse({
     $core.int? removidos,
     $core.int? mantidos,
+    $core.int? numerosRemovidos,
   }) {
     final result = create();
     if (removidos != null) result.removidos = removidos;
     if (mantidos != null) result.mantidos = mantidos;
+    if (numerosRemovidos != null) result.numerosRemovidos = numerosRemovidos;
     return result;
   }
 
@@ -20122,6 +20216,7 @@ class DesfazerImportacaoDeContatosResponse extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aI(1, _omitFieldNames ? '' : 'removidos')
     ..aI(2, _omitFieldNames ? '' : 'mantidos')
+    ..aI(3, _omitFieldNames ? '' : 'numerosRemovidos')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20166,6 +20261,16 @@ class DesfazerImportacaoDeContatosResponse extends $pb.GeneratedMessage {
   $core.bool hasMantidos() => $_has(1);
   @$pb.TagNumber(2)
   void clearMantidos() => $_clearField(2);
+
+  /// Números tirados de contatos que já existiam.
+  @$pb.TagNumber(3)
+  $core.int get numerosRemovidos => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set numerosRemovidos($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasNumerosRemovidos() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearNumerosRemovidos() => $_clearField(3);
 }
 
 /// A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`

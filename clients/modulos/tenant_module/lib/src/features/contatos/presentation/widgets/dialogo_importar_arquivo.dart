@@ -88,7 +88,8 @@ Future<void> abrirImportacaoDeArquivo(
     SnackBar(
       content: Text(
         'Importação concluída: ${c.novos} novos, '
-        '${c.nomesAAtualizar} nomes atualizados.',
+        '${c.nomesAAtualizar} nomes atualizados, '
+        '${c.numerosAAcrescentar} números acrescentados.',
       ),
     ),
   );
@@ -252,7 +253,10 @@ class _DialogoImportarArquivoState extends State<DialogoImportarArquivo> {
               key: const ValueKey('confirmar-importacao'),
               onPressed: _trabalhando || previa == null ? null : _confirmar,
               child: Text(
-                aAplicar == 1
+                (previa?.contagens.numerosAAcrescentar ?? 0) > 0
+                    ? 'Aplicar $aAplicar '
+                          '${aAplicar == 1 ? 'alteração' : 'alterações'}'
+                    : aAplicar == 1
                     ? 'Importar 1 contato'
                     : 'Importar $aAplicar contatos',
               ),
@@ -373,6 +377,13 @@ class _DialogoImportarArquivoState extends State<DialogoImportarArquivo> {
       if (c.naListaBranca > 0) '${c.naListaBranca} na lista branca',
       if (c.excluidosAntes > 0) '${c.excluidosAntes} excluídos antes',
     ];
+    final numerosDeFora = <String>[
+      if (c.numerosIgnorados > 0) '${c.numerosIgnorados} na lista branca',
+      if (c.numerosDeExcluidos > 0)
+        '${c.numerosDeExcluidos} de contatos excluídos',
+      if (c.numerosAlemDoLimite > 0)
+        '${c.numerosAlemDoLimite} acima do limite de 10 por contato',
+    ];
     return Column(
       key: const ValueKey('previa-importacao'),
       mainAxisSize: MainAxisSize.min,
@@ -398,7 +409,24 @@ class _DialogoImportarArquivoState extends State<DialogoImportarArquivo> {
           '${c.nomesDeClientesAAtualizar > 0 ? ' (${c.nomesDeClientesAAtualizar} ligados a clientes)' : ''}',
           key: const ValueKey('importacao-nomes'),
         ),
+        if (c.numerosAAcrescentar > 0)
+          Text(
+            'Números a acrescentar em contatos que já existem: '
+            '${c.numerosAAcrescentar}',
+            key: const ValueKey('importacao-numeros'),
+          ),
+        if (c.aRevisar > 0)
+          Text(
+            'A revisar: ${c.aRevisar} (têm números de contatos diferentes; '
+            'nada muda neles)',
+            key: const ValueKey('importacao-a-revisar'),
+          ),
         Text('Sem alteração: ${c.semAlteracao}'),
+        if (numerosDeFora.isNotEmpty)
+          Text(
+            'Números deixados de fora: ${numerosDeFora.join(', ')}.',
+            key: const ValueKey('importacao-numeros-de-fora'),
+          ),
         if (ignorados.isNotEmpty)
           Text(
             'Ignorados: ${ignorados.join(', ')}.',
