@@ -448,8 +448,9 @@ class _DialogoContatoState extends State<DialogoContato> {
     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Text(
       texto,
-      style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(color: context.colors.fgMuted),
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: context.colors.fgMuted),
     ),
   );
 }
@@ -529,9 +530,9 @@ class _DialogoDeEmailState extends State<_DialogoDeEmail> {
       ),
       FilledButton(
         key: const ValueKey('confirmar-email'),
-        onPressed: () =>
-            Navigator.of(context)
-                .pop((email: _email.text.trim(), rotulo: _rotulo)),
+        onPressed: () => Navigator.of(
+          context,
+        ).pop((email: _email.text.trim(), rotulo: _rotulo)),
         child: const Text('Salvar e-mail'),
       ),
     ],

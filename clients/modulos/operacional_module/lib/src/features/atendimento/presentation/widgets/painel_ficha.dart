@@ -134,8 +134,9 @@ class _Conteudo extends StatelessWidget {
   Widget build(BuildContext context) {
     final muted = context.colors.fgMuted;
     final noQuadro = painel.noQuadro;
-    final estilo = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: muted, fontSize: 12);
+    final estilo = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: muted, fontSize: 12);
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -200,8 +201,9 @@ class _Conteudo extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'Colar nesta conversa',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: muted),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: muted),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1826,8 +1828,9 @@ final class _SugestaoDeClienteState extends State<_SugestaoDeCliente> {
     );
     if (!mounted) return;
     if (erro != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(erro.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(erro.message)));
       return;
     }
     widget.aoMudar?.call();
@@ -1899,8 +1902,9 @@ final class _SugestaoDeClienteState extends State<_SugestaoDeCliente> {
     );
     if (!mounted) return;
     if (erroVincular != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(erroVincular.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(erroVincular.message)));
       return;
     }
     _criadoPendente = null;
@@ -2077,10 +2081,12 @@ final class _SecaoContatoECliente extends StatelessWidget {
     if (c == null) return const SizedBox.shrink();
     final cadastro = CadastroDoContato.registrado;
     final muted = context.colors.fgMuted;
-    final estilo = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: muted, fontSize: 12);
-    final tituloCliente = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(fontWeight: FontWeight.w600);
+    final estilo = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: muted, fontSize: 12);
+    final tituloCliente = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600);
     return _Secao(
       titulo: 'Contato e cliente',
       acao: cadastro == null
@@ -2106,8 +2112,9 @@ final class _SecaoContatoECliente extends StatelessWidget {
         children: [
           Text(
             c.nomeParaExibir,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
           ),
           if (c.telefone.isNotEmpty) Text(c.telefone, style: estilo),
           // V1 — o nome que a pessoa pôs no próprio WhatsApp, só leitura. Some
@@ -2229,9 +2236,9 @@ final class _SecaoContatoECliente extends StatelessWidget {
     _avisar(context, erro?.message ?? 'Número marcado como não atendido.');
   }
 
-  void _avisar(BuildContext context, String mensagem) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(mensagem)));
+  void _avisar(BuildContext context, String mensagem) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(mensagem)));
 
   Widget _campo(
     TextEditingController c,

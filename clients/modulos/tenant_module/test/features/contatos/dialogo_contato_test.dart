@@ -236,8 +236,9 @@ void main() {
   testWidgets('editar só o nome não manda telefone nenhum', (tester) async {
     // Reenviar o número atual faria a recusa por histórico aparecer em toda
     // edição de nome.
-    when(() => client.updateMyContato(any()))
-        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(
+      () => client.updateMyContato(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
     await tester.enterText(campo('nome'), 'Maria Souza');
@@ -256,8 +257,9 @@ void main() {
   });
 
   testWidgets('apagar a observação manda o campo em branco', (tester) async {
-    when(() => client.updateMyContato(any()))
-        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(
+      () => client.updateMyContato(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     final mudou = await montar(
       tester,
       editando: contato(cargo: 'Compras', observacoes: 'Prefere e-mail'),
@@ -368,9 +370,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(() => client.atualizarEmailDoContato(captureAny()))
-                  .captured
-                  .single
+          verify(
+                () => client.atualizarEmailDoContato(captureAny()),
+              ).captured.single
               as proto.AtualizarEmailDoContatoRequest;
       expect(enviado.emailId, 2);
       expect(enviado.principal, isTrue);
@@ -395,8 +397,9 @@ void main() {
   });
 
   testWidgets('mudar o número manda o número novo', (tester) async {
-    when(() => client.updateMyContato(any()))
-        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(
+      () => client.updateMyContato(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
     await tester.enterText(campo('telefone'), '11888887777');
@@ -488,9 +491,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(() => client.definirMyContatoAtivo(captureAny()))
-                  .captured
-                  .single
+          verify(
+                () => client.definirMyContatoAtivo(captureAny()),
+              ).captured.single
               as proto.DefinirMyContatoAtivoRequest;
       expect(enviado.id, 1);
       expect(enviado.ativo, isFalse);

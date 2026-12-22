@@ -834,8 +834,9 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     );
     if (!mounted) return;
     if (res case Failure(:final error)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
       return;
     }
     // P1.1-A — recarga agendada, e não `abrir()`: abrir troca a conversa
@@ -885,8 +886,9 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     _inputController.clear();
     final erro = await _controller.enviar(texto);
     if (erro != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(erro.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(erro.message)));
     }
   }
 }

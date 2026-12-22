@@ -17,8 +17,9 @@ Future<bool> abrirCadastroDoContatoPorId(
   if (!context.mounted) return false;
   switch (res) {
     case Failure(:final error):
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
       return false;
     case Success(:final value):
       return abrirEdicaoDeContato(

@@ -411,9 +411,8 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   }) async => midias;
 
   /// Encaminhamento: o que a busca devolve e o que cada pedido recebeu.
-  Future<List<DestinoDeEncaminhamento>> Function(String busca) destinos = (
-    _,
-  ) async => const [];
+  Future<List<DestinoDeEncaminhamento>> Function(String busca) destinos =
+      (_) async => const [];
   Object? erroDestinos;
   final List<String> buscasDeDestinos = [];
 

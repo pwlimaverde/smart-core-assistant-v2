@@ -113,8 +113,9 @@ class _ContatosPageState extends State<ContatosPage> {
       );
       if (!mounted) return;
       if (res case Failure(:final error)) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
         return;
       }
       sincronizar = resposta;
@@ -451,8 +452,9 @@ class _LinhaContato extends StatelessWidget {
                           : item.telefone,
                     if (item.email.isNotEmpty) item.email,
                   ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: muted),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],
             ),
@@ -482,8 +484,9 @@ class _LinhaContato extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Text(
             _quando(item.ultimaInteracao),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: muted),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: muted),
           ),
           const SizedBox(width: AppSpacing.sm),
           _InterruptorDeIa(item: item, controller: controller),
