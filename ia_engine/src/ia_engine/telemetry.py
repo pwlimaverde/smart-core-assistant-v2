@@ -11,9 +11,10 @@ sem ele o Tempo não responde "por que a IA do tenant X está lenta".
 
 # Métricas
 
-`smartcore_ia_rpc_total{rpc,result,codigo}` e
-`smartcore_ia_rpc_duration_ms{rpc}`. `tenant_id` **não** é label: uma série por
-tenant cresceria sem teto — ele está no span e no log. O histograma termina em
+`smartcore_ia_rpc_total{rpc,result,codigo}`,
+`smartcore_ia_rpc_duration_ms{rpc}` e
+`smartcore_ia_tokens_total{rpc,modelo,direcao}`. `tenant_id` **não** é label:
+uma série por tenant cresceria sem teto — ele está no span e no log. O histograma termina em
 `_ms` e o collector roda com `add_metric_suffixes: false` (ver
 `otel-collector-config.yml`), então o nome chega ao Prometheus como está.
 """
@@ -177,6 +178,10 @@ class _Metricas:
             unit="ms",
             description="Duração de um RPC do ia_engine (inclui a chamada ao LLM)",
         )
+        self.tokens = medidor.create_counter(
+            "smartcore_ia_tokens_total",
+            description="Tokens de LLM cobrados, por RPC, modelo e direção",
+        )
 
 
 _metricas: _Metricas | None = None
@@ -250,6 +255,23 @@ def observar_rpc(
         return envolvido
 
     return decorar
+
+
+def registrar_tokens(rpc: str, modelo: str, entrada: int, saida: int) -> None:
+    """Consumo de tokens de uma chamada — a base do custo do recurso."""
+    contador = _obter_metricas().tokens
+    for direcao, quantidade in (("entrada", entrada), ("saida", saida)):
+        if quantidade > 0:
+            contador.add(
+                quantidade, {"rpc": rpc, "modelo": modelo, "direcao": direcao}
+            )
+
+
+def anotar_span(**atributos: str | int) -> None:
+    """Atributos do span da feature. Só contagem e resultado: nunca conteúdo."""
+    span = trace.get_current_span()
+    for nome, valor in atributos.items():
+        span.set_attribute(f"ia.{nome}", valor)
 
 
 def _codigo_do_contexto(context: grpc.aio.ServicerContext) -> str:
