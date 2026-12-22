@@ -925,6 +925,7 @@ async fn test_mensagem_so_com_lid() {
     assert_eq!(pelo_lid.contato_id, ana);
     assert_eq!(pelo_lid.atendimento.id, pelo_telefone.atendimento.id);
     assert_eq!(pelo_lid.telefone, tel);
+    assert_eq!(pelo_lid.destino, tel, "o bot responde ao telefone");
     assert_eq!(
         buscar_ativo_por_telefone(&mut tx, &ctx, lid).await.unwrap(),
         Some(pelo_telefone.atendimento.id),
@@ -948,6 +949,34 @@ async fn test_mensagem_so_com_lid() {
             .await
             .unwrap();
     assert_eq!(tipo, "lid");
+    // Sem telefone conhecido, responde ao LID com o sufixo: só os dígitos
+    // seriam o telefone de outra pessoa.
+    assert_eq!(nova.destino, format!("{outro}@lid"));
+    let destino = infrastructure_postgres::atendimentos::mensagens::resolver_destino_do_atendimento;
+    registrar_lid(&mut tx, &ctx, con, outro, outro)
+        .await
+        .unwrap();
+    assert_eq!(
+        destino(&mut tx, &ctx, nova.atendimento.id).await.unwrap(),
+        Some((con as i64, format!("{outro}@lid")))
+    );
+    assert_eq!(
+        destino(&mut tx, &ctx, pelo_telefone.atendimento.id)
+            .await
+            .unwrap(),
+        Some((con as i64, tel.to_string()))
+    );
+
+    // Número ignorado que nunca virou contato: o par é guardado assim mesmo, e a
+    // próxima mensagem, só com o LID, é reconhecida.
+    let (ignorado, lid_ignorado) = ("5511988880777", "82506422437777");
+    registrar_lid(&mut tx, &ctx, con, ignorado, lid_ignorado)
+        .await
+        .unwrap();
+    assert_eq!(
+        telefone_do_lid(&mut tx, &ctx, lid_ignorado).await.unwrap(),
+        Some(ignorado.to_string())
+    );
 
     // O par é do tenant.
     let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F3c B").await;

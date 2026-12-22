@@ -676,7 +676,7 @@ impl MensagemRepository for PostgresMensagemRepository {
         mensagem_id: i32,
     ) -> Result<Option<DestinoEnvioOutbound>, DbError> {
         let row = sqlx::query_as::<_, DestinoEnvioOutbound>(
-            r#"SELECT om.atendimento_id, wc.instance_id, wc.telefone AS to_number,
+            r#"SELECT om.atendimento_id, wc.instance_id, wc.destino AS to_number,
                       om.status_envio, om.conteudo
                FROM oraculo_mensagem om
                JOIN oraculo_atendimento oa
@@ -684,7 +684,14 @@ impl MensagemRepository for PostgresMensagemRepository {
                JOIN oraculo_contato oc
                  ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id,
+                          -- LID sem telefone vai com o sufixo: só os dígitos, o
+                          -- provedor os leria como o telefone de outra pessoa.
+                          x.telefone || CASE WHEN EXISTS (
+                              SELECT 1 FROM oraculo_contato_telefone nl
+                               WHERE nl.tenant_id = oc.tenant_id AND nl.contato_id = oc.id
+                                 AND nl.telefone = x.telefone AND nl.tipo = 'lid'
+                                 AND nl.excluido_em IS NULL) THEN '@lid' ELSE '' END AS destino
                      FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
                WHERE om.tenant_id = $1 AND om.id = $2 AND wc.telefone IS NOT NULL
@@ -800,7 +807,14 @@ impl MensagemRepository for PostgresMensagemRepository {
                JOIN oraculo_contato oc
                  ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id,
+                          -- LID sem telefone vai com o sufixo: só os dígitos, o
+                          -- provedor os leria como o telefone de outra pessoa.
+                          x.telefone || CASE WHEN EXISTS (
+                              SELECT 1 FROM oraculo_contato_telefone nl
+                               WHERE nl.tenant_id = oc.tenant_id AND nl.contato_id = oc.id
+                                 AND nl.telefone = x.telefone AND nl.tipo = 'lid'
+                                 AND nl.excluido_em IS NULL) THEN '@lid' ELSE '' END AS destino
                      FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
                WHERE om.tenant_id = $1 AND om.id = $2 AND wc.telefone IS NOT NULL
@@ -1047,12 +1061,19 @@ pub async fn marcar_lidas_do_contato(
     }
 
     let destino: Option<(i32, String)> = sqlx::query_as(
-        r#"SELECT wc.instance_id, wc.telefone
+        r#"SELECT wc.instance_id, wc.destino
            FROM oraculo_atendimento oa
            JOIN oraculo_contato oc
              ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id,
+                          -- LID sem telefone vai com o sufixo: só os dígitos, o
+                          -- provedor os leria como o telefone de outra pessoa.
+                          x.telefone || CASE WHEN EXISTS (
+                              SELECT 1 FROM oraculo_contato_telefone nl
+                               WHERE nl.tenant_id = oc.tenant_id AND nl.contato_id = oc.id
+                                 AND nl.telefone = x.telefone AND nl.tipo = 'lid'
+                                 AND nl.excluido_em IS NULL) THEN '@lid' ELSE '' END AS destino
                      FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
            WHERE oa.tenant_id = $1 AND oa.id = $2 AND wc.telefone IS NOT NULL
@@ -1151,12 +1172,19 @@ pub async fn resolver_destino_do_atendimento(
 ) -> Result<Option<(i64, String)>, DbError> {
     ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
     let row = sqlx::query_as::<_, (i64, String)>(
-        r#"SELECT wc.instance_id::bigint, wc.telefone
+        r#"SELECT wc.instance_id::bigint, wc.destino
              FROM oraculo_atendimento oa
              JOIN oraculo_contato oc
                ON oc.id = oa.contato_id AND oc.tenant_id = oa.tenant_id
                CROSS JOIN LATERAL (
-                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id
+                   SELECT x.telefone, conexao_da_conversa(oc.tenant_id, oc.id, x.telefone) AS instance_id,
+                          -- LID sem telefone vai com o sufixo: só os dígitos, o
+                          -- provedor os leria como o telefone de outra pessoa.
+                          x.telefone || CASE WHEN EXISTS (
+                              SELECT 1 FROM oraculo_contato_telefone nl
+                               WHERE nl.tenant_id = oc.tenant_id AND nl.contato_id = oc.id
+                                 AND nl.telefone = x.telefone AND nl.tipo = 'lid'
+                                 AND nl.excluido_em IS NULL) THEN '@lid' ELSE '' END AS destino
                      FROM (SELECT COALESCE(oa.telefone_conversa, oc.telefone) AS telefone) x
                ) wc
             WHERE oa.tenant_id = $1 AND oa.id = $2 AND wc.telefone IS NOT NULL

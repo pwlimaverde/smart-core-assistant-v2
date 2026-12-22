@@ -4085,6 +4085,8 @@ async fn handler_resolve_atendimento_para_contato(
                     "contato_ia_ativa": conversa.ia_ativa,
                     "atendente_humano_id": atendimento.atendente_humano_id,
                     "is_new": conversa.nova,
+                    // Com só o LID, o worker não sabe para onde responder.
+                    "destino": conversa.destino,
                 }),
             )
         }
@@ -13921,22 +13923,30 @@ async fn handler_is_phone_whitelisted(store: &dyn ports::WhatsappStore, env: Env
         Err(e) => return erro(error_core::AppError::Validation(e.to_string()), &env),
     };
 
-    let phone = match payload.get("phone").and_then(|v| v.as_str()) {
-        Some(s) => s,
-        None => {
-            return erro(
-                error_core::AppError::Validation("phone ausente".into()),
-                &env,
-            )
-        }
+    let texto = |campo: &str| {
+        payload
+            .get(campo)
+            .and_then(|v| v.as_str())
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
     };
+    let (telefone, lid) = (texto("phone"), texto("lid"));
+    if telefone.is_none() && lid.is_none() {
+        return erro(
+            error_core::AppError::Validation("phone ausente".into()),
+            &env,
+        );
+    }
+    let instance_id = payload
+        .get("instance_id")
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok());
 
     let ctx = contexto_do_envelope(&env);
-    let lid = payload
-        .get("lid")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    match store.verificar_telefone_whitelist(&ctx, phone, lid).await {
+    match store
+        .verificar_telefone_whitelist(&ctx, telefone, lid, instance_id)
+        .await
+    {
         Ok(whitelisted) => ok_reply(
             &env,
             "IsPhoneWhitelistedReply",
@@ -14246,15 +14256,18 @@ mod tests_whatsapp_unit {
         store
             .expect_verificar_telefone_whitelist()
             .times(1)
-            .returning(|_ctx, phone, lid| {
-                assert_eq!(phone, "5511999999999");
-                assert!(!lid, "sem a marca, é telefone");
+            .returning(|_ctx, telefone, lid, instancia| {
+                assert_eq!(telefone.as_deref(), Some("5511999999999"));
+                assert_eq!(lid.as_deref(), Some("82506422431828"));
+                assert_eq!(instancia, Some(181));
                 Ok(true)
             });
 
         let env = envelope_com_payload(
             "IsPhoneWhitelisted",
-            serde_json::json!({ "phone": "5511999999999" }),
+            serde_json::json!({
+                "phone": "5511999999999", "lid": "82506422431828", "instance_id": 181
+            }),
         );
         let resp = handler_is_phone_whitelisted(&store, env).await;
 
@@ -14966,6 +14979,7 @@ mod tests_atendimento_cliente_unit {
         infrastructure_postgres::atendimentos::atendimentos::ConversaDaMensagem {
             contato_id: 569,
             telefone: "558897141275".into(),
+            destino: "558897141275".into(),
             atendimento: atendimento_fake(466),
             nova: false,
             ia_ativa: true,

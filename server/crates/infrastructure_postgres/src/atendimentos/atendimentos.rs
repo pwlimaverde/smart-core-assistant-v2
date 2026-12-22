@@ -1210,6 +1210,9 @@ pub struct ConversaDaMensagem {
     /// O número da conversa, como está gravado no contato. Pode ser um LID,
     /// quando o provedor nunca disse o telefone.
     pub telefone: String,
+    /// Para onde responder: quem escreveu, o telefone já conhecido dele quando
+    /// só veio o LID, ou `<lid>@lid` quando não se conhece o telefone.
+    pub destino: String,
     pub atendimento: Atendimento,
     pub nova: bool,
     /// F2 (plano 40) — a IA responde a este contato?
@@ -1313,6 +1316,11 @@ pub async fn conversa_da_mensagem(
     Ok(ConversaDaMensagem {
         contato_id,
         telefone: telefone_gravado,
+        destino: if so_lid && conhecido.is_none() {
+            format!("{telefone}@lid")
+        } else {
+            telefone.to_string()
+        },
         atendimento,
         nova,
         ia_ativa,
@@ -1338,8 +1346,10 @@ pub async fn buscar_ativo_por_telefone(
             WHERE a.tenant_id = $1 AND a.excluido_em IS NULL
               AND (a.telefone_conversa = ANY($2::text[])
                    -- A presença pode trazer só o LID de um telefone conhecido.
-                   OR a.telefone_conversa IN (SELECT wc.jid FROM whatsapp_contact wc
-                                               WHERE wc.tenant_id = $1 AND wc.lid = $3))
+                   OR a.telefone_conversa IN (
+                        SELECT unnest(ARRAY[wc.jid::text, telefone_variante(wc.jid)])
+                          FROM whatsapp_contact wc
+                         WHERE wc.tenant_id = $1 AND wc.lid = $3))
               AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado')
             ORDER BY a.data_inicio DESC
             LIMIT 1"#,

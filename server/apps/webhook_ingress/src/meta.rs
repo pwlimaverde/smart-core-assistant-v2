@@ -559,8 +559,8 @@ mod tests {
         assert_eq!(
             crate::extrair_sender(ev.evento, &ev.raw),
             Some(crate::Remetente {
-                digitos: "5588999990000".into(),
-                lid: false
+                telefone: Some("5588999990000".into()),
+                lid: None
             })
         );
         assert_eq!(

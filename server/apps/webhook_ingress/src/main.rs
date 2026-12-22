@@ -216,51 +216,44 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Quem mandou a mensagem: os dígitos e se eles são só o LID (o provedor não
-/// informou o telefone).
-#[derive(Debug, PartialEq, Eq)]
+/// Quem mandou a mensagem: o telefone, o identificador interno do WhatsApp
+/// (`…@lid`) ou os dois, como o provedor informou. Só dígitos.
+#[derive(Debug, Default, PartialEq, Eq)]
 struct Remetente {
-    digitos: String,
-    lid: bool,
+    telefone: Option<String>,
+    lid: Option<String>,
 }
 
 fn extrair_sender(event_type: &str, raw: &serde_json::Value) -> Option<Remetente> {
-    // Com o remetente endereçado por LID (`…@lid`), o telefone vem no campo
-    // alternativo — é ele que está na lista de números ignorados.
-    fn preferir_telefone<'a>(
-        jid: Option<&'a str>,
-        alternativo: Option<&'a str>,
-    ) -> Option<&'a str> {
-        match (jid, alternativo) {
-            (Some(j), Some(a)) if j.ends_with("@lid") && a.ends_with("@s.whatsapp.net") => Some(a),
-            (j, _) => j,
-        }
-    }
-    let jid = match event_type {
-        "messages.upsert" => {
-            let key = raw.get("data").and_then(|d| d.get("key"));
-            preferir_telefone(
-                key.and_then(|k| k.get("remoteJid"))
-                    .and_then(|j| j.as_str()),
-                key.and_then(|k| k.get("remoteJidAlt"))
-                    .and_then(|j| j.as_str()),
-            )
-        }
-        "Message" => {
-            let info = raw.get("data").and_then(|d| d.get("Info"));
-            preferir_telefone(
-                info.and_then(|i| i.get("Sender")).and_then(|s| s.as_str()),
-                info.and_then(|i| i.get("SenderAlt"))
-                    .and_then(|s| s.as_str()),
-            )
-        }
-        _ => None,
+    // Com o remetente endereçado por LID, o telefone vem no campo alternativo;
+    // e o contrário também acontece.
+    let (origem, campo, campo_alternativo) = match event_type {
+        "messages.upsert" => ("key", "remoteJid", "remoteJidAlt"),
+        "Message" => ("Info", "Sender", "SenderAlt"),
+        _ => return None,
     };
+    let dados = raw.get("data").and_then(|d| d.get(origem))?;
+    let ler = |c: &str| dados.get(c).and_then(|j| j.as_str());
+    let jid = ler(campo)?;
+    let alternativo = ler(campo_alternativo);
+    let digitos = |j: &str| Some(domain_whatsapp::telefone::do_jid(j)).filter(|d| !d.is_empty());
 
-    jid.map(|j| Remetente {
-        digitos: domain_whatsapp::telefone::do_jid(j),
-        lid: j.ends_with("@lid"),
-    })
+    let remetente = if jid.ends_with("@lid") {
+        Remetente {
+            telefone: alternativo
+                .filter(|a| a.ends_with("@s.whatsapp.net"))
+                .and_then(digitos),
+            lid: digitos(jid),
+        }
+    } else {
+        Remetente {
+            telefone: digitos(jid),
+            lid: alternativo
+                .filter(|a| a.ends_with("@lid"))
+                .and_then(digitos),
+        }
+    };
+    (remetente != Remetente::default()).then_some(remetente)
 }
 
 /// N8.5/E1 — decide se o evento é de **grupo** e portanto não deve ser ingerido.
@@ -781,16 +774,13 @@ async fn processar_evento(
         // rejeitado com 403 e nenhuma mensagem entraria no sistema — e os números
         // que deviam ser ignorados seriam os únicos atendidos.
         if is_msg_event {
-            if let Some(Remetente {
-                digitos: phone,
-                lid,
-            }) = extrair_sender(event_type, raw)
-            {
-                // Com só o LID, o `data_postgres` procura o telefone já
-                // conhecido dele: a lista guarda telefone.
+            if let Some(remetente) = extrair_sender(event_type, raw) {
+                // Vão os dois: a lista pode ter um ou outro, e o par precisa
+                // ser guardado mesmo quando a mensagem é descartada aqui.
                 let wl_payload = serde_json::json!({
-                    "phone": phone,
-                    "lid": lid
+                    "phone": remetente.telefone,
+                    "lid": remetente.lid,
+                    "instance_id": params.instance_id
                 });
                 let wl_envelope = contracts::Envelope {
                     kind: contracts::MessageKind::Request as i32,
@@ -827,7 +817,13 @@ async fn processar_evento(
                         serde_json::json!({
                             "provider": params.provider,
                             "instance_id": params.instance_id,
-                            "phone": mascarar_telefone(&phone),
+                            "phone": mascarar_telefone(
+                                remetente
+                                    .telefone
+                                    .as_deref()
+                                    .or(remetente.lid.as_deref())
+                                    .unwrap_or_default()
+                            ),
                             "reason": "remetente_ignorado"
                         }),
                         None,
@@ -1460,41 +1456,43 @@ mod tests {
     /// alternativo.
     #[test]
     fn remetente_por_lid_confere_a_lista_pelo_telefone() {
-        let telefone = |t: &str| {
+        let remetente = |telefone: Option<&str>, lid: Option<&str>| {
             Some(Remetente {
-                digitos: t.into(),
-                lid: false,
+                telefone: telefone.map(Into::into),
+                lid: lid.map(Into::into),
             })
         };
+        let par = || remetente(Some("558899990000"), Some("82506422431828"));
         let go = json!({ "data": { "Info": {
             "Sender": "82506422431828@lid",
             "SenderAlt": "558899990000@s.whatsapp.net"
         } } });
-        assert_eq!(extrair_sender("Message", &go), telefone("558899990000"));
+        assert_eq!(extrair_sender("Message", &go), par());
+
+        // O contrário: o telefone no campo principal, o LID no alternativo.
+        let invertido = json!({ "data": { "Info": {
+            "Sender": "558899990000@s.whatsapp.net",
+            "SenderAlt": "82506422431828@lid"
+        } } });
+        assert_eq!(extrair_sender("Message", &invertido), par());
 
         let v2 = json!({ "data": { "key": {
             "remoteJid": "82506422431828@lid",
             "remoteJidAlt": "558899990000@s.whatsapp.net"
         } } });
-        assert_eq!(
-            extrair_sender("messages.upsert", &v2),
-            telefone("558899990000")
-        );
+        assert_eq!(extrair_sender("messages.upsert", &v2), par());
 
         let sem_alt = json!({ "data": { "Info": { "Sender": "558811112222@s.whatsapp.net" } } });
         assert_eq!(
             extrair_sender("Message", &sem_alt),
-            telefone("558811112222")
+            remetente(Some("558811112222"), None)
         );
 
         // Só o LID: segue marcado, para não ser lido como telefone.
         let so_lid = json!({ "data": { "Info": { "Sender": "82506422431828@lid" } } });
         assert_eq!(
             extrair_sender("Message", &so_lid),
-            Some(Remetente {
-                digitos: "82506422431828".into(),
-                lid: true
-            })
+            remetente(None, Some("82506422431828"))
         );
     }
 

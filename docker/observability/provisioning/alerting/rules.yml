@@ -781,7 +781,7 @@ groups:
           severidade: media
         annotations:
           resumo: >-
-            Uma conversa entrou só com o identificador interno do WhatsApp (LID), sem o telefone. Informe o número na ficha do contato e confira a versão da evolution-go.
+            Uma conversa entrou só com o identificador interno do WhatsApp (LID), sem o telefone. As respostas seguem para esse identificador. Confira a versão da evolution-go, que deveria informar o telefone.
         data:
           - refId: A
             datasourceUid: prometheus

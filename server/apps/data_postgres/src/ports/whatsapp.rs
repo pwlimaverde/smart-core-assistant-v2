@@ -97,13 +97,14 @@ pub trait WhatsappStore: Send + Sync {
         token: &str,
     ) -> Result<Option<WhatsappInstance>, DbError>;
 
-    /// Verifica se um número de telefone está na whitelist. `lid` = os dígitos
-    /// são de um LID, e vale o telefone conhecido dele.
+    /// O remetente está na lista de ignorados, pelo telefone ou pelo LID? Se
+    /// estiver e os dois vieram juntos, guarda o par na conexão.
     async fn verificar_telefone_whitelist(
         &self,
         ctx: &RequestContext,
-        phone_number: &str,
-        lid: bool,
+        telefone: Option<String>,
+        lid: Option<String>,
+        instance_id: Option<i32>,
     ) -> Result<bool, DbError>;
 
     /// P7 — os números ignorados do tenant, inclusive os desligados.
