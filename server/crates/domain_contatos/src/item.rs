@@ -1,12 +1,37 @@
 //! O formato comum das duas fontes (arquivo e agenda do WhatsApp).
 
-/// Um contato a importar: telefone canônico (só dígitos, com DDI) e o nome
-/// como veio da fonte, com os espaços arrumados. Nome vazio é permitido no
+/// Um número de um contato a importar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NumeroDeAgenda {
+    /// Canônico: só dígitos, com DDI.
+    pub telefone: String,
+    /// Um dos [`crate::numero::ROTULOS`].
+    pub rotulo: &'static str,
+    /// A fonte o marca como o preferido (`PREF`, ou o `*` do Google).
+    pub preferido: bool,
+}
+
+/// Um contato a importar (um cartão, ou uma linha da planilha): os números e o
+/// nome como veio da fonte, com os espaços arrumados. Nome vazio é permitido no
 /// arquivo (só o número); a agenda sempre traz nome.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemDeAgenda {
-    pub telefone: String,
     pub nome: String,
+    pub numeros: Vec<NumeroDeAgenda>,
+}
+
+impl ItemDeAgenda {
+    /// Contato de um número só: é tudo o que a agenda do WhatsApp informa.
+    pub fn de_um_numero(telefone: String, nome: String) -> Self {
+        Self {
+            nome,
+            numeros: vec![NumeroDeAgenda {
+                rotulo: crate::numero::rotulo_pela_forma(&telefone),
+                telefone,
+                preferido: false,
+            }],
+        }
+    }
 }
 
 /// Limite de `oraculo_contato.nome_contato` (`VARCHAR(100)`).

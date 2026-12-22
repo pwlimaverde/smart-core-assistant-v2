@@ -1,7 +1,7 @@
 //! O resultado da leitura de um arquivo e o coletor comum ao vCard e ao CSV.
 
-use crate::item::{arrumar_nome, ItemDeAgenda};
-use crate::{telefone_br, texto};
+use crate::item::{arrumar_nome, ItemDeAgenda, NumeroDeAgenda};
+use crate::{numero, telefone_br, texto};
 
 /// Quantos erros de linha voltam para a tela; o total vem à parte.
 pub const MAXIMO_DE_ERROS: usize = 50;
@@ -20,8 +20,8 @@ pub struct ErroDeLinha {
 /// O que se leu do arquivo.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Leitura {
-    /// Um item por número válido e distinto (com e sem o nono dígito contam
-    /// como o mesmo), na ordem do arquivo.
+    /// Um item por contato, com os números válidos e distintos dele (com e sem
+    /// o nono dígito contam como o mesmo), na ordem do arquivo.
     pub itens: Vec<ItemDeAgenda>,
     /// Contatos (cartões vCard ou linhas de dados do CSV) lidos.
     pub registros: u32,
@@ -38,6 +38,22 @@ pub struct Leitura {
     /// Até [`MAXIMO_DE_ERROS`] erros de linha.
     pub erros: Vec<ErroDeLinha>,
     pub total_erros: u32,
+}
+
+impl Leitura {
+    /// Quantos números o arquivo gerou.
+    pub fn numeros(&self) -> usize {
+        self.itens.iter().map(|i| i.numeros.len()).sum()
+    }
+}
+
+/// Um telefone como veio na fonte.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NumeroBruto {
+    pub(crate) texto: String,
+    /// `None` = a fonte não disse o tipo.
+    pub(crate) rotulo: Option<&'static str>,
+    pub(crate) preferido: bool,
 }
 
 /// Junta os registros lidos, com a deduplicação pelo número canônico.
@@ -63,11 +79,11 @@ impl Coletor {
 
     /// Um contato do arquivo: nome e os telefones como vieram.
     ///
-    /// Cada número válido e distinto vira um item com o mesmo nome (D-D6).
-    /// Repetido (no mesmo contato ou em outro) conta como duplicado; se a
-    /// primeira ocorrência não tinha nome e esta tem, o nome é aproveitado
+    /// Vira um item com todos os números válidos e distintos. Número que já
+    /// veio em outro contato do arquivo conta como duplicado e fica com o
+    /// primeiro; se aquele não tinha nome e este tem, o nome é aproveitado
     /// ("fica a primeira ocorrência com nome", B-D3 linha 2).
-    pub(crate) fn registro(&mut self, linha: u32, nome: &str, telefones: &[String]) {
+    pub(crate) fn registro(&mut self, linha: u32, nome: &str, telefones: &[NumeroBruto]) {
         self.leitura.registros += 1;
         let nome = arrumar_nome(nome);
         if texto::acento_suspeito(&nome) {
@@ -76,13 +92,21 @@ impl Coletor {
                 self.leitura.exemplos_acentos.push(nome.clone());
             }
         }
-        let validos: Vec<String> = telefones
+        let validos: Vec<NumeroDeAgenda> = telefones
             .iter()
-            .filter_map(|t| telefone_br::do_texto(t))
+            .filter_map(|t| {
+                telefone_br::do_texto(&t.texto).map(|telefone| NumeroDeAgenda {
+                    rotulo: t
+                        .rotulo
+                        .unwrap_or_else(|| numero::rotulo_pela_forma(&telefone)),
+                    telefone,
+                    preferido: t.preferido,
+                })
+            })
             .collect();
         if validos.is_empty() {
             self.leitura.sem_telefone += 1;
-            let motivo = if telefones.iter().any(|t| !t.trim().is_empty()) {
+            let motivo = if telefones.iter().any(|t| !t.texto.trim().is_empty()) {
                 "telefone inválido"
             } else {
                 "sem telefone"
@@ -90,30 +114,32 @@ impl Coletor {
             self.erro(linha, motivo);
             return;
         }
-        // Itens criados por este registro ficam a partir daqui.
-        let inicio = self.leitura.itens.len();
-        for telefone in validos {
-            let formas = domain_whatsapp::telefone::variantes(&telefone);
-            if let Some(&pos) = formas.iter().find_map(|f| self.vistos.get(f)) {
+        let deste = self.leitura.itens.len();
+        let mut numeros: Vec<NumeroDeAgenda> = Vec::with_capacity(validos.len());
+        for numero in validos {
+            let formas = domain_whatsapp::telefone::variantes(&numero.telefone);
+            let visto = formas.iter().find_map(|f| self.vistos.get(f)).copied();
+            match visto {
                 // O mesmo número duas vezes no mesmo cartão não é duplicata do
                 // arquivo: é o mesmo dado repetido (TEL;CELL e TEL;WORK iguais).
-                if pos < inicio {
+                Some(pos) if pos == deste => {}
+                Some(pos) => {
                     self.leitura.duplicados += 1;
+                    let item = &mut self.leitura.itens[pos];
+                    if item.nome.is_empty() && !nome.is_empty() {
+                        item.nome = nome.clone();
+                    }
                 }
-                let item = &mut self.leitura.itens[pos];
-                if item.nome.is_empty() && !nome.is_empty() {
-                    item.nome = nome.clone();
+                None => {
+                    for f in formas {
+                        self.vistos.insert(f, deste);
+                    }
+                    numeros.push(numero);
                 }
-                continue;
             }
-            let pos = self.leitura.itens.len();
-            for f in formas {
-                self.vistos.insert(f, pos);
-            }
-            self.leitura.itens.push(ItemDeAgenda {
-                telefone,
-                nome: nome.clone(),
-            });
+        }
+        if !numeros.is_empty() {
+            self.leitura.itens.push(ItemDeAgenda { nome, numeros });
         }
     }
 
@@ -126,18 +152,38 @@ impl Coletor {
 mod tests {
     use super::*;
 
-    fn tels(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+    fn tels(v: &[&str]) -> Vec<NumeroBruto> {
+        v.iter()
+            .map(|s| NumeroBruto {
+                texto: s.to_string(),
+                ..Default::default()
+            })
+            .collect()
     }
 
     #[test]
-    fn varios_numeros_viram_varios_itens_com_o_mesmo_nome() {
+    fn varios_numeros_ficam_no_mesmo_item() {
         let mut c = Coletor::default();
         c.registro(1, "Ana", &tels(&["(11) 90000-0001", "11 3000-0002"]));
         let l = c.concluir();
         assert_eq!(l.registros, 1);
+        assert_eq!(l.itens.len(), 1);
+        assert_eq!(l.numeros(), 2);
+        assert_eq!(l.itens[0].nome, "Ana");
+        assert_eq!(l.itens[0].numeros[0].rotulo, "celular");
+        assert_eq!(l.itens[0].numeros[1].rotulo, "outro");
+    }
+
+    #[test]
+    fn numero_de_outro_cartao_fica_com_o_primeiro() {
+        let mut c = Coletor::default();
+        c.registro(1, "Ana", &tels(&["11987650001"]));
+        c.registro(5, "Ana Trabalho", &tels(&["11987650001", "11987650002"]));
+        let l = c.concluir();
+        assert_eq!(l.duplicados, 1);
         assert_eq!(l.itens.len(), 2);
-        assert!(l.itens.iter().all(|i| i.nome == "Ana"));
+        assert_eq!(l.itens[1].numeros.len(), 1);
+        assert_eq!(l.itens[1].numeros[0].telefone, "5511987650002");
     }
 
     #[test]
@@ -149,7 +195,7 @@ mod tests {
         assert_eq!(l.itens.len(), 1);
         assert_eq!(l.duplicados, 1);
         // A primeira ocorrência fica, e ganha o nome que faltava.
-        assert_eq!(l.itens[0].telefone, "5511987650001");
+        assert_eq!(l.itens[0].numeros[0].telefone, "5511987650001");
         assert_eq!(l.itens[0].nome, "Ana");
     }
 
@@ -159,6 +205,7 @@ mod tests {
         c.registro(1, "Ana", &tels(&["11987650001", "+55 11 8765-0001"]));
         let l = c.concluir();
         assert_eq!(l.itens.len(), 1);
+        assert_eq!(l.numeros(), 1);
         assert_eq!(l.duplicados, 0);
     }
 

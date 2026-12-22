@@ -20,7 +20,7 @@ pub mod telefone_br;
 pub mod texto;
 pub mod vcard;
 
-pub use item::ItemDeAgenda;
+pub use item::{ItemDeAgenda, NumeroDeAgenda};
 pub use leitura::{ErroDeLinha, Leitura};
 
 /// Teto de números (registros) por arquivo e de alterações por lote (D-D7,

@@ -7,15 +7,18 @@
 //!   que a pessoa viu) e, se a recontagem divergir, nada é gravado.
 //! - Uma transação, trava consultiva por tenant (dois lotes do mesmo tenant
 //!   não se intercalam) e `tenant_id` explícito em toda consulta, além do RLS.
-//! - Contato existente: só o nome muda, com o anterior no histórico. IA,
-//!   ativo, vínculo com cliente, telefone e lista branca nunca mudam.
+//! - Contato existente: muda o nome, com o anterior no histórico, e entram os
+//!   números que faltam. IA, ativo, vínculo com cliente, número principal e
+//!   lista branca nunca mudam.
+//! - Se uma mensagem criar um dos números no meio do lote, o banco recusa e a
+//!   transação volta inteira: quem chama refaz a prévia.
 //! - Nada de nome ou telefone em log ou span (`skip_all`).
 
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use domain_contatos::classificar::{classificar, Base, Contagens, ContatoVivo, Opcoes};
-use domain_contatos::ItemDeAgenda;
+use domain_contatos::{ItemDeAgenda, NumeroDeAgenda};
 use sqlx::{Postgres, Transaction};
 
 use crate::{errors::DbError, security::RequestContext};
@@ -85,6 +88,8 @@ pub enum DesfechoImportacao {
         importacao_id: i32,
         criados: i64,
         renomeados: i64,
+        /// Números acrescentados a contatos que já existiam.
+        numeros: i64,
     },
 }
 
@@ -99,6 +104,10 @@ pub struct ImportacaoResumo {
     pub renomeados: i64,
     /// Contatos criados pelo lote que o desfazer ainda pode apagar.
     pub removiveis: i64,
+    /// Números acrescentados a contatos que já existiam.
+    pub numeros: i64,
+    /// Desses, os que o desfazer ainda pode tirar.
+    pub numeros_removiveis: i64,
     pub desfeita: bool,
     pub pode_desfazer: bool,
 }
@@ -110,12 +119,14 @@ pub enum DesfechoDesfazer {
     NaoEncontrado,
     JaDesfeita,
     ForaDoPrazo,
-    /// Nenhum contato criado pelo lote pode ser apagado (lote que só renomeou,
-    /// ou todos já conversaram, viraram cliente ou estão na lista branca).
+    /// Nenhum contato criado nem número acrescentado pelo lote pode sair (lote
+    /// que só renomeou, ou todos já conversaram, viraram cliente ou estão na
+    /// lista branca).
     NadaADesfazer,
     Desfeita {
         removidos: i64,
         mantidos: i64,
+        numeros_removidos: i64,
     },
 }
 
@@ -144,6 +155,58 @@ macro_rules! removivel_do_lote {
             crate::contato_com_numero_ignorado!()
         )
     };
+}
+
+/// Número que um lote acrescentou a um contato que já existia e que o desfazer
+/// pode tirar: não virou o principal, não tem conversa e não é ignorado. Para
+/// consultas sobre `oraculo_contato_telefone n` e `oraculo_contato c`, com
+/// `$1` = tenant.
+macro_rules! numero_removivel_do_lote {
+    ($lote:literal) => {
+        concat!(
+            "n.tenant_id = $1 AND n.importacao_id = ",
+            $lote,
+            "
+               AND n.excluido_em IS NULL AND NOT n.principal
+               AND c.tenant_id = $1 AND c.id = n.contato_id AND c.excluido_em IS NULL
+               AND c.importacao_id IS DISTINCT FROM n.importacao_id
+               AND NOT EXISTS (SELECT 1 FROM oraculo_atendimento a
+                                WHERE a.tenant_id = c.tenant_id AND a.contato_id = c.id
+                                  AND telefone_chave(COALESCE(a.telefone_conversa, c.telefone))
+                                      = telefone_chave(n.telefone))
+               AND NOT ",
+            crate::numero_na_lista_branca!("n.telefone")
+        )
+    };
+}
+
+/// Colunas para o `UNNEST` dos números de um lote, com o dono de cada um.
+struct NumerosDoLote<'a, D> {
+    donos: Vec<D>,
+    telefones: Vec<&'a str>,
+    rotulos: Vec<&'a str>,
+}
+
+impl<D> Default for NumerosDoLote<'_, D> {
+    fn default() -> Self {
+        Self {
+            donos: Vec::new(),
+            telefones: Vec::new(),
+            rotulos: Vec::new(),
+        }
+    }
+}
+
+impl<'a, D: Copy> NumerosDoLote<'a, D> {
+    fn juntar(&mut self, dono: D, numeros: &'a [NumeroDeAgenda]) -> Result<(), DbError> {
+        for n in numeros {
+            DbError::exigir_telefone_canonico(&n.telefone)?;
+            self.donos.push(dono);
+            self.telefones.push(n.telefone.as_str());
+            self.rotulos.push(n.rotulo);
+        }
+        Ok(())
+    }
 }
 
 /// Simula ou aplica um lote de importação. Ver o cabeçalho do módulo.
@@ -228,13 +291,21 @@ pub async fn aplicar_itens(
 
     let mut criados = 0i64;
     if !plano.criar.is_empty() {
-        let telefones: Vec<&str> = plano.criar.iter().map(|i| i.telefone.as_str()).collect();
-        // Trava do telefone: o lote inteiro é recusado (transação) se um único
-        // número não estiver na forma canônica, em vez de gravá-lo.
-        for t in &telefones {
-            DbError::exigir_telefone_canonico(t)?;
+        // Os números de cada contato vêm com o principal na frente.
+        let (mut principais, mut rotulos, mut nomes) = (Vec::new(), Vec::new(), Vec::new());
+        let mut outros = NumerosDoLote::default();
+        for item in &plano.criar {
+            let Some((principal, demais)) = item.numeros.split_first() else {
+                continue;
+            };
+            // Trava do telefone: o lote inteiro é recusado (transação) se um
+            // único número não estiver na forma canônica, em vez de gravá-lo.
+            DbError::exigir_telefone_canonico(&principal.telefone)?;
+            principais.push(principal.telefone.as_str());
+            rotulos.push(principal.rotulo);
+            nomes.push(item.nome.as_str());
+            outros.juntar(principal.telefone.as_str(), demais)?;
         }
-        let nomes: Vec<&str> = plano.criar.iter().map(|i| i.nome.as_str()).collect();
         // ON CONFLICT: um contato criado por mensagem entre a leitura e a
         // gravação fica como está (e não é contado como criado).
         let ids: Vec<i32> = sqlx::query_scalar(
@@ -246,14 +317,79 @@ pub async fn aplicar_itens(
             RETURNING id"#,
         )
         .bind(ctx.tenant_id)
-        .bind(&telefones)
+        .bind(&principais)
         .bind(&nomes)
         .bind(pedido.ia_ativa)
         .bind(fonte.origem())
         .bind(importacao_id)
         .fetch_all(&mut **tx)
         .await?;
-        criados = ids.len() as i64;
+        criados = i64::try_from(ids.len()).unwrap_or(i64::MAX);
+
+        // O principal nasce pelo gatilho da coluna, que não conhece o rótulo.
+        sqlx::query(
+            r#"UPDATE oraculo_contato_telefone n SET rotulo = t.rotulo
+                 FROM UNNEST($2::text[], $3::text[]) AS t(telefone, rotulo)
+                 JOIN oraculo_contato c
+                   ON c.tenant_id = $1 AND c.importacao_id = $4 AND c.telefone = t.telefone
+                WHERE n.tenant_id = $1 AND n.contato_id = c.id AND n.principal
+                  AND n.excluido_em IS NULL AND n.rotulo <> t.rotulo"#,
+        )
+        .bind(ctx.tenant_id)
+        .bind(&principais)
+        .bind(&rotulos)
+        .bind(importacao_id)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            r#"INSERT INTO oraculo_contato_telefone
+                   (tenant_id, contato_id, telefone, rotulo, tipo, origem, importacao_id,
+                    criado_por_id)
+               SELECT $1, c.id, t.telefone, t.rotulo,
+                      CASE WHEN length(t.telefone) >= 14 THEN 'indefinido' ELSE 'telefone' END,
+                      $5, $6, NULLIF($7, 0)
+                 FROM UNNEST($2::text[], $3::text[], $4::text[]) AS t(principal, telefone, rotulo)
+                 JOIN oraculo_contato c
+                   ON c.tenant_id = $1 AND c.importacao_id = $6 AND c.telefone = t.principal"#,
+        )
+        .bind(ctx.tenant_id)
+        .bind(&outros.donos)
+        .bind(&outros.telefones)
+        .bind(&outros.rotulos)
+        .bind(fonte.origem())
+        .bind(importacao_id)
+        .bind(ctx.user_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    let mut numeros = 0i64;
+    if !plano.acrescentar.is_empty() {
+        let mut novos = NumerosDoLote::default();
+        for a in &plano.acrescentar {
+            novos.juntar(a.contato_id, &a.numeros)?;
+        }
+        numeros = sqlx::query(
+            r#"INSERT INTO oraculo_contato_telefone
+                   (tenant_id, contato_id, telefone, rotulo, tipo, origem, importacao_id,
+                    criado_por_id)
+               SELECT $1, c.id, t.telefone, t.rotulo,
+                      CASE WHEN length(t.telefone) >= 14 THEN 'indefinido' ELSE 'telefone' END,
+                      $5, $6, NULLIF($7, 0)
+                 FROM UNNEST($2::int[], $3::text[], $4::text[]) AS t(contato, telefone, rotulo)
+                 JOIN oraculo_contato c
+                   ON c.tenant_id = $1 AND c.id = t.contato AND c.excluido_em IS NULL"#,
+        )
+        .bind(ctx.tenant_id)
+        .bind(&novos.donos)
+        .bind(&novos.telefones)
+        .bind(&novos.rotulos)
+        .bind(fonte.origem())
+        .bind(importacao_id)
+        .bind(ctx.user_id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected() as i64;
     }
 
     let mut renomeados = 0i64;
@@ -302,13 +438,15 @@ pub async fn aplicar_itens(
     sqlx::query(
         r#"UPDATE contato_importacao
               SET contagens = contagens || jsonb_build_object('criados', $3::bigint,
-                                                              'renomeados', $4::bigint)
+                                                              'renomeados', $4::bigint,
+                                                              'numeros', $5::bigint)
             WHERE tenant_id = $1 AND id = $2"#,
     )
     .bind(ctx.tenant_id)
     .bind(importacao_id)
     .bind(criados)
     .bind(renomeados)
+    .bind(numeros)
     .execute(&mut **tx)
     .await?;
 
@@ -318,6 +456,7 @@ pub async fn aplicar_itens(
         importacao_id,
         criados,
         renomeados,
+        numeros,
     })
 }
 
@@ -329,7 +468,8 @@ async fn carregar_base(
 ) -> Result<Base, DbError> {
     let formas: Vec<String> = itens
         .iter()
-        .flat_map(|i| domain_whatsapp::telefone::variantes(&i.telefone))
+        .flat_map(|i| &i.numeros)
+        .flat_map(|n| domain_whatsapp::telefone::variantes(&n.telefone))
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -342,7 +482,10 @@ async fn carregar_base(
                          WHERE cc.tenant_id = c.tenant_id AND cc.contato_id = c.id) AS vinculado,
                 ",
         crate::numero_na_lista_branca!("n.telefone"),
-        " AS na_lista
+        " AS na_lista,
+                (SELECT COUNT(*) FROM oraculo_contato_telefone q
+                  WHERE q.tenant_id = c.tenant_id AND q.contato_id = c.id
+                    AND q.excluido_em IS NULL) AS total_de_numeros
            FROM oraculo_contato c
            JOIN (SELECT t.contato_id, t.telefone, t.principal
                    FROM oraculo_contato_telefone t
@@ -374,6 +517,7 @@ async fn carregar_base(
             nome: l.nome_contato,
             vinculado_a_cliente: l.vinculado,
             na_lista_branca: l.na_lista,
+            total_de_numeros: l.total_de_numeros,
         })
     })
     .collect();
@@ -416,6 +560,8 @@ struct LinhaDeImportacao {
     criados: i64,
     renomeados: i64,
     removiveis: i64,
+    numeros: i64,
+    numeros_removiveis: i64,
     desfeita: bool,
     no_prazo: bool,
 }
@@ -428,6 +574,7 @@ struct LinhaDeContatoVivo {
     nome_contato: Option<String>,
     vinculado: bool,
     na_lista: bool,
+    total_de_numeros: i64,
 }
 
 /// Os lotes do tenant, mais recentes primeiro (sincronização e arquivo).
@@ -445,6 +592,10 @@ pub async fn listar(
                 (SELECT COUNT(*) FROM oraculo_contato c WHERE ",
         removivel_do_lote!("i.id"),
         ") AS removiveis,
+                COALESCE((i.contagens->>'numeros')::bigint, 0) AS numeros,
+                (SELECT COUNT(*) FROM oraculo_contato_telefone n, oraculo_contato c WHERE ",
+        numero_removivel_do_lote!("i.id"),
+        ") AS numeros_removiveis,
                 i.desfeita_em IS NOT NULL AS desfeita,
                 i.criado_em > NOW() - make_interval(days => $2) AS no_prazo
            FROM contato_importacao i
@@ -460,7 +611,7 @@ pub async fn listar(
     Ok(linhas
         .into_iter()
         .map(|l| ImportacaoResumo {
-            pode_desfazer: !l.desfeita && l.no_prazo && l.removiveis > 0,
+            pode_desfazer: !l.desfeita && l.no_prazo && l.removiveis + l.numeros_removiveis > 0,
             id: l.id,
             criado_em: l.criado_em,
             origem: l.origem,
@@ -468,13 +619,15 @@ pub async fn listar(
             criados: l.criados,
             renomeados: l.renomeados,
             removiveis: l.removiveis,
+            numeros: l.numeros,
+            numeros_removiveis: l.numeros_removiveis,
             desfeita: l.desfeita,
         })
         .collect())
 }
 
-/// Desfaz um lote: apaga (DELETE) só os contatos que ele criou e que ainda
-/// são removíveis. Nunca reverte nome (o histórico fica para correção
+/// Desfaz um lote: apaga (DELETE) só os contatos que ele criou e os números que
+/// ele acrescentou a outros contatos, enquanto ainda são removíveis. Nunca reverte nome (o histórico fica para correção
 /// manual). Recusa depois de [`DIAS_PARA_DESFAZER`] dias.
 #[tracing::instrument(skip_all, fields(importacao_id = importacao_id))]
 pub async fn desfazer(
@@ -530,7 +683,29 @@ pub async fn desfazer(
     .execute(&mut **tx)
     .await?
     .rows_affected() as i64;
-    if removidos == 0 {
+    // O mesmo, para os números: primeiro as linhas dos contatos, depois o DELETE.
+    sqlx::query(
+        "SELECT c.id FROM oraculo_contato c
+          WHERE c.tenant_id = $1
+            AND c.id IN (SELECT n.contato_id FROM oraculo_contato_telefone n
+                          WHERE n.tenant_id = $1 AND n.importacao_id = $2
+                            AND n.excluido_em IS NULL)
+          ORDER BY c.id FOR UPDATE",
+    )
+    .bind(ctx.tenant_id)
+    .bind(importacao_id)
+    .execute(&mut **tx)
+    .await?;
+    let numeros_removidos = sqlx::query(concat!(
+        "DELETE FROM oraculo_contato_telefone n USING oraculo_contato c WHERE ",
+        numero_removivel_do_lote!("$2")
+    ))
+    .bind(ctx.tenant_id)
+    .bind(importacao_id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected() as i64;
+    if removidos + numeros_removidos == 0 {
         return Ok(DesfechoDesfazer::NadaADesfazer);
     }
     let mantidos: i64 = sqlx::query_scalar(
@@ -554,5 +729,6 @@ pub async fn desfazer(
     Ok(DesfechoDesfazer::Desfeita {
         removidos,
         mantidos,
+        numeros_removidos,
     })
 }

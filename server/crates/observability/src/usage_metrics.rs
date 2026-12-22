@@ -240,7 +240,7 @@ fn contador_contatos_importados() -> &'static Counter<u64> {
 }
 
 /// `origem` = `arquivo` | `agenda_whatsapp`; `resultado` = `criado` |
-/// `renomeado`. Quantidade zero não registra nada.
+/// `renomeado` | `numero_acrescentado`. Quantidade zero não registra nada.
 pub fn registrar_contatos_importados(
     origem: &'static str,
     resultado: &'static str,

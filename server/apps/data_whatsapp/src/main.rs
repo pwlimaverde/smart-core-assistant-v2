@@ -2642,7 +2642,11 @@ async fn handler_listar_agenda_da_conexao(state: AppState, env: Envelope) -> Env
     let itens: Vec<serde_json::Value> = filtrada
         .itens
         .iter()
-        .map(|i| serde_json::json!({ "telefone": i.telefone, "nome": i.nome }))
+        .flat_map(|i| {
+            i.numeros
+                .iter()
+                .map(|n| serde_json::json!({ "telefone": n.telefone, "nome": i.nome }))
+        })
         .collect();
     ok_reply(
         &env,

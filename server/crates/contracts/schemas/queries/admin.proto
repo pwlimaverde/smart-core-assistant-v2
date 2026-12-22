@@ -2098,9 +2098,17 @@ message ContagensDeImportacao {
   int32 grupos_e_outros = 10;
   // Alterações que ficam para o próximo clique (agenda acima de 5.000).
   int32 acima_do_teto = 11;
-  // O que a confirmação aplica: novos + nomes a atualizar − acima do teto.
-  // É o número do botão e o `esperado` da confirmação.
+  // O que a confirmação aplica: novos + nomes a atualizar + números a
+  // acrescentar − acima do teto. É o número do botão e o `esperado`.
   int32 a_aplicar = 12;
+  // Números novos em contatos que já existem.
+  int32 numeros_a_acrescentar = 13;
+  // Cartões com números de dois ou mais contatos: nada é gravado neles.
+  int32 a_revisar = 14;
+  // Números deixados de fora de cartões que entraram.
+  int32 numeros_ignorados = 15;
+  int32 numeros_de_excluidos = 16;
+  int32 numeros_alem_do_limite = 17;
 }
 
 // D1 — uma linha que não virou contato: número da linha e motivo, nunca o
@@ -2192,6 +2200,10 @@ message ImportacaoDeContatos {
   int32 removiveis = 7;
   bool desfeita = 8;
   bool pode_desfazer = 9;
+  // Números acrescentados a contatos que já existiam, e os que o "Desfazer"
+  // ainda pode tirar.
+  int32 numeros = 10;
+  int32 numeros_removiveis = 11;
 }
 
 message ListarImportacoesDeContatosResponse {
@@ -2207,6 +2219,8 @@ message DesfazerImportacaoDeContatosResponse {
   // Criados pelo lote que ficaram (já conversaram, viraram cliente ou estão
   // na lista branca).
   int32 mantidos = 2;
+  // Números tirados de contatos que já existiam.
+  int32 numeros_removidos = 3;
 }
 
 // A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`

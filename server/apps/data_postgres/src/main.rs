@@ -8910,6 +8910,29 @@ fn fonte_do_lote(
     }
 }
 
+/// Um número do lote: telefone já canônico e o rótulo (ausente = pela forma).
+fn numero_do_lote(v: &serde_json::Value) -> Result<domain_contatos::NumeroDeAgenda, String> {
+    let telefone = v
+        .get("telefone")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if !(8..=15).contains(&telefone.len()) || !telefone.chars().all(|c| c.is_ascii_digit()) {
+        return Err("telefone fora do formato canônico".to_string());
+    }
+    let rotulo = match v.get("rotulo").and_then(|v| v.as_str()) {
+        Some(r) => domain_contatos::numero::rotulo(r).ok_or("rótulo desconhecido")?,
+        None => domain_contatos::numero::rotulo_pela_forma(telefone),
+    };
+    Ok(domain_contatos::NumeroDeAgenda {
+        telefone: telefone.to_string(),
+        rotulo,
+        preferido: v
+            .get("preferido")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    })
+}
+
 /// D1/B2 — os itens normalizados do payload. Telefone só com dígitos (8 a 15,
 /// já canônico pelo `runtime_api`); nome arrumado e cortado no limite.
 fn itens_do_lote(
@@ -8922,24 +8945,31 @@ fn itens_do_lote(
     if lista.len() > TETO_ITENS_POR_LOTE {
         return Err(format!("mais de {TETO_ITENS_POR_LOTE} itens no lote"));
     }
+    let mut total = 0usize;
     lista
         .iter()
         .map(|item| {
-            let telefone = item
-                .get("telefone")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            if !(8..=15).contains(&telefone.len()) || !telefone.chars().all(|c| c.is_ascii_digit())
-            {
-                return Err("telefone fora do formato canônico".to_string());
+            // A agenda do WhatsApp manda um número por item, sem rótulo.
+            let brutos = item
+                .get("numeros")
+                .and_then(|v| v.as_array())
+                .map(Vec::as_slice)
+                .unwrap_or(std::slice::from_ref(item));
+            total += brutos.len();
+            if total > TETO_ITENS_POR_LOTE {
+                return Err(format!("mais de {TETO_ITENS_POR_LOTE} números no lote"));
             }
+            let numeros = brutos
+                .iter()
+                .map(numero_do_lote)
+                .collect::<Result<Vec<_>, _>>()?;
             let nome = item
                 .get("nome")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
             Ok(domain_contatos::ItemDeAgenda {
-                telefone: telefone.to_string(),
                 nome: domain_contatos::item::arrumar_nome(nome),
+                numeros,
             })
         })
         .collect()
@@ -9049,6 +9079,7 @@ async fn handler_importar_contatos(
             importacao_id,
             criados,
             renomeados,
+            numeros,
         } => {
             span.record("aplicado", true);
             let origem = fonte.origem();
@@ -9062,6 +9093,11 @@ async fn handler_importar_contatos(
                 "renomeado",
                 u64::try_from(renomeados).unwrap_or(0),
             );
+            observability::usage_metrics::registrar_contatos_importados(
+                origem,
+                "numero_acrescentado",
+                u64::try_from(numeros).unwrap_or(0),
+            );
             let (formato, instance_id) = match &fonte {
                 FonteDoLote::Arquivo { formato, .. } => (Some(formato.clone()), None),
                 FonteDoLote::Agenda { instance_id, .. } => (None, Some(*instance_id)),
@@ -9071,7 +9107,7 @@ async fn handler_importar_contatos(
                     &env,
                     "contato.importacao_aplicada",
                     format!(
-                        "Importação de contatos aplicada (lote {importacao_id}): {criados} criados, {renomeados} renomeados"
+                        "Importação de contatos aplicada (lote {importacao_id}): {criados} criados, {renomeados} renomeados, {numeros} números acrescentados"
                     ),
                     serde_json::json!({
                         "importacao_id": importacao_id,
@@ -9083,6 +9119,7 @@ async fn handler_importar_contatos(
                         "ia_ativa": pedido.ia_ativa,
                         "criados": criados,
                         "renomeados": renomeados,
+                        "numeros": numeros,
                     }),
                 )
                 .await;
@@ -9194,8 +9231,9 @@ async fn handler_listar_importacoes(store: &dyn ports::ClienteStore, env: Envelo
     }
 }
 
-/// D1 — desfaz um lote: apaga só os contatos que ele criou e que nunca
-/// conversaram, não são de cliente e não estão na lista branca. Nunca
+/// D1 — desfaz um lote: apaga só os contatos que ele criou e os números que
+/// acrescentou, se nunca conversaram, não são de cliente e não estão na lista
+/// branca. Nunca
 /// reverte nome. Auditoria `contato.importacao_desfeita` com as contagens.
 #[tracing::instrument(skip_all, fields(rpc = "DesfazerImportacaoDeContatos", tenant_id = %env.tenant_id))]
 async fn handler_desfazer_importacao(
@@ -9222,6 +9260,7 @@ async fn handler_desfazer_importacao(
         Ok(DesfechoDesfazer::Desfeita {
             removidos,
             mantidos,
+            numeros_removidos,
         }) => {
             audit
                 .publish(
@@ -9232,13 +9271,18 @@ async fn handler_desfazer_importacao(
                         "importacao_id": id,
                         "removidos": removidos,
                         "mantidos": mantidos,
+                        "numeros_removidos": numeros_removidos,
                     }),
                 )
                 .await;
             ok_reply(
                 &env,
                 "DesfazerImportacaoDeContatosReply",
-                serde_json::json!({ "removidos": removidos, "mantidos": mantidos }),
+                serde_json::json!({
+                    "removidos": removidos,
+                    "mantidos": mantidos,
+                    "numeros_removidos": numeros_removidos,
+                }),
             )
         }
         Ok(DesfechoDesfazer::NaoEncontrado) => erro(
@@ -9250,7 +9294,7 @@ async fn handler_desfazer_importacao(
             "o prazo para desfazer é de {DIAS_PARA_DESFAZER} dias"
         )),
         Ok(DesfechoDesfazer::NadaADesfazer) => conflito(
-            "nada a desfazer: este lote só atualizou nomes, ou os contatos criados já \
+            "nada a desfazer: este lote só atualizou nomes, ou os contatos e números dele já \
              conversaram, viraram cliente ou estão na lista branca"
                 .into(),
         ),
@@ -18554,7 +18598,10 @@ mod tests_importacao_de_contatos_unit {
     fn payload(simulacao: bool) -> serde_json::Value {
         let mut p = serde_json::json!({
             "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) },
-            "itens": [{ "telefone": "5511987650001", "nome": "  Ana   Souza " }],
+            "itens": [{ "nome": "  Ana   Souza ", "numeros": [
+                { "telefone": "5511987650001", "rotulo": "trabalho", "preferido": true },
+                { "telefone": "551133330001" },
+            ] }],
             "simulacao": simulacao,
             "ia_ativa": false,
             "nao_renomear_de_clientes": false,
@@ -18576,6 +18623,7 @@ mod tests_importacao_de_contatos_unit {
             serde_json::json!({ "itens": [] }),
             serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "pdf", "conteudo_sha256": "b".repeat(64) }, "itens": [] }),
             serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) }, "itens": [{ "telefone": "12a", "nome": "x" }], "simulacao": true }),
+            serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) }, "itens": [{ "nome": "x", "numeros": [{ "telefone": "5511987650001", "rotulo": "fax" }] }], "simulacao": true }),
             // Confirmação sem `esperado`.
             serde_json::json!({ "fonte": { "tipo": "arquivo", "formato": "vcf", "conteudo_sha256": "b".repeat(64) }, "itens": [] }),
         ] {
@@ -18597,6 +18645,10 @@ mod tests_importacao_de_contatos_unit {
             .withf(|_, _, itens, pedido| {
                 itens.len() == 1
                     && itens[0].nome == "Ana Souza"
+                    && itens[0].numeros.len() == 2
+                    && itens[0].numeros[0].rotulo == "trabalho"
+                    && itens[0].numeros[0].preferido
+                    && itens[0].numeros[1].rotulo == "outro"
                     && pedido.simulacao
                     && pedido.contagens_da_fonte.sem_telefone == 3
             })
@@ -18640,6 +18692,7 @@ mod tests_importacao_de_contatos_unit {
                     importacao_id: 42,
                     criados: 1,
                     renomeados: 0,
+                    numeros: 0,
                 })
             });
         let mut audit = MockAuditPort::new();
@@ -18681,6 +18734,7 @@ mod tests_importacao_de_contatos_unit {
                 Ok(DesfechoDesfazer::Desfeita {
                     removidos: 2,
                     mantidos: 1,
+                    numeros_removidos: 0,
                 })
             });
         store
