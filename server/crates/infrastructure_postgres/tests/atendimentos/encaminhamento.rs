@@ -25,6 +25,9 @@ use uuid::Uuid;
 
 const BYTES: i64 = 2_048;
 
+/// Atendimento, chave do objeto, lote, mensagem de origem e conteúdo.
+type LinhaEncaminhada = (i32, String, Option<Uuid>, Option<i32>, String);
+
 struct Cenario {
     ctx: RequestContext,
     /// Atendimento da mídia de origem.
@@ -178,7 +181,7 @@ async fn cinco_destinos_geram_cinco_mensagens_com_horarios_crescentes() {
     assert!(r.iter().all(|x| x.aceito && x.message_id > 0));
 
     // A mídia gravada aponta para a cópia, não para o arquivo de origem.
-    let linhas: Vec<(i32, String, Option<Uuid>, Option<i32>, String)> = sqlx::query_as(
+    let linhas: Vec<LinhaEncaminhada> = sqlx::query_as(
         "SELECT atendimento_id, arquivo_midia, encaminhamento_id, encaminhada_de_id, conteudo \
            FROM oraculo_mensagem WHERE tenant_id = $1 AND encaminhamento_id IS NOT NULL \
           ORDER BY id",
