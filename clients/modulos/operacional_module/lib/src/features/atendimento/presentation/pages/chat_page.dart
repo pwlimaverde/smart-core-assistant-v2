@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:dependencies_module/dependencies_module.dart' show GetIt;
+import 'package:dependencies_module/dependencies_module.dart'
+    show GetIt, LocalStorageService;
 import 'package:design_system_module/design_system_module.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -26,14 +27,17 @@ import '../controllers/chat_state.dart';
 import '../colagem/leitor_de_imagem_colada.dart';
 import '../controllers/encaminhamento_controller.dart';
 import '../controllers/ficha_controller.dart';
+import '../controllers/sugestao_escrita_controller.dart';
 import '../controllers/vigia_de_encaminhamento.dart';
 import '../controllers/vigia_de_retomada.dart';
 import '../gravacao/gravador_de_audio.dart';
 import '../widgets/atendimento_no_quadro.dart';
 import '../widgets/avatar_do_contato.dart';
+import '../widgets/barra_de_sugestao.dart';
 import '../../domain/model/documentos_da_conversa.dart';
 import '../widgets/chat_connection_badge.dart';
 import '../widgets/chat_message_bubble.dart';
+import '../widgets/controle_de_sugestao.dart';
 import '../widgets/dialogo_encaminhar.dart';
 import '../widgets/painel_ficha.dart';
 import '../escrita_no_quadro.dart';
@@ -43,6 +47,9 @@ const larguraDaConversa = 460.0;
 
 /// Largura do painel de informações (`--ws-info-w`).
 const larguraDasInformacoes = 320.0;
+
+/// O atendente já soube, neste aparelho, que o texto digitado vai à IA.
+const chaveAvisoDeSugestao = 'sugestao_escrita_aviso_visto';
 
 /// Liga o `Esc` do quadro à escolha de mensagens da conversa aberta.
 final class SelecaoDaConversa {
@@ -132,6 +139,9 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   late final ChatController _controller;
   late final FichaController _ficha;
   final _inputController = TextEditingController();
+
+  /// Plano 46 — a sugestão de escrita; nula onde o recurso não foi registrado.
+  SugestaoEscritaController? _sugestao;
 
   /// B6 — para saber se o fim da conversa está à vista.
   final _rolagem = ScrollController();
@@ -246,6 +256,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
           ? inject<IgnorarNumeroUsecase>()
           : null,
     );
+    _sugestao = _criarSugestao();
+    unawaited(_sugestao?.carregar());
     _controller.abrir(widget.atendimentoId);
     _ficha.abrir(widget.atendimentoId);
     // P10 — a IA preencheu campo: a ficha aberta mostra sem precisar reabrir.
@@ -254,6 +266,42 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     _contatoAtualizado = _controller.contatoAtualizado.listen(
       _aoAtualizarContato,
     );
+  }
+
+  SugestaoEscritaController? _criarSugestao() {
+    final getIt = GetIt.instance;
+    if (!getIt.isRegistered<SugerirEscritaUsecase>()) return null;
+    final guarda = getIt.isRegistered<LocalStorageService>()
+        ? inject<LocalStorageService>()
+        : null;
+    return SugestaoEscritaController(
+      atendimentoId: widget.atendimentoId,
+      campo: _inputController,
+      obterUsecase: inject<ObterSugestaoEscritaUsecase>(),
+      definirUsecase: inject<DefinirSugestaoEscritaUsecase>(),
+      sugerirUsecase: inject<SugerirEscritaUsecase>(),
+      avisoVisto: guarda?.read(chaveAvisoDeSugestao) == '1',
+      aoEntenderAviso: () =>
+          unawaited(guarda?.write(chaveAvisoDeSugestao, '1')),
+    );
+  }
+
+  void _trocarModo(bool nota) {
+    _sugestao?.aoTrocarModo(nota: nota);
+    setState(() => _modoNota = nota);
+  }
+
+  void _aoDigitar() {
+    _controller.avisarQueEstaDigitando();
+    _sugestao?.aoDigitar();
+  }
+
+  Future<void> _definirSugestao({
+    required bool ligada,
+    required bool todas,
+  }) async {
+    final erro = await _sugestao?.definir(ligada: ligada, todas: todas);
+    if (erro != null && mounted) _avisar(erro.message);
   }
 
   void _recarregarFicha() => _ficha.abrir(widget.atendimentoId);
@@ -299,6 +347,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
     if (widget.selecao?.cancelar == _cancelarSelecao) {
       widget.selecao?.cancelar = null;
     }
+    unawaited(_sugestao?.close());
     _inputController.dispose();
     _rolagem.dispose();
     // P2b — solta o microfone e o recurso nativo; gravação em curso é
@@ -319,6 +368,13 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
           listener: (_, atual) {
             if (atual is SuccessState<ChatViewModel>) {
               _atualizarDocumentos(atual.data.mensagens);
+              _sugestao?.aoMudarConexao(
+                conectado: switch (atual.data.connectionStatus) {
+                  ChatConnectionStatus.reconectando ||
+                  ChatConnectionStatus.caido => false,
+                  _ => true,
+                },
+              );
             }
             WidgetsBinding.instance.addPostFrameCallback(
               (_) => _marcarSeNoFim(),
@@ -357,14 +413,16 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                       unawaited(_encaminharEscolhidas()),
                   aoMidiaExpirada: _aoMidiaExpirada,
                   aoCancelarCitacao: _controller.cancelarCitacao,
-                  aoDigitar: _controller.avisarQueEstaDigitando,
+                  aoDigitar: _aoDigitar,
+                  sugestao: _sugestao,
+                  aoDefinirSugestao: _definirSugestao,
                   aoAnexar: _anexar,
                   aoGravar: _alternarGravacao,
                   aoColarComAtalho: _colarImagemDoAtalho,
                   aoColarImagem: _colarImagem,
                   gravando: _gravando,
                   modoNota: _modoNota,
-                  aoTrocarModo: (nota) => setState(() => _modoNota = nota),
+                  aoTrocarModo: _trocarModo,
                 ),
               ),
             };
@@ -413,7 +471,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
         final acoes = _AcoesRapidas(
           noQuadro: widget.noQuadro,
           ficha: _ficha,
-          aoAnotar: () => setState(() => _modoNota = true),
+          aoAnotar: () => _trocarModo(true),
         );
         final corpo = conversa;
         Widget comCabecalho(Widget conteudo) => Column(
@@ -873,6 +931,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   Future<void> _enviar() async {
     final texto = _inputController.text.trim();
     if (texto.isEmpty) return;
+    // O envio nunca espera a sugestão: a pendente é descartada.
+    _sugestao?.parar();
     // Aba "Nota interna": vai para a ficha, nunca para o contato.
     if (_modoNota) {
       final messenger = ScaffoldMessenger.of(context);
@@ -1322,6 +1382,9 @@ class _ChatBody extends StatelessWidget {
   final bool gravando;
   final bool modoNota;
   final ValueChanged<bool> aoTrocarModo;
+  final SugestaoEscritaController? sugestao;
+  final void Function({required bool ligada, required bool todas})
+  aoDefinirSugestao;
 
   const _ChatBody({
     required this.viewModel,
@@ -1345,6 +1408,8 @@ class _ChatBody extends StatelessWidget {
     required this.gravando,
     required this.modoNota,
     required this.aoTrocarModo,
+    required this.sugestao,
+    required this.aoDefinirSugestao,
   });
 
   @override
@@ -1499,6 +1564,8 @@ class _ChatBody extends StatelessWidget {
             gravando: gravando,
             modoNota: modoNota,
             aoTrocarModo: aoTrocarModo,
+            sugestao: sugestao,
+            aoDefinirSugestao: aoDefinirSugestao,
           ),
       ],
     );
@@ -1624,6 +1691,9 @@ class _Compositor extends StatelessWidget {
   final bool gravando;
   final bool modoNota;
   final ValueChanged<bool> aoTrocarModo;
+  final SugestaoEscritaController? sugestao;
+  final void Function({required bool ligada, required bool todas})
+  aoDefinirSugestao;
 
   const _Compositor({
     required this.inputController,
@@ -1636,6 +1706,8 @@ class _Compositor extends StatelessWidget {
     required this.gravando,
     required this.modoNota,
     required this.aoTrocarModo,
+    required this.sugestao,
+    required this.aoDefinirSugestao,
   });
 
   /// P3 — Ctrl+V (Cmd+V no macOS) no campo. NÃO consome o atalho: o evento
@@ -1650,7 +1722,30 @@ class _Compositor extends StatelessWidget {
         evento.logicalKey == LogicalKeyboardKey.keyV &&
         (teclado.isControlPressed || teclado.isMetaPressed);
     if (colar && !modoNota) aoColarComAtalho();
+    // Consumido só com sugestão pronta: fora dela o atalho é de quem o quiser.
+    if (evento is KeyDownEvent &&
+        evento.logicalKey == LogicalKeyboardKey.space &&
+        teclado.isControlPressed &&
+        sugestao?.state.fase == FaseDaSugestao.pronta) {
+      sugestao!.usar();
+      return KeyEventResult.handled;
+    }
     return KeyEventResult.ignored;
+  }
+
+  /// O que a sugestão desenha se redesenha sozinho: a conversa inteira não
+  /// precisa acompanhar cada pausa de digitação.
+  Widget _comSugestao(
+    Widget Function(SugestaoEscritaController, SugestaoEscritaEstado) desenhar,
+  ) {
+    final controller = sugestao;
+    if (controller == null || modoNota) return const SizedBox.shrink();
+    return BlocBuilder<SugestaoEscritaController, SugestaoEscritaEstado>(
+      bloc: controller,
+      builder: (_, estado) => estado.disponivel
+          ? desenhar(controller, estado)
+          : const SizedBox.shrink(),
+    );
   }
 
   /// P3 — o menu de contexto do campo ganha "Colar imagem" (fora da nota).
@@ -1685,6 +1780,16 @@ class _Compositor extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _comSugestao(
+            (controller, estado) => BarraDeSugestao(
+              estado: estado,
+              aoUsar: controller.usar,
+              aoDispensar: controller.dispensar,
+              aoDesfazer: controller.desfazer,
+              aoEntenderAviso: controller.entenderAviso,
+              aoDesligar: () => aoDefinirSugestao(ligada: false, todas: true),
+            ),
+          ),
           Row(
             children: [
               _Aba(
@@ -1698,6 +1803,17 @@ class _Compositor extends StatelessWidget {
                 icone: Icons.lock_outline,
                 ativa: modoNota,
                 aoTocar: () => aoTrocarModo(true),
+              ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _comSugestao(
+                    (_, estado) => ControleDeSugestao(
+                      estado: estado,
+                      aoDefinir: aoDefinirSugestao,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

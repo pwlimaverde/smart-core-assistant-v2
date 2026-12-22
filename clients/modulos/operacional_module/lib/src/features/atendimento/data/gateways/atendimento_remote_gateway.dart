@@ -16,6 +16,7 @@ import '../../domain/model/quadro.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
 import '../../domain/model/encaminhamento.dart';
+import '../../domain/model/sugestao_escrita.dart';
 
 /// Adapter Web do [AtendimentoGateway] via gRPC-Web (`AdminServiceClient`).
 ///
@@ -420,6 +421,62 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
       ),
     );
     return resp.enviado;
+  }
+
+  @override
+  Future<PreferenciaDeSugestao> obterSugestaoEscrita({
+    required int atendimentoId,
+  }) async {
+    final resp = await _client.obterSugestaoEscrita(
+      proto.ObterSugestaoEscritaRequest(atendimentoId: atendimentoId),
+    );
+    return PreferenciaDeSugestao(
+      disponivel: resp.disponivel,
+      ligada: resp.ligada,
+      origem: switch (resp.origem) {
+        'conversa' => OrigemDaPreferencia.conversa,
+        'usuario' => OrigemDaPreferencia.usuario,
+        _ => OrigemDaPreferencia.empresa,
+      },
+      pausa: Duration(milliseconds: resp.pausaMs),
+      minCaracteres: resp.minCaracteres,
+      maxCaracteres: resp.maxCaracteres,
+    );
+  }
+
+  @override
+  Future<void> definirSugestaoEscrita({
+    required bool ligada,
+    int? atendimentoId,
+  }) async {
+    await _client.definirSugestaoEscrita(
+      proto.DefinirSugestaoEscritaRequest(
+        atendimentoId: atendimentoId ?? 0,
+        ligada: ligada,
+      ),
+    );
+  }
+
+  /// Sugestão atrasada não serve: o prazo é um pouco maior que o do servidor.
+  static const prazoDaSugestao = Duration(seconds: 5);
+
+  @override
+  Future<SugestaoDeEscrita> sugerirEscrita({
+    required int atendimentoId,
+    required String texto,
+  }) async {
+    final resp = await _client.sugerirEscrita(
+      proto.SugerirEscritaRequest(atendimentoId: atendimentoId, texto: texto),
+      options: proto.CallOptions(timeout: prazoDaSugestao),
+    );
+    return SugestaoDeEscrita(switch (resp.situacao) {
+      'sugerida' => SituacaoDaSugestao.sugerida,
+      'sem_mudanca' => SituacaoDaSugestao.semMudanca,
+      'desligada' => SituacaoDaSugestao.desligada,
+      'limite' => SituacaoDaSugestao.limite,
+      'descartada' => SituacaoDaSugestao.descartada,
+      _ => SituacaoDaSugestao.indisponivel,
+    }, resp.sugestao);
   }
 
   @override

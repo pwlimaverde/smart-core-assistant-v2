@@ -8,6 +8,7 @@ import '../model/quadro.dart';
 import '../model/evento_timeline.dart';
 import '../model/contato_da_conversa.dart';
 import '../model/encaminhamento.dart';
+import '../model/sugestao_escrita.dart';
 
 /// Fronteira de infraestrutura do atendimento, **escolhida por plataforma**:
 /// gRPC-Web no browser, motor local Rust (SQLite + fila offline) no desktop.
@@ -250,6 +251,24 @@ abstract interface class AtendimentoGateway {
   /// Devolve `false` quando não há conexão ativa para o contato. Não lança:
   /// presença é enfeite, e quem digita não deve ser interrompido por ela.
   Future<bool> enviarPresenca({required int atendimentoId, String situacao});
+
+  /// Plano 46 — se a sugestão de escrita vale para quem pergunta, nesta conversa.
+  Future<PreferenciaDeSugestao> obterSugestaoEscrita({
+    required int atendimentoId,
+  });
+
+  /// Liga ou desliga a sugestão para quem pede. [atendimentoId] nulo vale para
+  /// todas as conversas dele.
+  Future<void> definirSugestaoEscrita({
+    required bool ligada,
+    int? atendimentoId,
+  });
+
+  /// Pede à IA uma versão melhor de [texto]. Nada é gravado nem enviado.
+  Future<SugestaoDeEscrita> sugerirEscrita({
+    required int atendimentoId,
+    required String texto,
+  });
 
   Future<List<MidiaMensagem>> listarMidias({
     required int atendimentoId,

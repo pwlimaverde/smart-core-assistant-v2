@@ -23,6 +23,8 @@ import '../model/evento_timeline.dart';
 import '../model/contato_da_conversa.dart';
 import '../model/encaminhamento.dart';
 import '../parameters/encaminhamento_parameters.dart';
+import '../model/sugestao_escrita.dart';
+import '../parameters/sugestao_escrita_parameters.dart';
 
 /// Os quatro casos de uso do atendimento.
 ///
@@ -964,5 +966,86 @@ final class BuscarClientesUsecase
   FichaError onUnexpected(Object exception, StackTrace stackTrace) {
     _logBug('buscarClientes', exception, stackTrace);
     return const FichaInesperado();
+  }
+}
+
+final class ObterSugestaoEscritaUsecase
+    extends
+        UsecaseBaseCallData<
+          PreferenciaDeSugestao,
+          PreferenciaDeSugestao,
+          ObterSugestaoEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const ObterSugestaoEscritaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    PreferenciaDeSugestao,
+    PreferenciaDeSugestao,
+    ObterSugestaoEscritaParameters,
+    SugestaoEscritaError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  SugestaoEscritaError onUnexpected(Object exception, StackTrace stackTrace) {
+    _logBug('obterSugestaoEscrita', exception, stackTrace);
+    return const SugestaoEscritaInesperado();
+  }
+}
+
+final class DefinirSugestaoEscritaUsecase
+    extends
+        UsecaseBaseCallData<
+          Unit,
+          Unit,
+          DefinirSugestaoEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const DefinirSugestaoEscritaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    Unit,
+    Unit,
+    DefinirSugestaoEscritaParameters,
+    SugestaoEscritaError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  SugestaoEscritaError onUnexpected(Object exception, StackTrace stackTrace) {
+    _logBug('definirSugestaoEscrita', exception, stackTrace);
+    return const SugestaoEscritaInesperado();
+  }
+}
+
+final class SugerirEscritaUsecase
+    extends
+        UsecaseBaseCallData<
+          SugestaoDeEscrita,
+          SugestaoDeEscrita,
+          SugerirEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const SugerirEscritaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    SugestaoDeEscrita,
+    SugestaoDeEscrita,
+    SugerirEscritaParameters,
+    SugestaoEscritaError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  SugestaoEscritaError onUnexpected(Object exception, StackTrace stackTrace) {
+    _logBug('sugerirEscrita', exception, stackTrace);
+    return const SugestaoEscritaInesperado();
   }
 }

@@ -73,6 +73,20 @@ void main() {
       expect(operacoes.livre, isTrue);
     });
 
+    test('a sugestão de escrita não segura a atualização', () {
+      OperacoesInterceptor(operacoes).interceptUnary(
+        ClientMethod<String, String>(
+          '/smartcore.contracts.queries.AdminService/SugerirEscrita',
+          (valor) => valor.codeUnits,
+          String.fromCharCodes,
+        ),
+        'pedido',
+        CallOptions(),
+        (_, _, _) => respostaGrpc('ok'),
+      );
+      expect(operacoes.livre, isTrue);
+    });
+
     test('a falha chega a quem chamou e encerra a contagem', () async {
       final resposta = OperacoesInterceptor(operacoes).interceptUnary(
         _metodo(),

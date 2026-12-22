@@ -28,6 +28,8 @@ import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
 import '../../domain/model/encaminhamento.dart';
 import '../../domain/parameters/encaminhamento_parameters.dart';
+import '../../domain/model/sugestao_escrita.dart';
+import '../../domain/parameters/sugestao_escrita_parameters.dart';
 
 /// As quatro fronteiras da feature. Cada `mapError` traduz a natureza da falha
 /// (transporte gRPC no Web, [LocalEngineFalha] no desktop) para o conjunto
@@ -772,4 +774,71 @@ final class BuscarClientesRepository
   @override
   FichaError mapError(Object e, StackTrace s, BuscarClientesParameters p) =>
       _erroDeFicha(e, s, null);
+}
+
+final class ObterSugestaoEscritaRepository
+    extends
+        RepositoryBase<
+          PreferenciaDeSugestao,
+          ObterSugestaoEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const ObterSugestaoEscritaRepository({required super.datasource});
+
+  @override
+  SugestaoEscritaError mapError(
+    Object e,
+    StackTrace s,
+    ObterSugestaoEscritaParameters p,
+  ) => _erroDeSugestao('obterSugestaoEscrita', e);
+}
+
+final class DefinirSugestaoEscritaRepository
+    extends
+        RepositoryBase<
+          Unit,
+          DefinirSugestaoEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const DefinirSugestaoEscritaRepository({required super.datasource});
+
+  @override
+  SugestaoEscritaError mapError(
+    Object e,
+    StackTrace s,
+    DefinirSugestaoEscritaParameters p,
+  ) => _erroDeSugestao('definirSugestaoEscrita', e);
+}
+
+final class SugerirEscritaRepository
+    extends
+        RepositoryBase<
+          SugestaoDeEscrita,
+          SugerirEscritaParameters,
+          SugestaoEscritaError
+        > {
+  const SugerirEscritaRepository({required super.datasource});
+
+  @override
+  SugestaoEscritaError mapError(
+    Object e,
+    StackTrace s,
+    SugerirEscritaParameters p,
+  ) => _erroDeSugestao('sugerirEscrita', e);
+}
+
+/// Sugestão de escrita (plano 46). O log leva só a natureza da falha: o erro do
+/// transporte poderia ecoar o texto do pedido.
+SugestaoEscritaError _erroDeSugestao(String operacao, Object e) {
+  final natureza = _kindDeTransporte(e);
+  developer.log(
+    '$operacao falhou',
+    name: 'operacional_module.atendimento',
+    error: natureza?.name ?? 'local',
+  );
+  return switch (natureza) {
+    GrpcFailureKind.unavailable ||
+    GrpcFailureKind.rateLimited => const SugestaoEscritaIndisponivel(),
+    _ => const SugestaoEscritaInesperado(),
+  };
 }
