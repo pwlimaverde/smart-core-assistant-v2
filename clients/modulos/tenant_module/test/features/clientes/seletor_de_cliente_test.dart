@@ -43,15 +43,12 @@ void main() {
 
   setUp(() {
     client = _MockAdminClient();
-    when(
-      () => client.listMyClientes(any()),
-    ).thenAnswer((_) => respostaGrpc(clientes([(9, 'Padaria Sol')])));
-    when(
-      () => client.vincularMyContatoCliente(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
-    when(
-      () => client.listarClientesDoContato(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.EmpresasDoContatoResponse()));
+    when(() => client.listMyClientes(any()))
+        .thenAnswer((_) => respostaGrpc(clientes([(9, 'Padaria Sol')])));
+    when(() => client.vincularMyContatoCliente(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(() => client.listarClientesDoContato(any()))
+        .thenAnswer((_) => respostaGrpc(proto.EmpresasDoContatoResponse()));
 
     final listar = ListarContatosUsecase(
       repository: ListarContatosRepository(
@@ -124,6 +121,11 @@ void main() {
               datasource: RemoverEmailDatasource(client: client),
             ),
           ),
+          alterarNumero: AlterarNumeroUsecase(
+            repository: AlterarNumeroRepository(
+              datasource: AlterarNumeroDatasource(client: client),
+            ),
+          ),
           alterarEmpresa: AlterarEmpresaUsecase(
             repository: AlterarEmpresaRepository(
               datasource: AlterarEmpresaDatasource(client: client),
@@ -160,9 +162,9 @@ void main() {
   final busca = find.byKey(const ValueKey('busca-de-cliente'));
 
   proto.VincularMyContatoClienteRequest vinculo() =>
-      verify(
-            () => client.vincularMyContatoCliente(captureAny()),
-          ).captured.single
+      verify(() => client.vincularMyContatoCliente(captureAny()))
+              .captured
+              .single
           as proto.VincularMyContatoClienteRequest;
 
   testWidgets('buscar e tocar liga o contato ao cliente', (tester) async {
@@ -209,9 +211,8 @@ void main() {
   });
 
   testWidgets('recusa do servidor vira aviso', (tester) async {
-    when(
-      () => client.vincularMyContatoCliente(any()),
-    ).thenAnswer((_) => falhaGrpc(proto.GrpcError.permissionDenied('não')));
+    when(() => client.vincularMyContatoCliente(any()))
+        .thenAnswer((_) => falhaGrpc(proto.GrpcError.permissionDenied('não')));
     final ligou = await abrir(tester);
     await tester.enterText(busca, 'padaria');
     await tester.pump(const Duration(milliseconds: 400));

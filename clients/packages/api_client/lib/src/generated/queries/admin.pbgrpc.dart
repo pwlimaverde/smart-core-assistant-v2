@@ -8,7 +8,7 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
+// ignore_for_file: non_constant_identifier_names
 
 import 'dart:async' as $async;
 import 'dart:core' as $core;
@@ -1151,6 +1151,31 @@ class AdminServiceClient extends $grpc.Client {
 
   /// F1 (plano 47) — os e-mails do contato. Um deles é o principal; remover o
   /// principal promove o seguinte. Teto de 10 por contato.
+  /// F4 (plano 47) — os números do contato.
+  $grpc.ResponseFuture<$0.NumerosDoContatoResponse> adicionarNumeroDoContato(
+    $0.AdicionarNumeroDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$adicionarNumeroDoContato, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.NumerosDoContatoResponse> atualizarNumeroDoContato(
+    $0.AtualizarNumeroDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$atualizarNumeroDoContato, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.NumerosDoContatoResponse> removerNumeroDoContato(
+    $0.RemoverNumeroDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$removerNumeroDoContato, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.EmailsDoContatoResponse> adicionarEmailDoContato(
     $0.AdicionarEmailDoContatoRequest request, {
     $grpc.CallOptions? options,
@@ -2179,6 +2204,21 @@ class AdminServiceClient extends $grpc.Client {
           '/smartcore.contracts.queries.AdminService/DefinirMyContatoAtivo',
           ($0.DefinirMyContatoAtivoRequest value) => value.writeToBuffer(),
           $0.SimpleOkResponse.fromBuffer);
+  static final _$adicionarNumeroDoContato = $grpc.ClientMethod<
+          $0.AdicionarNumeroDoContatoRequest, $0.NumerosDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/AdicionarNumeroDoContato',
+      ($0.AdicionarNumeroDoContatoRequest value) => value.writeToBuffer(),
+      $0.NumerosDoContatoResponse.fromBuffer);
+  static final _$atualizarNumeroDoContato = $grpc.ClientMethod<
+          $0.AtualizarNumeroDoContatoRequest, $0.NumerosDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/AtualizarNumeroDoContato',
+      ($0.AtualizarNumeroDoContatoRequest value) => value.writeToBuffer(),
+      $0.NumerosDoContatoResponse.fromBuffer);
+  static final _$removerNumeroDoContato = $grpc.ClientMethod<
+          $0.RemoverNumeroDoContatoRequest, $0.NumerosDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/RemoverNumeroDoContato',
+      ($0.RemoverNumeroDoContatoRequest value) => value.writeToBuffer(),
+      $0.NumerosDoContatoResponse.fromBuffer);
   static final _$adicionarEmailDoContato = $grpc.ClientMethod<
           $0.AdicionarEmailDoContatoRequest, $0.EmailsDoContatoResponse>(
       '/smartcore.contracts.queries.AdminService/AdicionarEmailDoContato',
@@ -3623,6 +3663,33 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.DefinirMyContatoAtivoRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.AdicionarNumeroDoContatoRequest,
+            $0.NumerosDoContatoResponse>(
+        'AdicionarNumeroDoContato',
+        adicionarNumeroDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.AdicionarNumeroDoContatoRequest.fromBuffer(value),
+        ($0.NumerosDoContatoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.AtualizarNumeroDoContatoRequest,
+            $0.NumerosDoContatoResponse>(
+        'AtualizarNumeroDoContato',
+        atualizarNumeroDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.AtualizarNumeroDoContatoRequest.fromBuffer(value),
+        ($0.NumerosDoContatoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RemoverNumeroDoContatoRequest,
+            $0.NumerosDoContatoResponse>(
+        'RemoverNumeroDoContato',
+        removerNumeroDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.RemoverNumeroDoContatoRequest.fromBuffer(value),
+        ($0.NumerosDoContatoResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.AdicionarEmailDoContatoRequest,
             $0.EmailsDoContatoResponse>(
         'AdicionarEmailDoContato',
@@ -5214,6 +5281,33 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> definirMyContatoAtivo(
       $grpc.ServiceCall call, $0.DefinirMyContatoAtivoRequest request);
+
+  $async.Future<$0.NumerosDoContatoResponse> adicionarNumeroDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.AdicionarNumeroDoContatoRequest> $request) async {
+    return adicionarNumeroDoContato($call, await $request);
+  }
+
+  $async.Future<$0.NumerosDoContatoResponse> adicionarNumeroDoContato(
+      $grpc.ServiceCall call, $0.AdicionarNumeroDoContatoRequest request);
+
+  $async.Future<$0.NumerosDoContatoResponse> atualizarNumeroDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.AtualizarNumeroDoContatoRequest> $request) async {
+    return atualizarNumeroDoContato($call, await $request);
+  }
+
+  $async.Future<$0.NumerosDoContatoResponse> atualizarNumeroDoContato(
+      $grpc.ServiceCall call, $0.AtualizarNumeroDoContatoRequest request);
+
+  $async.Future<$0.NumerosDoContatoResponse> removerNumeroDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RemoverNumeroDoContatoRequest> $request) async {
+    return removerNumeroDoContato($call, await $request);
+  }
+
+  $async.Future<$0.NumerosDoContatoResponse> removerNumeroDoContato(
+      $grpc.ServiceCall call, $0.RemoverNumeroDoContatoRequest request);
 
   $async.Future<$0.EmailsDoContatoResponse> adicionarEmailDoContato_Pre(
       $grpc.ServiceCall $call,

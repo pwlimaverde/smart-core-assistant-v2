@@ -1050,6 +1050,7 @@ impl AtendimentoStore for PgAtendimentoStore {
         etapa_inicial_id: i32,
         departamento_id: Option<i32>,
         assunto: Option<String>,
+        numero_id: Option<i32>,
     ) -> Result<(Atendimento, bool), DbError> {
         let repo = PostgresAtendimentoRepository;
         let ctx = ctx.clone();
@@ -1058,12 +1059,15 @@ impl AtendimentoStore for PgAtendimentoStore {
             // A mesma invariante e a mesma trava da ingestão, na mesma
             // transação: conferir fora dela deixaria a janela em que duas
             // pessoas clicam ao mesmo tempo, ou a mensagem chega junto, e
-            // nascem dois cartões para o mesmo número. A conversa é a do
-            // número principal (D4 do plano 47).
-            let telefone = infrastructure_postgres::clientes::contato_numeros::travar_principal(
-                &mut tx, &ctx, contato_id,
-            )
-            .await?;
+            // nascem dois cartões para o mesmo número. Sem escolha, a conversa
+            // é a do número principal (D4 do plano 47).
+            use infrastructure_postgres::clientes::contato_numeros;
+            let telefone = match numero_id {
+                Some(numero) => Some(
+                    contato_numeros::travar_escolhido(&mut tx, &ctx, contato_id, numero).await?,
+                ),
+                None => contato_numeros::travar_principal(&mut tx, &ctx, contato_id).await?,
+            };
             if let Some(existente) = repo
                 .buscar_ativo_por_contato(&mut tx, &ctx, contato_id, telefone.as_deref())
                 .await?
@@ -1092,6 +1096,12 @@ impl AtendimentoStore for PgAtendimentoStore {
                     assunto.as_deref(),
                 )
                 .await?;
+            if let (Some(_), Some(telefone)) = (numero_id, telefone.as_deref()) {
+                infrastructure_postgres::atendimentos::atendimentos::gravar_telefone_da_conversa(
+                    &mut tx, &ctx, novo.id, telefone,
+                )
+                .await?;
+            }
             Ok(((novo, false), tx))
         })
         .await

@@ -471,6 +471,9 @@ async fn main() -> anyhow::Result<()> {
     let s_contato_criar = state_clone.clone();
     let s_contato_update = state_clone.clone();
     let s_email_add = state_clone.clone();
+    let s_numero_add = state_clone.clone();
+    let s_numero_upd = state_clone.clone();
+    let s_numero_del = state_clone.clone();
     let s_email_upd = state_clone.clone();
     let s_email_del = state_clone.clone();
     let s_contato_ativo = state_clone.clone();
@@ -1431,6 +1434,36 @@ async fn main() -> anyhow::Result<()> {
             let state = s_contato_update.clone();
             Box::pin(async move {
                 handler_update_contato(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        // F4 (plano 47) — os números do contato.
+        .route("AdicionarNumeroDoContato", move |env| {
+            let state = s_numero_add.clone();
+            Box::pin(async move {
+                handler_adicionar_numero_do_contato(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
+            })
+        })
+        .route("AtualizarNumeroDoContato", move |env| {
+            let state = s_numero_upd.clone();
+            Box::pin(async move {
+                handler_atualizar_numero_do_contato(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
+            })
+        })
+        .route("RemoverNumeroDoContato", move |env| {
+            let state = s_numero_del.clone();
+            Box::pin(async move {
+                handler_remover_numero_do_contato(state.cliente.as_ref(), state.audit.as_ref(), env)
+                    .await
             })
         })
         // F1 (plano 47) — os e-mails do contato.
@@ -3938,6 +3971,7 @@ async fn handler_iniciar_atendimento_manual(
             etapa_inicial_id,
             inteiro("departamento_id"),
             assunto,
+            inteiro("telefone_id").filter(|id| *id > 0),
         )
         .await
     {
@@ -8236,8 +8270,8 @@ async fn handler_update_contato(
         Ok(ports::DesfechoEdicaoContato::TelefoneTravado { atendimentos }) => erro(
             error_core::AppError::Conflict(format!(
                 "este contato já tem {atendimentos} conversa(s) no histórico. \
-                 Trocar o telefone passaria essas mensagens para outra pessoa — \
-                 cadastre o número novo como um contato à parte."
+                 Trocar o telefone passaria essas mensagens para outro número. \
+                 Adicione o número novo em Números."
             )),
             &env,
         ),
@@ -8419,6 +8453,197 @@ async fn handler_remover_email_do_contato(
         contato_id,
         "contato.email_removido",
         vec!["email"],
+        resultado,
+    )
+    .await
+}
+
+/// F4 (plano 47) — a resposta comum das três mudanças de número. A auditoria
+/// leva ids e nomes de campo, nunca o número. O dono de um número repetido vai
+/// em campo próprio, e não na mensagem de erro, que é registrada no log.
+async fn responder_numero_do_contato(
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+    contato_id: i32,
+    evento: &'static str,
+    campos: Vec<&'static str>,
+    resultado: Result<
+        (
+            infrastructure_postgres::clientes::contato_numeros::DesfechoNumero,
+            Vec<infrastructure_postgres::clientes::contato_numeros::NumeroDoContato>,
+        ),
+        infrastructure_postgres::DbError,
+    >,
+) -> Envelope {
+    use infrastructure_postgres::clientes::contato_numeros::DesfechoNumero;
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let conflito = |msg: String| erro(error_core::AppError::Conflict(msg), &env);
+    match resultado {
+        Ok((DesfechoNumero::Feito { numero_id }, numeros)) => {
+            audit
+                .publish(
+                    &env,
+                    evento,
+                    format!("Contato {contato_id}: números alterados"),
+                    serde_json::json!({
+                        "id": contato_id, "numero_id": numero_id, "campos": campos
+                    }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "NumerosDoContatoReply",
+                serde_json::json!({ "numeros": numeros }),
+            )
+        }
+        Ok((
+            DesfechoNumero::DeOutroContato {
+                contato_id: dono,
+                nome,
+            },
+            numeros,
+        )) => ok_reply(
+            &env,
+            "NumerosDoContatoReply",
+            serde_json::json!({
+                "numeros": numeros,
+                "outro_contato_id": dono,
+                "outro_contato_nome": nome,
+            }),
+        ),
+        Ok((DesfechoNumero::NaoEncontrado, _)) => recusa("contato ou número não encontrado"),
+        Ok((DesfechoNumero::AcimaDoTeto, _)) => recusa("o contato já tem o máximo de números (10)"),
+        Ok((DesfechoNumero::NaoReconhecido, _)) => {
+            recusa("este número não foi reconhecido e não pode ser o principal")
+        }
+        Ok((DesfechoNumero::Unico, _)) => {
+            recusa("este é o único número do contato: adicione outro antes de remover")
+        }
+        Ok((DesfechoNumero::Repetido, _)) => conflito("este contato já tem este número".into()),
+        Ok((DesfechoNumero::ComConversa { conversas }, _)) => conflito(format!(
+            "este número tem {conversas} conversa(s) no histórico e não pode ser removido. \
+             Ele pode deixar de ser o principal."
+        )),
+        Err(infrastructure_postgres::DbError::UniqueViolation(_)) => {
+            conflito("este número acabou de ser gravado em outro contato".into())
+        }
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "AdicionarNumeroDoContato", tenant_id = %env.tenant_id))]
+async fn handler_adicionar_numero_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let texto = |chave: &str| payload.get(chave).and_then(|v| v.as_str()).unwrap_or("");
+    let Some(contato_id) = id_do_payload(&payload, "contato_id") else {
+        return recusa("contato não informado");
+    };
+    let telefone = match domain_whatsapp::telefone::canonico(
+        texto("telefone"),
+        domain_whatsapp::telefone::Origem::Digitado,
+    ) {
+        Ok(t) => t,
+        Err(e) => return recusa(&e.to_string()),
+    };
+    let Some(rotulo) = domain_contatos::numero::rotulo(texto("rotulo")) else {
+        return recusa("tipo de número desconhecido");
+    };
+    let principal = payload
+        .get("principal")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .adicionar_numero_do_contato(&ctx, contato_id, telefone, rotulo.to_string(), principal)
+        .await;
+    responder_numero_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.numero_adicionado",
+        vec!["telefone"],
+        resultado,
+    )
+    .await
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "AtualizarNumeroDoContato", tenant_id = %env.tenant_id))]
+async fn handler_atualizar_numero_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let (Some(contato_id), Some(numero_id)) = (
+        id_do_payload(&payload, "contato_id"),
+        id_do_payload(&payload, "numero_id"),
+    ) else {
+        return recusa("contato ou número não informado");
+    };
+    // Campo ausente é "não mexe".
+    let mut campos = Vec::new();
+    let mut rotulo = None;
+    if let Some(bruto) = payload.get("rotulo").and_then(|v| v.as_str()) {
+        let Some(r) = domain_contatos::numero::rotulo(bruto) else {
+            return recusa("tipo de número desconhecido");
+        };
+        rotulo = Some(r.to_string());
+        campos.push("rotulo");
+    }
+    let principal = payload.get("principal").and_then(|v| v.as_bool()) == Some(true);
+    if principal {
+        campos.push("principal");
+    }
+    if campos.is_empty() {
+        return recusa("nada para alterar no número");
+    }
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .atualizar_numero_do_contato(&ctx, contato_id, numero_id, rotulo, principal)
+        .await;
+    responder_numero_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.numero_alterado",
+        campos,
+        resultado,
+    )
+    .await
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "RemoverNumeroDoContato", tenant_id = %env.tenant_id))]
+async fn handler_remover_numero_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let (Some(contato_id), Some(numero_id)) = (
+        id_do_payload(&payload, "contato_id"),
+        id_do_payload(&payload, "numero_id"),
+    ) else {
+        return erro(
+            error_core::AppError::Validation("contato ou número não informado".into()),
+            &env,
+        );
+    };
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .remover_numero_do_contato(&ctx, contato_id, numero_id)
+        .await;
+    responder_numero_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.numero_removido",
+        vec!["telefone"],
         resultado,
     )
     .await
@@ -16633,6 +16858,85 @@ mod tests_atendimento_cliente_unit {
         assert_eq!(resp.kind, MessageKind::Reply as i32);
         let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
         assert_eq!(body["emails"][0]["id"], 3);
+    }
+
+    /// F4: número de outro contato não é erro de log: o dono vai em campo
+    /// próprio, e nada é auditado.
+    #[tokio::test]
+    async fn adicionar_numero_de_outro_contato_diz_de_quem_e() {
+        use infrastructure_postgres::clientes::contato_numeros::DesfechoNumero;
+        let mut store = MockClienteStore::new();
+        store
+            .expect_adicionar_numero_do_contato()
+            .times(1)
+            .withf(|_, id, telefone, rotulo, principal| {
+                *id == 7 && telefone == "5511988887777" && rotulo == "trabalho" && !principal
+            })
+            .returning(|_, _, _, _, _| {
+                Ok((
+                    DesfechoNumero::DeOutroContato {
+                        contato_id: 9,
+                        nome: "Beto Exemplo".into(),
+                    },
+                    vec![],
+                ))
+            });
+        let audit = crate::ports::MockAuditPort::new();
+        let env = envelope_com_payload(
+            "AdicionarNumeroDoContato",
+            serde_json::json!({
+                "contato_id": 7, "telefone": "(11) 98888-7777", "rotulo": "trabalho"
+            }),
+        );
+        let resp = handler_adicionar_numero_do_contato(&store, &audit, env).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["outro_contato_id"], 9);
+        assert_eq!(body["outro_contato_nome"], "Beto Exemplo");
+    }
+
+    /// F4: a trilha do número leva ids e nomes de campo, nunca o número.
+    #[tokio::test]
+    async fn alterar_numero_audita_sem_o_numero() {
+        use infrastructure_postgres::clientes::contato_numeros::{DesfechoNumero, NumeroDoContato};
+        let mut store = MockClienteStore::new();
+        store
+            .expect_atualizar_numero_do_contato()
+            .times(1)
+            .withf(|_, id, numero, rotulo, principal| {
+                (*id, *numero, *principal) == (7, 3, true) && rotulo.is_none()
+            })
+            .returning(|_, _, _, _, _| {
+                Ok((
+                    DesfechoNumero::Feito { numero_id: 3 },
+                    vec![NumeroDoContato {
+                        id: 3,
+                        telefone: "5511988887777".into(),
+                        rotulo: "celular".into(),
+                        principal: true,
+                        tipo: "telefone".into(),
+                        na_lista_branca: false,
+                    }],
+                ))
+            });
+        let mut audit = crate::ports::MockAuditPort::new();
+        audit
+            .expect_publish()
+            .times(1)
+            .withf(|_, evento, _, contexto| {
+                evento == "contato.numero_alterado"
+                    && contexto["numero_id"] == 3
+                    && !contexto.to_string().contains("98888")
+            })
+            .returning(|_, _, _, _| ());
+        let env = envelope_com_payload(
+            "AtualizarNumeroDoContato",
+            serde_json::json!({ "contato_id": 7, "numero_id": 3, "principal": true }),
+        );
+        let resp = handler_atualizar_numero_do_contato(&store, &audit, env).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["numeros"][0]["id"], 3);
     }
 
     /// F1: observação acima do limite é recusada com mensagem, sem ir ao banco.

@@ -18,6 +18,7 @@ use contracts::grpc::queries::{
     AcceptInviteResponse,
     AcceptedTenantUser,
     AdicionarEmailDoContatoRequest,
+    AdicionarNumeroDoContatoRequest,
     AdminListUsersRequest,
     AdminListUsersResponse,
     AdminSetUserActiveRequest,
@@ -35,6 +36,7 @@ use contracts::grpc::queries::{
     AtribuirAtendimentoRequest,
     AtribuirAtendimentoResponse,
     AtualizarEmailDoContatoRequest,
+    AtualizarNumeroDoContatoRequest,
     AtualizarNumeroIgnoradoRequest,
     AuditLogEntry as ProtoAuditLogEntry,
     AuthResponse,
@@ -269,6 +271,7 @@ use contracts::grpc::queries::{
     NotaResponse,
     NumeroDoContato,
     NumeroIgnoradoIdRequest,
+    NumerosDoContatoResponse,
     ObterContatoDoAtendimentoRequest,
     ObterContatoDoAtendimentoResponse,
     OpcaoCampo,
@@ -296,6 +299,7 @@ use contracts::grpc::queries::{
     RemoverEmailDoContatoRequest,
     RemoverMyTreinamentoRequest,
     RemoverNotaRequest,
+    RemoverNumeroDoContatoRequest,
     ResultadoDoEncaminhamento,
     RevokeInviteRequest,
     RevokeInviteResponse,
@@ -2744,6 +2748,29 @@ impl AdminFacade {
         if let Err(e) = publicado {
             tracing::warn!(erro = %e, "falha ao publicar contato.atualizado");
         }
+    }
+
+    /// F4 (plano 47) — encaminha uma mudança nos números do contato e avisa as
+    /// telas abertas quando algo foi gravado: o cartão mostra o número.
+    async fn mudar_numero_do_contato<T>(
+        &self,
+        req: &Request<T>,
+        metodo: &str,
+        contato_id: i32,
+        payload: serde_json::Value,
+    ) -> Result<Response<NumerosDoContatoResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(req, &self.deps.pg, metodo, payload)
+            .await?;
+        let resposta = NumerosDoContatoResponse {
+            numeros: numeros_do_json(&corpo),
+            outro_contato_id: inteiro_do(&corpo, "outro_contato_id"),
+            outro_contato_nome: texto_do(&corpo, "outro_contato_nome"),
+        };
+        if resposta.outro_contato_id == 0 {
+            self.avisar_contato_atualizado(req, contato_id).await;
+        }
+        Ok(Response::new(resposta))
     }
 
     /// F4 — [`Self::encaminhar_tenant`] com as permissões de fluxo do usuário
@@ -6888,6 +6915,68 @@ impl AdminService for AdminFacade {
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
     }
 
+    /// F4 (plano 47) — acrescenta um número ao contato. Número de outro contato
+    /// não grava nada: a resposta diz de quem é.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "AdicionarNumeroDoContato", traceparent)
+    )]
+    async fn adicionar_numero_do_contato(
+        &self,
+        req: Request<AdicionarNumeroDoContatoRequest>,
+    ) -> Result<Response<NumerosDoContatoResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let payload = serde_json::json!({
+            "contato_id": inner.contato_id,
+            "telefone": inner.telefone,
+            "rotulo": inner.rotulo,
+            "principal": inner.principal,
+        });
+        self.mudar_numero_do_contato(&req, "AdicionarNumeroDoContato", inner.contato_id, payload)
+            .await
+    }
+
+    /// F4 — troca o rótulo ou torna o número o principal. Campo ausente não
+    /// viaja: no `data_postgres`, ausente é "não mexe".
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "AtualizarNumeroDoContato", traceparent)
+    )]
+    async fn atualizar_numero_do_contato(
+        &self,
+        req: Request<AtualizarNumeroDoContatoRequest>,
+    ) -> Result<Response<NumerosDoContatoResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let mut payload = serde_json::json!({
+            "contato_id": inner.contato_id,
+            "numero_id": inner.numero_id,
+            "principal": inner.principal,
+        });
+        if let Some(rotulo) = inner.rotulo {
+            payload["rotulo"] = serde_json::Value::String(rotulo);
+        }
+        self.mudar_numero_do_contato(&req, "AtualizarNumeroDoContato", inner.contato_id, payload)
+            .await
+    }
+
+    /// F4 — remove um número sem conversa.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "RemoverNumeroDoContato", traceparent)
+    )]
+    async fn remover_numero_do_contato(
+        &self,
+        req: Request<RemoverNumeroDoContatoRequest>,
+    ) -> Result<Response<NumerosDoContatoResponse>, Status> {
+        let inner = *req.get_ref();
+        let payload = serde_json::json!({
+            "contato_id": inner.contato_id,
+            "numero_id": inner.numero_id,
+        });
+        self.mudar_numero_do_contato(&req, "RemoverNumeroDoContato", inner.contato_id, payload)
+            .await
+    }
+
     /// F1 (plano 47) — acrescenta um e-mail ao contato.
     #[tracing::instrument(
         skip_all,
@@ -11023,6 +11112,7 @@ impl AdminService for AdminFacade {
             "etapa_inicial_id": inner.etapa_inicial_id,
             "departamento_id": inner.departamento_id,
             "assunto": inner.assunto,
+            "telefone_id": inner.telefone_id,
         });
 
         let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
@@ -14762,6 +14852,9 @@ mod tests {
             "UpdateMyCliente" => facade.update_my_cliente(Request::new(UpdateMyClienteRequest::default())).await,
             "DefinirMyClienteAtivo" => facade.definir_my_cliente_ativo(Request::new(DefinirMyClienteAtivoRequest::default())).await,
             "ListMyContatosDoCliente" => facade.list_my_contatos_do_cliente(Request::new(MyClienteIdRequest::default())).await,
+            "AdicionarNumeroDoContato" => facade.adicionar_numero_do_contato(Request::new(AdicionarNumeroDoContatoRequest::default())).await,
+            "AtualizarNumeroDoContato" => facade.atualizar_numero_do_contato(Request::new(AtualizarNumeroDoContatoRequest::default())).await,
+            "RemoverNumeroDoContato" => facade.remover_numero_do_contato(Request::new(RemoverNumeroDoContatoRequest::default())).await,
             "AdicionarEmailDoContato" => facade.adicionar_email_do_contato(Request::new(AdicionarEmailDoContatoRequest::default())).await,
             "AtualizarEmailDoContato" => facade.atualizar_email_do_contato(Request::new(AtualizarEmailDoContatoRequest::default())).await,
             "RemoverEmailDoContato" => facade.remover_email_do_contato(Request::new(RemoverEmailDoContatoRequest::default())).await,

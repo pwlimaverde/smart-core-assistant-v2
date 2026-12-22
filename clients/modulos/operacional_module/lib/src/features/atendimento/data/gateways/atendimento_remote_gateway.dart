@@ -88,6 +88,7 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
     required int etapaInicialId,
     int? departamentoId,
     String? assunto,
+    int? numeroId,
   }) async {
     final r = await _client.iniciarAtendimentoManual(
       proto.IniciarAtendimentoManualRequest(
@@ -96,6 +97,7 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
         etapaInicialId: etapaInicialId,
         departamentoId: departamentoId,
         assunto: assunto,
+        telefoneId: numeroId,
       ),
     );
     return AtendimentoIniciado(

@@ -13,7 +13,7 @@ import '../features/contatos/domain/usecases/contatos_usecases.dart';
 /// dois corre nesta direção — é o app do tenant que compõe os dois.
 ///
 /// A tradução para [ContatoParaAtendimento] é de propósito: o quadro precisa de
-/// três campos para desenhar uma lista de escolha, e não do cadastro inteiro.
+/// poucos campos para desenhar uma lista de escolha, e não do cadastro inteiro.
 Future<List<ContatoParaAtendimento>> buscarContatosDoTenant(
   String termo,
 ) async {
@@ -35,6 +35,11 @@ Future<List<ContatoParaAtendimento>> buscarContatosDoTenant(
                   ? c.nomeContato
                   : c.nomePerfilWhatsapp,
               telefone: c.telefone,
+              numeros: [
+                for (final n in c.numeros)
+                  if (n.id > 0 && n.reconhecido)
+                    NumeroParaAtendimento(id: n.id, telefone: n.telefone),
+              ],
             ),
           )
           .toList(),

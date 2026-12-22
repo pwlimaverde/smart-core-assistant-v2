@@ -36,17 +36,7 @@ Contato _contato(proto.MyContato c) => Contato(
       : _emails(c.emails),
   numeros: c.numeros.isEmpty && c.telefone.isNotEmpty
       ? [NumeroDeContato(id: 0, telefone: c.telefone, principal: true)]
-      : [
-          for (final n in c.numeros)
-            NumeroDeContato(
-              id: n.id,
-              telefone: n.telefone,
-              rotulo: n.rotulo,
-              principal: n.principal,
-              tipo: n.tipo,
-              naListaBranca: n.naListaBranca,
-            ),
-        ],
+      : _numeros(c.numeros),
   empresas: _empresas(c.empresas),
 );
 
@@ -65,6 +55,18 @@ List<EmailDeContato> _emails(Iterable<proto.EmailDoContato> emails) => [
       rotulo: e.rotulo,
       principal: e.principal,
       pelaIa: e.pelaIa,
+    ),
+];
+
+List<NumeroDeContato> _numeros(Iterable<proto.NumeroDoContato> numeros) => [
+  for (final n in numeros)
+    NumeroDeContato(
+      id: n.id,
+      telefone: n.telefone,
+      rotulo: n.rotulo,
+      principal: n.principal,
+      tipo: n.tipo,
+      naListaBranca: n.naListaBranca,
     ),
 ];
 
@@ -198,6 +200,60 @@ final class RemoverEmailDatasource
       ),
     );
     return _emails(resp.emails);
+  }
+}
+
+/// O servidor não gravou: o número é de outro contato.
+final class NumeroJaCadastrado implements Exception {
+  final int contatoId;
+  final String nome;
+
+  const NumeroJaCadastrado({required this.contatoId, required this.nome});
+}
+
+/// F4 (plano 47) — acrescenta, altera ou remove um número; devolve a lista como
+/// ficou.
+final class AlterarNumeroDatasource
+    implements Datasource<List<NumeroDeContato>, AlterarNumeroParameters> {
+  final proto.AdminServiceClient _client;
+
+  const AlterarNumeroDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<NumeroDeContato>> call(AlterarNumeroParameters parameters) async {
+    final resp = switch (parameters.acao) {
+      AcaoNoNumero.adicionar => await _client.adicionarNumeroDoContato(
+        proto.AdicionarNumeroDoContatoRequest(
+          contatoId: parameters.contatoId,
+          telefone: parameters.telefone,
+          rotulo: parameters.rotulo,
+          principal: parameters.principal,
+        ),
+      ),
+      AcaoNoNumero.alterar => await _client.atualizarNumeroDoContato(
+        proto.AtualizarNumeroDoContatoRequest(
+          contatoId: parameters.contatoId,
+          numeroId: parameters.numeroId,
+          rotulo: parameters.rotulo,
+          principal: parameters.principal,
+        ),
+      ),
+      AcaoNoNumero.remover => await _client.removerNumeroDoContato(
+        proto.RemoverNumeroDoContatoRequest(
+          contatoId: parameters.contatoId,
+          numeroId: parameters.numeroId,
+        ),
+      ),
+    };
+    if (resp.outroContatoId != 0) {
+      throw NumeroJaCadastrado(
+        contatoId: resp.outroContatoId,
+        nome: resp.outroContatoNome,
+      );
+    }
+    return _numeros(resp.numeros);
   }
 }
 

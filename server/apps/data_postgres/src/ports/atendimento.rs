@@ -563,6 +563,7 @@ pub trait AtendimentoStore: Send + Sync {
         etapa_inicial_id: i32,
         departamento_id: Option<i32>,
         assunto: Option<String>,
+        numero_id: Option<i32>,
     ) -> Result<(Atendimento, bool), DbError>;
 
     /// C3 — quantas conversas o tenant abriu hoje sem trocar mensagem.

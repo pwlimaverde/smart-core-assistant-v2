@@ -135,6 +135,32 @@ final class RemoverEmailUsecase
       _inesperado('remover e-mail do contato', e, s);
 }
 
+/// F4 (plano 47) — acrescenta, altera ou remove um número.
+final class AlterarNumeroUsecase
+    extends
+        UsecaseBaseCallData<
+          List<NumeroDeContato>,
+          List<NumeroDeContato>,
+          AlterarNumeroParameters,
+          ContatosError
+        > {
+  const AlterarNumeroUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<NumeroDeContato>,
+    List<NumeroDeContato>,
+    AlterarNumeroParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('alterar número do contato', e, s);
+}
+
 final class AlterarEmpresaUsecase
     extends
         UsecaseBaseCallData<

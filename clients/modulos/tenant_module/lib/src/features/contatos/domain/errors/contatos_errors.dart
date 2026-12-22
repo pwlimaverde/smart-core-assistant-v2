@@ -45,6 +45,20 @@ final class ContatoInvalido extends ContatosError with ValidationFailure {
     : super(doServidor ?? 'Confira os dados do contato e tente de novo.');
 }
 
+/// F4 (plano 47) — o número já é de outro contato. Diz de quem, para a pessoa
+/// saber onde procurar.
+final class NumeroDeOutroContato extends ContatosError with ValidationFailure {
+  final int contatoId;
+  final String nome;
+
+  const NumeroDeOutroContato({required this.contatoId, required this.nome})
+    : super(
+        nome == ''
+            ? 'Este número já é de outro contato.'
+            : 'Este número já é de $nome.',
+      );
+}
+
 final class ContatoNaoEncontrado extends ContatosError {
   const ContatoNaoEncontrado()
     : super('Este contato não existe mais. Recarregue a lista.');

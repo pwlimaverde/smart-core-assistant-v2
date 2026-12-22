@@ -986,3 +986,175 @@ async fn test_mensagem_so_com_lid() {
 
     tx.rollback().await.unwrap();
 }
+
+/// F4a — os números do contato pela tela: repetido nas duas formas do celular,
+/// de outro contato, principal sem mudar o destino das conversas, remoção só
+/// sem conversa, teto e isolamento entre empresas usuárias.
+#[tokio::test]
+async fn test_numeros_do_contato_pela_tela() {
+    use infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem;
+    use infrastructure_postgres::atendimentos::mensagens::resolver_destino_do_atendimento;
+    use infrastructure_postgres::clientes::contato_numeros::{self as numeros, DesfechoNumero};
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F4a").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let (a, b) = ("5511988880001", "5511977770002");
+    let ana = repo.salvar(&mut tx, &ctx, a, Some("Ana")).await.unwrap().id;
+    let beto = repo
+        .salvar(&mut tx, &ctx, "5511966660003", Some("Beto"))
+        .await
+        .unwrap()
+        .id;
+    let con = conexao_de(&mut tx, &ctx, a, ana).await;
+    let conversa = conversa_da_mensagem(&mut tx, &ctx, a, None, None)
+        .await
+        .unwrap()
+        .atendimento
+        .id;
+
+    let DesfechoNumero::Feito { numero_id: segundo } =
+        numeros::adicionar(&mut tx, &ctx, ana, b, "trabalho", false)
+            .await
+            .unwrap()
+    else {
+        panic!("o segundo número entra");
+    };
+    // O mesmo celular sem o nono dígito já é dela; o do Beto é do Beto.
+    assert_eq!(
+        numeros::adicionar(&mut tx, &ctx, ana, "551177770002", "casa", false)
+            .await
+            .unwrap(),
+        DesfechoNumero::Repetido
+    );
+    assert_eq!(
+        numeros::adicionar(&mut tx, &ctx, ana, "551166660003", "casa", true)
+            .await
+            .unwrap(),
+        DesfechoNumero::DeOutroContato {
+            contato_id: beto,
+            nome: "Beto".into()
+        }
+    );
+
+    // Trocar o principal: o espelho acompanha, a conversa continua no número dela.
+    sqlx::query("UPDATE oraculo_atendimento SET telefone_conversa = NULL WHERE id = $1")
+        .bind(conversa)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    numeros::atualizar(&mut tx, &ctx, ana, segundo, Some("casa"), true)
+        .await
+        .unwrap();
+    let lista = numeros::listar(&mut tx, &ctx, ana).await.unwrap();
+    assert_eq!(
+        (
+            lista[0].telefone.as_str(),
+            lista[0].rotulo.as_str(),
+            lista[0].principal
+        ),
+        (b, "casa", true)
+    );
+    assert!(!lista[1].principal);
+    let coluna: String = sqlx::query_scalar("SELECT telefone FROM oraculo_contato WHERE id = $1")
+        .bind(ana)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(coluna, b);
+    assert_eq!(
+        resolver_destino_do_atendimento(&mut tx, &ctx, conversa)
+            .await
+            .unwrap(),
+        Some((con as i64, a.to_string()))
+    );
+
+    // Com conversa não sai; sem conversa sai, e o outro assume.
+    let primeiro = lista[1].id;
+    assert_eq!(
+        numeros::remover(&mut tx, &ctx, ana, primeiro)
+            .await
+            .unwrap(),
+        DesfechoNumero::ComConversa { conversas: 1 }
+    );
+    assert!(matches!(
+        numeros::remover(&mut tx, &ctx, ana, segundo).await.unwrap(),
+        DesfechoNumero::Feito { .. }
+    ));
+    let lista = numeros::listar(&mut tx, &ctx, ana).await.unwrap();
+    assert_eq!(lista.len(), 1);
+    assert!(lista[0].principal && lista[0].telefone == a);
+    // O número removido fica livre, e o último não sai.
+    let do_beto = numeros::listar(&mut tx, &ctx, beto).await.unwrap()[0].id;
+    assert_eq!(
+        numeros::remover(&mut tx, &ctx, beto, do_beto)
+            .await
+            .unwrap(),
+        DesfechoNumero::Unico
+    );
+    assert!(matches!(
+        numeros::adicionar(&mut tx, &ctx, beto, b, "celular", false)
+            .await
+            .unwrap(),
+        DesfechoNumero::Feito { .. }
+    ));
+
+    // Só o identificador do WhatsApp: o telefone informado vira o principal, e
+    // o identificador não pode voltar a ser.
+    let lid = "82506422431828";
+    let so_lid = conversa_da_mensagem(&mut tx, &ctx, lid, Some(lid), None)
+        .await
+        .unwrap()
+        .contato_id;
+    numeros::adicionar(&mut tx, &ctx, so_lid, "5511955550004", "celular", false)
+        .await
+        .unwrap();
+    let lista = numeros::listar(&mut tx, &ctx, so_lid).await.unwrap();
+    assert_eq!(lista[0].telefone, "5511955550004");
+    assert_eq!(
+        numeros::atualizar(&mut tx, &ctx, so_lid, lista[1].id, None, true)
+            .await
+            .unwrap(),
+        DesfechoNumero::NaoReconhecido
+    );
+
+    // Teto.
+    for i in 0..9 {
+        let t = format!("551133330{i:03}");
+        assert!(matches!(
+            numeros::adicionar(&mut tx, &ctx, ana, &t, "outro", false)
+                .await
+                .unwrap(),
+            DesfechoNumero::Feito { .. }
+        ));
+    }
+    assert_eq!(
+        numeros::adicionar(&mut tx, &ctx, ana, "551133330999", "outro", false)
+            .await
+            .unwrap(),
+        DesfechoNumero::AcimaDoTeto
+    );
+
+    // Outra empresa usuária não vê nem muda, e o mesmo número é livre para ela.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F4a B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert!(numeros::listar(&mut tx, &ctx_b, ana)
+        .await
+        .unwrap()
+        .is_empty());
+    for r in [
+        numeros::adicionar(&mut tx, &ctx_b, ana, a, "outro", true).await,
+        numeros::atualizar(&mut tx, &ctx_b, ana, primeiro, Some("casa"), true).await,
+        numeros::remover(&mut tx, &ctx_b, ana, primeiro).await,
+    ] {
+        assert_eq!(r.unwrap(), DesfechoNumero::NaoEncontrado);
+    }
+    assert!(numeros::travar_escolhido(&mut tx, &ctx_b, ana, primeiro)
+        .await
+        .is_err());
+
+    tx.rollback().await.unwrap();
+}

@@ -46,6 +46,9 @@ class _DialogoState extends State<_Dialogo> {
   Timer? _debounce;
   List<ContatoParaAtendimento> _achados = const [];
   ContatoParaAtendimento? _escolhido;
+
+  /// F4 (plano 47) — `null` = o principal.
+  int? _numeroId;
   int? _fluxoId;
   int? _etapaId;
   bool _procurando = false;
@@ -126,6 +129,7 @@ class _DialogoState extends State<_Dialogo> {
         fluxoId: _fluxoId!,
         etapaInicialId: _etapaId!,
         assunto: _assunto.text.trim().isEmpty ? null : _assunto.text.trim(),
+        numeroId: _numeroId ?? _escolhido!.numeros.firstOrNull?.id,
       ),
     );
 
@@ -226,11 +230,23 @@ class _DialogoState extends State<_Dialogo> {
                           subtitle: Text(contato.telefone),
                           onTap: () => setState(() {
                             _escolhido = contato;
+                            _numeroId = null;
                             _achados = const [];
                           }),
                         ),
                     ],
                   ),
+                ),
+              if (_escolhido case final c? when c.numeros.length > 1)
+                DropdownButtonFormField<int>(
+                  key: ValueKey('numero-do-contato-${c.id}'),
+                  initialValue: c.numeros.first.id,
+                  decoration: const InputDecoration(labelText: 'Falar pelo'),
+                  items: [
+                    for (final n in c.numeros)
+                      DropdownMenuItem(value: n.id, child: Text(n.telefone)),
+                  ],
+                  onChanged: (v) => setState(() => _numeroId = v),
                 ),
               const SizedBox(height: AppSpacing.md),
               // O quadro é o que está aberto, e não uma escolha: as colunas

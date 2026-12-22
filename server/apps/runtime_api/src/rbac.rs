@@ -138,6 +138,9 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("CreateContato", &["clientes:write"]),
     ("UpdateContato", &["clientes:write"]),
     // F1 (plano 47) — os e-mails são parte do cadastro.
+    ("AdicionarNumeroDoContato", &["clientes:write"]),
+    ("AtualizarNumeroDoContato", &["clientes:write"]),
+    ("RemoverNumeroDoContato", &["clientes:write"]),
     ("AdicionarEmailDoContato", &["clientes:write"]),
     ("AtualizarEmailDoContato", &["clientes:write"]),
     ("RemoverEmailDoContato", &["clientes:write"]),

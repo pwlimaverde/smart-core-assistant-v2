@@ -59,6 +59,7 @@ abstract interface class AtendimentoGateway {
     required int etapaInicialId,
     int? departamentoId,
     String? assunto,
+    int? numeroId,
   });
 
   /// N9 E13 — preenche (ou apaga) um campo do cartão nesta conversa.

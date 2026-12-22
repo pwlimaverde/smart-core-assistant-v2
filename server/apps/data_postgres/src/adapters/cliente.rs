@@ -8,6 +8,7 @@ use domain_contatos::cursor::CursorDaLista;
 use infrastructure_postgres::clientes::contato_emails::{
     self, DesfechoEmail, EdicaoEmail, EmailDoContato,
 };
+use infrastructure_postgres::clientes::contato_numeros::{self, DesfechoNumero, NumeroDoContato};
 use infrastructure_postgres::clientes::contatos::{
     Contato, ContatoDaLista, ContatoRepository, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
     PostgresContatoRepository,
@@ -372,6 +373,69 @@ impl ClienteStore for PgClienteStore {
         run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
             let desfecho = contato_emails::remover(&mut tx, &ctx, contato_id, email_id).await?;
             let lista = contato_emails::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+    async fn adicionar_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        telefone: String,
+        rotulo: String,
+        principal: bool,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho = contato_numeros::adicionar(
+                &mut tx, &ctx, contato_id, &telefone, &rotulo, principal,
+            )
+            .await?;
+            let lista = contato_numeros::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id, numero_id = numero_id))]
+    async fn atualizar_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        numero_id: i32,
+        rotulo: Option<String>,
+        principal: bool,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho = contato_numeros::atualizar(
+                &mut tx,
+                &ctx,
+                contato_id,
+                numero_id,
+                rotulo.as_deref(),
+                principal,
+            )
+            .await?;
+            let lista = contato_numeros::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id, numero_id = numero_id))]
+    async fn remover_numero_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        numero_id: i32,
+    ) -> Result<(DesfechoNumero, Vec<NumeroDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho = contato_numeros::remover(&mut tx, &ctx, contato_id, numero_id).await?;
+            let lista = contato_numeros::listar(&mut tx, &ctx, contato_id).await?;
             Ok(((desfecho, lista), tx))
         })
         .await

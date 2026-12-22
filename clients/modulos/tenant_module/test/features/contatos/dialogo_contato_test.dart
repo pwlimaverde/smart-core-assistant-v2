@@ -25,6 +25,9 @@ void main() {
     registerFallbackValue(proto.AdicionarEmailDoContatoRequest());
     registerFallbackValue(proto.AtualizarEmailDoContatoRequest());
     registerFallbackValue(proto.RemoverEmailDoContatoRequest());
+    registerFallbackValue(proto.AdicionarNumeroDoContatoRequest());
+    registerFallbackValue(proto.AtualizarNumeroDoContatoRequest());
+    registerFallbackValue(proto.RemoverNumeroDoContatoRequest());
     registerFallbackValue(proto.DefinirEmpresaPrincipalRequest());
     registerFallbackValue(proto.VincularMyContatoClienteRequest());
     registerFallbackValue(proto.ListarClientesDoContatoRequest());
@@ -88,6 +91,11 @@ void main() {
     removerEmail: RemoverEmailUsecase(
       repository: RemoverEmailRepository(
         datasource: RemoverEmailDatasource(client: client),
+      ),
+    ),
+    alterarNumero: AlterarNumeroUsecase(
+      repository: AlterarNumeroRepository(
+        datasource: AlterarNumeroDatasource(client: client),
       ),
     ),
     alterarEmpresa: AlterarEmpresaUsecase(
@@ -246,9 +254,8 @@ void main() {
   testWidgets('editar só o nome não manda telefone nenhum', (tester) async {
     // Reenviar o número atual faria a recusa por histórico aparecer em toda
     // edição de nome.
-    when(
-      () => client.updateMyContato(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(() => client.updateMyContato(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
     await tester.enterText(campo('nome'), 'Maria Souza');
@@ -267,9 +274,8 @@ void main() {
   });
 
   testWidgets('apagar a observação manda o campo em branco', (tester) async {
-    when(
-      () => client.updateMyContato(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(() => client.updateMyContato(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     final mudou = await montar(
       tester,
       editando: contato(cargo: 'Compras', observacoes: 'Prefere e-mail'),
@@ -354,9 +360,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.definirEmpresaPrincipal(captureAny()),
-              ).captured.single
+          verify(() => client.definirEmpresaPrincipal(captureAny()))
+                  .captured
+                  .single
               as proto.DefinirEmpresaPrincipalRequest;
       expect(enviado.clienteId, 6);
       // Sem marca na resposta, a primeira da lista é a principal.
@@ -378,9 +384,8 @@ void main() {
       when(
         () => client.vincularMyContatoCliente(any()),
       ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
-      when(
-        () => client.listarClientesDoContato(any()),
-      ).thenAnswer((_) => respostaGrpc(lista([(6, 'Papelaria Lua')])));
+      when(() => client.listarClientesDoContato(any()))
+          .thenAnswer((_) => respostaGrpc(lista([(6, 'Papelaria Lua')])));
       await montar(tester, editando: contato(empresas: duas));
 
       await tester.tap(find.byKey(const ValueKey('menu-empresa-5')));
@@ -389,9 +394,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.vincularMyContatoCliente(captureAny()),
-              ).captured.single
+          verify(() => client.vincularMyContatoCliente(captureAny()))
+                  .captured
+                  .single
               as proto.VincularMyContatoClienteRequest;
       expect(enviado.clienteId, 5);
       expect(enviado.vincular, isFalse);
@@ -465,9 +470,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.atualizarEmailDoContato(captureAny()),
-              ).captured.single
+          verify(() => client.atualizarEmailDoContato(captureAny()))
+                  .captured
+                  .single
               as proto.AtualizarEmailDoContatoRequest;
       expect(enviado.emailId, 2);
       expect(enviado.principal, isTrue);
@@ -491,10 +496,131 @@ void main() {
     });
   });
 
+  group('números', () {
+    const dois = [
+      NumeroDeContato(id: 1, telefone: '5511988880001', principal: true),
+      NumeroDeContato(id: 2, telefone: '5511977770002', rotulo: 'trabalho'),
+    ];
+
+    proto.NumerosDoContatoResponse lista(List<(int, String, bool)> itens) =>
+        proto.NumerosDoContatoResponse(
+          numeros: [
+            for (final (id, telefone, principal) in itens)
+              proto.NumeroDoContato(
+                id: id,
+                telefone: telefone,
+                rotulo: 'celular',
+                principal: principal,
+                tipo: 'telefone',
+              ),
+          ],
+        );
+
+    testWidgets('adicionar grava na hora e mostra a lista do servidor', (
+      tester,
+    ) async {
+      when(() => client.adicionarNumeroDoContato(any())).thenAnswer(
+        (_) => respostaGrpc(
+          lista([(1, '5511988880001', true), (9, '5511966660003', false)]),
+        ),
+      );
+      final mudou = await montar(tester, editando: contato(numeros: dois));
+      expect(campo('telefone'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('adicionar-numero')));
+      await tester.pumpAndSettle();
+      await tester.enterText(campo('novo-numero'), '11 96666-0003');
+      await tester.tap(find.byKey(const ValueKey('confirmar-numero')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('numero-9')), findsOneWidget);
+      expect(mudou(), isFalse);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(mudou(), isTrue);
+    });
+
+    testWidgets('número de outro contato diz de quem é', (tester) async {
+      when(() => client.adicionarNumeroDoContato(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.NumerosDoContatoResponse(
+            outroContatoId: 9,
+            outroContatoNome: 'Beto Exemplo',
+          ),
+        ),
+      );
+      await montar(tester, editando: contato(numeros: dois));
+
+      await tester.tap(find.byKey(const ValueKey('adicionar-numero')));
+      await tester.pumpAndSettle();
+      await tester.enterText(campo('novo-numero'), '11 96666-0003');
+      await tester.tap(find.byKey(const ValueKey('confirmar-numero')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Beto Exemplo'), findsOneWidget);
+      expect(find.byKey(const ValueKey('numero-2')), findsOneWidget);
+    });
+
+    testWidgets('tornar principal manda só isso', (tester) async {
+      when(() => client.atualizarNumeroDoContato(any())).thenAnswer(
+        (_) => respostaGrpc(
+          lista([(2, '5511977770002', true), (1, '5511988880001', false)]),
+        ),
+      );
+      await montar(tester, editando: contato(numeros: dois));
+
+      await tester.tap(find.byKey(const ValueKey('menu-numero-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tornar principal'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(() => client.atualizarNumeroDoContato(captureAny()))
+                  .captured
+                  .single
+              as proto.AtualizarNumeroDoContatoRequest;
+      expect(enviado.numeroId, 2);
+      expect(enviado.principal, isTrue);
+      expect(enviado.hasRotulo(), isFalse);
+    });
+
+    testWidgets('número não reconhecido pede o número certo', (tester) async {
+      when(() => client.adicionarNumeroDoContato(any()))
+          .thenAnswer((_) => respostaGrpc(lista([(5, '5511955550004', true)])));
+      await montar(
+        tester,
+        editando: contato(
+          telefone: '82506422431828',
+          numeros: const [
+            NumeroDeContato(
+              id: 4,
+              telefone: '82506422431828',
+              principal: true,
+              tipo: 'lid',
+            ),
+          ],
+        ),
+      );
+      expect(find.text('Número não reconhecido'), findsOneWidget);
+
+      await tester.tap(find.text('Informar o número'));
+      await tester.pumpAndSettle();
+      await tester.enterText(campo('novo-numero'), '11 95555-0004');
+      await tester.tap(find.byKey(const ValueKey('confirmar-numero')));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(() => client.adicionarNumeroDoContato(captureAny()))
+                  .captured
+                  .single
+              as proto.AdicionarNumeroDoContatoRequest;
+      expect(enviado.principal, isTrue);
+    });
+  });
+
   testWidgets('mudar o número manda o número novo', (tester) async {
-    when(
-      () => client.updateMyContato(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    when(() => client.updateMyContato(any()))
+        .thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
     await tester.enterText(campo('telefone'), '11888887777');
@@ -586,9 +712,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final enviado =
-          verify(
-                () => client.definirMyContatoAtivo(captureAny()),
-              ).captured.single
+          verify(() => client.definirMyContatoAtivo(captureAny()))
+                  .captured
+                  .single
               as proto.DefinirMyContatoAtivoRequest;
       expect(enviado.id, 1);
       expect(enviado.ativo, isFalse);
