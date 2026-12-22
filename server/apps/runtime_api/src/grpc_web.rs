@@ -1270,6 +1270,20 @@ async fn resolver_flow_permissions_web(
     crate::flow_permissions::resolver(deps, tenant_id, user_id, traceparent).await
 }
 
+/// Tira o rótulo que o `Display` do `AppError` põe na frente da mensagem: ele
+/// serve ao log, e na tela sairia "Erro de validação: O arquivo não está…".
+fn sem_rotulo_do_erro(mensagem: String) -> String {
+    [
+        "Erro de validação: ",
+        "Limite de requisições excedido: ",
+        "Conflito de estado: ",
+    ]
+    .iter()
+    .find_map(|rotulo| mensagem.strip_prefix(rotulo))
+    .map(str::to_string)
+    .unwrap_or(mensagem)
+}
+
 /// Converte o `ErrorEnvelope` devolvido pelo serviço interno num `Status` gRPC
 /// coerente para o cliente (N3): permissão insuficiente vira PERMISSION_DENIED
 /// (antes tudo achatava em `internal`, e uma negação de RBAC parecia erro 500).
@@ -1280,9 +1294,11 @@ fn status_do_erro_interno(err: Option<contracts::ErrorEnvelope>) -> Status {
     match err.code.as_str() {
         "AUTH_INSUFFICIENT_SCOPE" => Status::permission_denied("errors.auth.forbidden"),
         "DB_RECORD_NOT_FOUND" => Status::not_found(err.message),
-        "VALIDATION_FAILED" => Status::invalid_argument(err.message),
-        "CONFLICT" | "DB_CONSTRAINT_VIOLATION" => Status::failed_precondition(err.message),
-        "RATE_LIMIT_EXCEEDED" => Status::resource_exhausted(err.message),
+        "VALIDATION_FAILED" => Status::invalid_argument(sem_rotulo_do_erro(err.message)),
+        "CONFLICT" | "DB_CONSTRAINT_VIOLATION" => {
+            Status::failed_precondition(sem_rotulo_do_erro(err.message))
+        }
+        "RATE_LIMIT_EXCEEDED" => Status::resource_exhausted(sem_rotulo_do_erro(err.message)),
         // O texto do serviço interno pode citar SQL ou endereço: fica no log de
         // quem falhou (`error_core::registrar_no_rpc`), nunca na resposta.
         _ => Status::internal("Erro no serviço interno"),
@@ -1317,7 +1333,9 @@ async fn conferir_midia_no_storage(
     if inspecao.kind == MessageKind::Error as i32 {
         let err = inspecao.error.unwrap_or_default();
         if err.code == "VALIDATION_FAILED" {
-            return Err(Status::failed_precondition(err.message));
+            return Err(Status::failed_precondition(sem_rotulo_do_erro(
+                err.message,
+            )));
         }
         // Sem o texto do storage na resposta: pode carregar a chave do objeto.
         tracing::warn!(error_code = %err.code, "conferência da mídia falhou no storage");
@@ -13994,6 +14012,21 @@ mod tests {
         );
         assert_eq!(mk("RATE_LIMIT_EXCEEDED"), tonic::Code::ResourceExhausted);
         assert_eq!(mk("QUALQUER_OUTRO"), tonic::Code::Internal);
+    }
+
+    /// O rótulo do `Display` é do log: a tela mostra só o motivo. Usa o
+    /// `AppError` de verdade, para o teste quebrar se o rótulo mudar.
+    #[test]
+    fn status_do_erro_interno_entrega_o_motivo_sem_o_rotulo() {
+        use error_core::AppError;
+        for erro in [
+            AppError::Validation("motivo".into()),
+            AppError::RateLimit("motivo".into()),
+            AppError::Conflict("motivo".into()),
+        ] {
+            let status = status_do_erro_interno(Some(erro.to_error_envelope("", "teste")));
+            assert_eq!(status.message(), "motivo", "{erro:?}");
+        }
     }
 
     /// Falha de infraestrutura não leva o texto do banco para o cliente.
