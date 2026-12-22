@@ -107,8 +107,15 @@ impl RefreshTokenStore {
             tracing::debug!("refresh token inexistente, expirado ou já revogado");
             return Err(RedisError::NotFound);
         };
-        let registro: RegistroRefresh = serde_json::from_str(&serializado)?;
+        self.recusar_reuso(serde_json::from_str(&serializado)?)
+            .await
+    }
 
+    /// Devolve o registro se o token ainda não foi gasto; se foi, revoga a família.
+    async fn recusar_reuso(
+        &mut self,
+        registro: RegistroRefresh,
+    ) -> Result<RegistroRefresh, RedisError> {
         if registro.rotacionado {
             // Evento de segurança: reuso de token rotacionado indica possível roubo.
             tracing::warn!(
@@ -136,19 +143,27 @@ impl RefreshTokenStore {
     ) -> Result<RegistroRefresh, RedisError> {
         let registro = self.inspecionar(token_hash).await?;
 
-        // Marca como rotacionado preservando o TTL restante (KEEPTTL, Redis 6+),
-        // para que um reuso futuro seja detectável até a expiração natural.
+        // Marca como rotacionado preservando o TTL restante (KEEPTTL), para que um
+        // reuso futuro seja detectável até a expiração natural. O `GET` devolve o
+        // valor anterior na mesma operação: entre duas renovações simultâneas do
+        // mesmo token, só uma o encontra por gastar. O `XX` impede recriar, sem
+        // TTL, um token revogado desde a leitura.
         let mut atualizado = registro.clone();
         atualizado.rotacionado = true;
         let valor_atualizado = serde_json::to_string(&atualizado)?;
-        let _: () = redis::cmd("SET")
+        let anterior: Option<String> = redis::cmd("SET")
             .arg(keys::chave_refresh(token_hash))
             .arg(valor_atualizado)
+            .arg("XX")
+            .arg("GET")
             .arg("KEEPTTL")
             .query_async(&mut self.con)
             .await?;
-
-        Ok(registro)
+        let Some(anterior) = anterior else {
+            tracing::debug!("refresh token revogado durante a rotação");
+            return Err(RedisError::NotFound);
+        };
+        self.recusar_reuso(serde_json::from_str(&anterior)?).await
     }
 
     /// Revoga um refresh token específico (remove o registro).

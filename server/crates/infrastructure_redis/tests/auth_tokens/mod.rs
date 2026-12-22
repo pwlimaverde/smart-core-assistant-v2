@@ -111,6 +111,33 @@ async fn test_inspecionar_nao_gasta_o_token() {
     store.validar_e_rotacionar("hash-i").await.unwrap();
 }
 
+/// Duas renovações simultâneas do mesmo token: no máximo uma passa.
+#[tokio::test]
+async fn test_rotacao_simultanea_gasta_o_token_uma_vez_so() {
+    let con = conexao_limpa().await;
+    let mut store = RefreshTokenStore::new(con.clone());
+    store
+        .armazenar("hash-s", 3, None, "fam-s", 3600)
+        .await
+        .unwrap();
+
+    let tarefas: Vec<_> = (0..8)
+        .map(|_| {
+            let mut store = RefreshTokenStore::new(con.clone());
+            tokio::spawn(async move { store.validar_e_rotacionar("hash-s").await.is_ok() })
+        })
+        .collect();
+    let mut aceitas = 0;
+    for tarefa in tarefas {
+        aceitas += usize::from(tarefa.await.unwrap());
+    }
+
+    assert_eq!(aceitas, 1);
+    // As demais foram reuso: a família caiu e o token não voltou sem TTL.
+    let err = store.inspecionar("hash-s").await.unwrap_err();
+    assert!(matches!(err, RedisError::NotFound), "{err:?}");
+}
+
 /// A leitura também detecta reuso: um token gastado derruba a família na hora.
 #[tokio::test]
 async fn test_inspecionar_token_gastado_revoga_a_familia() {
