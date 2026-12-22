@@ -4,8 +4,12 @@
 use async_trait::async_trait;
 use sqlx::PgPool;
 
+use domain_contatos::cursor::CursorDaLista;
+use infrastructure_postgres::clientes::contato_emails::{
+    self, DesfechoEmail, EdicaoEmail, EmailDoContato,
+};
 use infrastructure_postgres::clientes::contatos::{
-    Contato, ContatoDaLista, ContatoRepository, DesfechoIaLote, EdicaoContato,
+    Contato, ContatoDaLista, ContatoRepository, DesfechoIaLote, EdicaoContato, PaginaDeContatos,
     PostgresContatoRepository,
 };
 use infrastructure_postgres::{run_in_tenant_transaction, DbError, RequestContext};
@@ -243,8 +247,8 @@ impl ClienteStore for PgClienteStore {
         ctx: &RequestContext,
         busca: Option<String>,
         limite: i64,
-    ) -> Result<Vec<ContatoDaLista>, DbError> {
-        let repo = PostgresContatoRepository;
+        cursor: Option<CursorDaLista>,
+    ) -> Result<PaginaDeContatos, DbError> {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         // Teto defensivo: a lista cresce sem limite com o uso, e um cliente que
@@ -252,10 +256,86 @@ impl ClienteStore for PgClienteStore {
         let limite = limite.clamp(1, 200);
 
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let itens = repo
-                .listar_por_tenant(&mut tx, &ctx, busca.as_deref(), limite)
-                .await?;
-            Ok((itens, tx))
+            let pagina = infrastructure_postgres::clientes::contatos::listar_pagina(
+                &mut tx,
+                &ctx,
+                busca.as_deref(),
+                limite,
+                cursor.as_ref(),
+            )
+            .await?;
+            Ok((pagina, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+    async fn obter_contato_da_lista(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+    ) -> Result<Option<ContatoDaLista>, DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let achado = infrastructure_postgres::clientes::contatos::obter_da_lista(
+                &mut tx, &ctx, contato_id,
+            )
+            .await?;
+            Ok((achado, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+    async fn adicionar_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email: String,
+        rotulo: String,
+        principal: bool,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho =
+                contato_emails::adicionar(&mut tx, &ctx, contato_id, &email, &rotulo, principal)
+                    .await?;
+            let lista = contato_emails::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id, email_id = email_id))]
+    async fn atualizar_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email_id: i32,
+        edicao: EdicaoEmail,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho =
+                contato_emails::atualizar(&mut tx, &ctx, contato_id, email_id, &edicao).await?;
+            let lista = contato_emails::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id, email_id = email_id))]
+    async fn remover_email_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        email_id: i32,
+    ) -> Result<(DesfechoEmail, Vec<EmailDoContato>), DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let desfecho = contato_emails::remover(&mut tx, &ctx, contato_id, email_id).await?;
+            let lista = contato_emails::listar(&mut tx, &ctx, contato_id).await?;
+            Ok(((desfecho, lista), tx))
         })
         .await
     }
@@ -267,6 +347,7 @@ impl ClienteStore for PgClienteStore {
         telefone: String,
         nome: Option<String>,
         email: Option<String>,
+        ficha: EdicaoContato,
     ) -> Result<Contato, DbError> {
         let repo = PostgresContatoRepository;
         let ctx = ctx.clone();
@@ -275,6 +356,11 @@ impl ClienteStore for PgClienteStore {
             let contato = repo
                 .criar_manual(&mut tx, &ctx, &telefone, nome.as_deref(), email.as_deref())
                 .await?;
+            repo.atualizar(&mut tx, &ctx, contato.id, ficha).await?;
+            let contato = repo
+                .buscar_por_id(&mut tx, &ctx, contato.id)
+                .await?
+                .ok_or(DbError::NotFound)?;
             Ok((contato, tx))
         })
         .await
@@ -303,14 +389,19 @@ impl ClienteStore for PgClienteStore {
 
             // Lido antes do UPDATE, na mesma transação: a auditoria diz
             // quais campos mudaram, e a tela manda o formulário inteiro.
+            let setor =
+                infrastructure_postgres::clientes::contatos::setor_do_contato(&mut tx, &ctx, id)
+                    .await?;
             let campos: Vec<String> = repo
                 .buscar_por_id(&mut tx, &ctx, id)
                 .await?
                 .map(|antes| {
-                    infrastructure_postgres::clientes::contatos::campos_alterados(&antes, &edicao)
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect()
+                    infrastructure_postgres::clientes::contatos::campos_alterados(
+                        &antes, &setor, &edicao,
+                    )
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect()
                 })
                 .unwrap_or_default();
             let achou = repo.atualizar(&mut tx, &ctx, id, edicao).await?;

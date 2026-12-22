@@ -897,8 +897,11 @@ pub async fn preencher_enderecos_vazios(
     Ok(gravadas)
 }
 
-/// V3 — grava o e-mail no contato do atendimento, só se ele ainda não tem um.
-/// Devolve o id do contato gravado, ou `None` se não havia o que gravar.
+/// V3 — grava o e-mail lido da conversa no contato do atendimento.
+///
+/// Só vira o principal quando o contato não tem nenhum; com outro já gravado,
+/// entra como secundário (F1 do plano 47). Devolve o id do contato gravado, ou
+/// `None` se não havia o que gravar.
 pub async fn preencher_email_vazio(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
@@ -922,7 +925,21 @@ pub async fn preencher_email_vazio(
     .bind(email)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(id.map(|(i,)| i))
+    if let Some((i,)) = id {
+        return Ok(Some(i));
+    }
+    let contato: Option<(i32,)> = sqlx::query_as(
+        "SELECT contato_id FROM oraculo_atendimento WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(ctx.tenant_id)
+    .bind(atendimento_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((contato_id,)) = contato else {
+        return Ok(None);
+    };
+    let entrou = super::contato_emails::acrescentar_pela_ia(tx, ctx, contato_id, email).await?;
+    Ok(entrou.then_some(contato_id))
 }
 
 /// Tira (ou devolve) o cliente da lista. Os vínculos com contatos ficam.

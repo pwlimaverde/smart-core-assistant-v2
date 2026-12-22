@@ -6731,6 +6731,9 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     $core.String? clienteNome,
     $core.Iterable<$core.String>? camposPelaIa,
     $core.bool? iaAtiva,
+    $core.String? setor,
+    $core.Iterable<EmailDoContato>? emails,
+    $core.Iterable<NumeroDoContato>? numeros,
   }) {
     final result = create();
     if (contatoId != null) result.contatoId = contatoId;
@@ -6747,6 +6750,9 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     if (clienteNome != null) result.clienteNome = clienteNome;
     if (camposPelaIa != null) result.camposPelaIa.addAll(camposPelaIa);
     if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (setor != null) result.setor = setor;
+    if (emails != null) result.emails.addAll(emails);
+    if (numeros != null) result.numeros.addAll(numeros);
     return result;
   }
 
@@ -6778,6 +6784,11 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
     ..aOS(11, _omitFieldNames ? '' : 'clienteNome')
     ..pPS(12, _omitFieldNames ? '' : 'camposPelaIa')
     ..aOB(13, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOS(14, _omitFieldNames ? '' : 'setor')
+    ..pPM<EmailDoContato>(15, _omitFieldNames ? '' : 'emails',
+        subBuilder: EmailDoContato.create)
+    ..pPM<NumeroDoContato>(16, _omitFieldNames ? '' : 'numeros',
+        subBuilder: NumeroDoContato.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -6915,6 +6926,22 @@ class ObterContatoDoAtendimentoResponse extends $pb.GeneratedMessage {
   $core.bool hasIaAtiva() => $_has(12);
   @$pb.TagNumber(13)
   void clearIaAtiva() => $_clearField(13);
+
+  /// F1 (plano 47) — os mesmos campos da lista de contatos.
+  @$pb.TagNumber(14)
+  $core.String get setor => $_getSZ(13);
+  @$pb.TagNumber(14)
+  set setor($core.String value) => $_setString(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasSetor() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearSetor() => $_clearField(14);
+
+  @$pb.TagNumber(15)
+  $pb.PbList<EmailDoContato> get emails => $_getList(14);
+
+  @$pb.TagNumber(16)
+  $pb.PbList<NumeroDoContato> get numeros => $_getList(15);
 }
 
 class ListAtendimentosRequest extends $pb.GeneratedMessage {
@@ -17037,6 +17064,539 @@ class MoverMyEtapaFluxoRequest extends $pb.GeneratedMessage {
   void clearParaCima() => $_clearField(2);
 }
 
+/// F1 (plano 47) — um e-mail do contato.
+class EmailDoContato extends $pb.GeneratedMessage {
+  factory EmailDoContato({
+    $core.int? id,
+    $core.String? email,
+    $core.String? rotulo,
+    $core.bool? principal,
+    $core.bool? pelaIa,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (email != null) result.email = email;
+    if (rotulo != null) result.rotulo = rotulo;
+    if (principal != null) result.principal = principal;
+    if (pelaIa != null) result.pelaIa = pelaIa;
+    return result;
+  }
+
+  EmailDoContato._();
+
+  factory EmailDoContato.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory EmailDoContato.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EmailDoContato',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'email')
+    ..aOS(3, _omitFieldNames ? '' : 'rotulo')
+    ..aOB(4, _omitFieldNames ? '' : 'principal')
+    ..aOB(5, _omitFieldNames ? '' : 'pelaIa')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EmailDoContato clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EmailDoContato copyWith(void Function(EmailDoContato) updates) =>
+      super.copyWith((message) => updates(message as EmailDoContato))
+          as EmailDoContato;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static EmailDoContato create() => EmailDoContato._();
+  @$core.override
+  EmailDoContato createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static EmailDoContato getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EmailDoContato>(create);
+  static EmailDoContato? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get email => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set email($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasEmail() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearEmail() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get rotulo => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set rotulo($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRotulo() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRotulo() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get principal => $_getBF(3);
+  @$pb.TagNumber(4)
+  set principal($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPrincipal() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPrincipal() => $_clearField(4);
+
+  /// Lido da conversa pela IA (a tela mostra a marca).
+  @$pb.TagNumber(5)
+  $core.bool get pelaIa => $_getBF(4);
+  @$pb.TagNumber(5)
+  set pelaIa($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasPelaIa() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearPelaIa() => $_clearField(5);
+}
+
+/// F1 (plano 47) — um número do contato.
+class NumeroDoContato extends $pb.GeneratedMessage {
+  factory NumeroDoContato({
+    $core.int? id,
+    $core.String? telefone,
+    $core.String? rotulo,
+    $core.bool? principal,
+    $core.String? tipo,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (telefone != null) result.telefone = telefone;
+    if (rotulo != null) result.rotulo = rotulo;
+    if (principal != null) result.principal = principal;
+    if (tipo != null) result.tipo = tipo;
+    return result;
+  }
+
+  NumeroDoContato._();
+
+  factory NumeroDoContato.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory NumeroDoContato.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'NumeroDoContato',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'telefone')
+    ..aOS(3, _omitFieldNames ? '' : 'rotulo')
+    ..aOB(4, _omitFieldNames ? '' : 'principal')
+    ..aOS(5, _omitFieldNames ? '' : 'tipo')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  NumeroDoContato clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  NumeroDoContato copyWith(void Function(NumeroDoContato) updates) =>
+      super.copyWith((message) => updates(message as NumeroDoContato))
+          as NumeroDoContato;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static NumeroDoContato create() => NumeroDoContato._();
+  @$core.override
+  NumeroDoContato createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static NumeroDoContato getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<NumeroDoContato>(create);
+  static NumeroDoContato? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get telefone => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set telefone($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTelefone() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTelefone() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get rotulo => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set rotulo($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRotulo() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRotulo() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get principal => $_getBF(3);
+  @$pb.TagNumber(4)
+  set principal($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPrincipal() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPrincipal() => $_clearField(4);
+
+  /// telefone | lid | indefinido. Só `telefone` é um número reconhecido.
+  @$pb.TagNumber(5)
+  $core.String get tipo => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set tipo($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasTipo() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearTipo() => $_clearField(5);
+}
+
+class AdicionarEmailDoContatoRequest extends $pb.GeneratedMessage {
+  factory AdicionarEmailDoContatoRequest({
+    $core.int? contatoId,
+    $core.String? email,
+    $core.String? rotulo,
+    $core.bool? principal,
+  }) {
+    final result = create();
+    if (contatoId != null) result.contatoId = contatoId;
+    if (email != null) result.email = email;
+    if (rotulo != null) result.rotulo = rotulo;
+    if (principal != null) result.principal = principal;
+    return result;
+  }
+
+  AdicionarEmailDoContatoRequest._();
+
+  factory AdicionarEmailDoContatoRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory AdicionarEmailDoContatoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AdicionarEmailDoContatoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'contatoId')
+    ..aOS(2, _omitFieldNames ? '' : 'email')
+    ..aOS(3, _omitFieldNames ? '' : 'rotulo')
+    ..aOB(4, _omitFieldNames ? '' : 'principal')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AdicionarEmailDoContatoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AdicionarEmailDoContatoRequest copyWith(
+          void Function(AdicionarEmailDoContatoRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as AdicionarEmailDoContatoRequest))
+          as AdicionarEmailDoContatoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static AdicionarEmailDoContatoRequest create() =>
+      AdicionarEmailDoContatoRequest._();
+  @$core.override
+  AdicionarEmailDoContatoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static AdicionarEmailDoContatoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AdicionarEmailDoContatoRequest>(create);
+  static AdicionarEmailDoContatoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get contatoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set contatoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContatoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContatoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get email => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set email($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasEmail() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearEmail() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get rotulo => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set rotulo($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRotulo() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRotulo() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get principal => $_getBF(3);
+  @$pb.TagNumber(4)
+  set principal($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPrincipal() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPrincipal() => $_clearField(4);
+}
+
+class AtualizarEmailDoContatoRequest extends $pb.GeneratedMessage {
+  factory AtualizarEmailDoContatoRequest({
+    $core.int? contatoId,
+    $core.int? emailId,
+    $core.String? email,
+    $core.String? rotulo,
+    $core.bool? principal,
+  }) {
+    final result = create();
+    if (contatoId != null) result.contatoId = contatoId;
+    if (emailId != null) result.emailId = emailId;
+    if (email != null) result.email = email;
+    if (rotulo != null) result.rotulo = rotulo;
+    if (principal != null) result.principal = principal;
+    return result;
+  }
+
+  AtualizarEmailDoContatoRequest._();
+
+  factory AtualizarEmailDoContatoRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory AtualizarEmailDoContatoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AtualizarEmailDoContatoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'contatoId')
+    ..aI(2, _omitFieldNames ? '' : 'emailId')
+    ..aOS(3, _omitFieldNames ? '' : 'email')
+    ..aOS(4, _omitFieldNames ? '' : 'rotulo')
+    ..aOB(5, _omitFieldNames ? '' : 'principal')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AtualizarEmailDoContatoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AtualizarEmailDoContatoRequest copyWith(
+          void Function(AtualizarEmailDoContatoRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as AtualizarEmailDoContatoRequest))
+          as AtualizarEmailDoContatoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static AtualizarEmailDoContatoRequest create() =>
+      AtualizarEmailDoContatoRequest._();
+  @$core.override
+  AtualizarEmailDoContatoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static AtualizarEmailDoContatoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AtualizarEmailDoContatoRequest>(create);
+  static AtualizarEmailDoContatoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get contatoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set contatoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContatoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContatoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get emailId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set emailId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasEmailId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearEmailId() => $_clearField(2);
+
+  /// Ausente = não mexe.
+  @$pb.TagNumber(3)
+  $core.String get email => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set email($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasEmail() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearEmail() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get rotulo => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set rotulo($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasRotulo() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearRotulo() => $_clearField(4);
+
+  /// true = passa a ser o principal; false não tem efeito.
+  @$pb.TagNumber(5)
+  $core.bool get principal => $_getBF(4);
+  @$pb.TagNumber(5)
+  set principal($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasPrincipal() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearPrincipal() => $_clearField(5);
+}
+
+class RemoverEmailDoContatoRequest extends $pb.GeneratedMessage {
+  factory RemoverEmailDoContatoRequest({
+    $core.int? contatoId,
+    $core.int? emailId,
+  }) {
+    final result = create();
+    if (contatoId != null) result.contatoId = contatoId;
+    if (emailId != null) result.emailId = emailId;
+    return result;
+  }
+
+  RemoverEmailDoContatoRequest._();
+
+  factory RemoverEmailDoContatoRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory RemoverEmailDoContatoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RemoverEmailDoContatoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'contatoId')
+    ..aI(2, _omitFieldNames ? '' : 'emailId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RemoverEmailDoContatoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RemoverEmailDoContatoRequest copyWith(
+          void Function(RemoverEmailDoContatoRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as RemoverEmailDoContatoRequest))
+          as RemoverEmailDoContatoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static RemoverEmailDoContatoRequest create() =>
+      RemoverEmailDoContatoRequest._();
+  @$core.override
+  RemoverEmailDoContatoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static RemoverEmailDoContatoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RemoverEmailDoContatoRequest>(create);
+  static RemoverEmailDoContatoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get contatoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set contatoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContatoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContatoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get emailId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set emailId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasEmailId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearEmailId() => $_clearField(2);
+}
+
+class EmailsDoContatoResponse extends $pb.GeneratedMessage {
+  factory EmailsDoContatoResponse({
+    $core.Iterable<EmailDoContato>? emails,
+  }) {
+    final result = create();
+    if (emails != null) result.emails.addAll(emails);
+    return result;
+  }
+
+  EmailsDoContatoResponse._();
+
+  factory EmailsDoContatoResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory EmailsDoContatoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EmailsDoContatoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<EmailDoContato>(1, _omitFieldNames ? '' : 'emails',
+        subBuilder: EmailDoContato.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EmailsDoContatoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EmailsDoContatoResponse copyWith(
+          void Function(EmailsDoContatoResponse) updates) =>
+      super.copyWith((message) => updates(message as EmailsDoContatoResponse))
+          as EmailsDoContatoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static EmailsDoContatoResponse create() => EmailsDoContatoResponse._();
+  @$core.override
+  EmailsDoContatoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static EmailsDoContatoResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EmailsDoContatoResponse>(create);
+  static EmailsDoContatoResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<EmailDoContato> get emails => $_getList(0);
+}
+
 class MyContato extends $pb.GeneratedMessage {
   factory MyContato({
     $core.int? id,
@@ -17055,6 +17615,9 @@ class MyContato extends $pb.GeneratedMessage {
     $core.String? miniaturaUrl,
     $core.bool? naListaBranca,
     $core.String? origem,
+    $core.String? setor,
+    $core.Iterable<EmailDoContato>? emails,
+    $core.Iterable<NumeroDoContato>? numeros,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -17074,6 +17637,9 @@ class MyContato extends $pb.GeneratedMessage {
     if (miniaturaUrl != null) result.miniaturaUrl = miniaturaUrl;
     if (naListaBranca != null) result.naListaBranca = naListaBranca;
     if (origem != null) result.origem = origem;
+    if (setor != null) result.setor = setor;
+    if (emails != null) result.emails.addAll(emails);
+    if (numeros != null) result.numeros.addAll(numeros);
     return result;
   }
 
@@ -17107,6 +17673,11 @@ class MyContato extends $pb.GeneratedMessage {
     ..aOS(14, _omitFieldNames ? '' : 'miniaturaUrl')
     ..aOB(15, _omitFieldNames ? '' : 'naListaBranca')
     ..aOS(16, _omitFieldNames ? '' : 'origem')
+    ..aOS(17, _omitFieldNames ? '' : 'setor')
+    ..pPM<EmailDoContato>(18, _omitFieldNames ? '' : 'emails',
+        subBuilder: EmailDoContato.create)
+    ..pPM<NumeroDoContato>(19, _omitFieldNames ? '' : 'numeros',
+        subBuilder: NumeroDoContato.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -17287,6 +17858,25 @@ class MyContato extends $pb.GeneratedMessage {
   $core.bool hasOrigem() => $_has(15);
   @$pb.TagNumber(16)
   void clearOrigem() => $_clearField(16);
+
+  /// F1 (plano 47) — o setor da pessoa na empresa dela (não é o departamento
+  /// de atendimento deste sistema).
+  @$pb.TagNumber(17)
+  $core.String get setor => $_getSZ(16);
+  @$pb.TagNumber(17)
+  set setor($core.String value) => $_setString(16, value);
+  @$pb.TagNumber(17)
+  $core.bool hasSetor() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearSetor() => $_clearField(17);
+
+  /// F1 — todos os e-mails, o principal primeiro. `email` (5) é o principal.
+  @$pb.TagNumber(18)
+  $pb.PbList<EmailDoContato> get emails => $_getList(17);
+
+  /// F1 — os números, o principal primeiro. `telefone` (2) é o principal.
+  @$pb.TagNumber(19)
+  $pb.PbList<NumeroDoContato> get numeros => $_getList(18);
 }
 
 /// D1 (plano 44) — colunas escolhidas por quem importa um CSV cujo cabeçalho
@@ -20306,10 +20896,14 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
   factory ListMyContatosRequest({
     $core.String? busca,
     $core.int? limite,
+    $core.String? cursor,
+    $core.int? contatoId,
   }) {
     final result = create();
     if (busca != null) result.busca = busca;
     if (limite != null) result.limite = limite;
+    if (cursor != null) result.cursor = cursor;
+    if (contatoId != null) result.contatoId = contatoId;
     return result;
   }
 
@@ -20329,6 +20923,8 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'busca')
     ..aI(2, _omitFieldNames ? '' : 'limite')
+    ..aOS(3, _omitFieldNames ? '' : 'cursor')
+    ..aI(4, _omitFieldNames ? '' : 'contatoId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20351,7 +20947,8 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListMyContatosRequest>(create);
   static ListMyContatosRequest? _defaultInstance;
 
-  /// Casa contra nome, telefone e nome do perfil. Vazio = sem filtro.
+  /// Casa contra nome, nome do perfil, empresa, e-mail e telefone, sem depender
+  /// de acento, máscara ou nono dígito. Vazio = sem filtro.
   @$pb.TagNumber(1)
   $core.String get busca => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -20370,14 +20967,39 @@ class ListMyContatosRequest extends $pb.GeneratedMessage {
   $core.bool hasLimite() => $_has(1);
   @$pb.TagNumber(2)
   void clearLimite() => $_clearField(2);
+
+  /// F1 (plano 47) — o `proximo_cursor` da página anterior. Vazio = primeira.
+  @$pb.TagNumber(3)
+  $core.String get cursor => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set cursor($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasCursor() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearCursor() => $_clearField(3);
+
+  /// F1 — só este contato, com os mesmos campos da lista (a edição lê antes de
+  /// abrir). 0 = a lista; com ele, os outros filtros não valem.
+  @$pb.TagNumber(4)
+  $core.int get contatoId => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set contatoId($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasContatoId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearContatoId() => $_clearField(4);
 }
 
 class ListMyContatosResponse extends $pb.GeneratedMessage {
   factory ListMyContatosResponse({
     $core.Iterable<MyContato>? contatos,
+    $core.String? proximoCursor,
+    $fixnum.Int64? total,
   }) {
     final result = create();
     if (contatos != null) result.contatos.addAll(contatos);
+    if (proximoCursor != null) result.proximoCursor = proximoCursor;
+    if (total != null) result.total = total;
     return result;
   }
 
@@ -20397,6 +21019,8 @@ class ListMyContatosResponse extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..pPM<MyContato>(1, _omitFieldNames ? '' : 'contatos',
         subBuilder: MyContato.create)
+    ..aOS(2, _omitFieldNames ? '' : 'proximoCursor')
+    ..aInt64(3, _omitFieldNames ? '' : 'total')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20421,6 +21045,27 @@ class ListMyContatosResponse extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(1)
   $pb.PbList<MyContato> get contatos => $_getList(0);
+
+  /// Vazio = acabou. A última página repete quem recebeu mensagem durante a
+  /// rolagem: junte por id.
+  @$pb.TagNumber(2)
+  $core.String get proximoCursor => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set proximoCursor($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasProximoCursor() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearProximoCursor() => $_clearField(2);
+
+  /// Quantos contatos casam com a busca, somando todas as páginas.
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get total => $_getI64(2);
+  @$pb.TagNumber(3)
+  set total($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTotal() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTotal() => $_clearField(3);
 }
 
 class CreateMyContatoRequest extends $pb.GeneratedMessage {
@@ -20428,11 +21073,19 @@ class CreateMyContatoRequest extends $pb.GeneratedMessage {
     $core.String? telefone,
     $core.String? nomeContato,
     $core.String? email,
+    $core.String? cargo,
+    $core.String? setor,
+    $core.String? segmento,
+    $core.String? observacoes,
   }) {
     final result = create();
     if (telefone != null) result.telefone = telefone;
     if (nomeContato != null) result.nomeContato = nomeContato;
     if (email != null) result.email = email;
+    if (cargo != null) result.cargo = cargo;
+    if (setor != null) result.setor = setor;
+    if (segmento != null) result.segmento = segmento;
+    if (observacoes != null) result.observacoes = observacoes;
     return result;
   }
 
@@ -20453,6 +21106,10 @@ class CreateMyContatoRequest extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'telefone')
     ..aOS(2, _omitFieldNames ? '' : 'nomeContato')
     ..aOS(3, _omitFieldNames ? '' : 'email')
+    ..aOS(4, _omitFieldNames ? '' : 'cargo')
+    ..aOS(5, _omitFieldNames ? '' : 'setor')
+    ..aOS(6, _omitFieldNames ? '' : 'segmento')
+    ..aOS(7, _omitFieldNames ? '' : 'observacoes')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20504,6 +21161,42 @@ class CreateMyContatoRequest extends $pb.GeneratedMessage {
   $core.bool hasEmail() => $_has(2);
   @$pb.TagNumber(3)
   void clearEmail() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get cargo => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set cargo($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasCargo() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearCargo() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get setor => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set setor($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSetor() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSetor() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get segmento => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set segmento($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasSegmento() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearSegmento() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get observacoes => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set observacoes($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasObservacoes() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearObservacoes() => $_clearField(7);
 }
 
 class MyContatoResponse extends $pb.GeneratedMessage {
@@ -20573,6 +21266,7 @@ class UpdateMyContatoRequest extends $pb.GeneratedMessage {
     $core.String? cargo,
     $core.String? segmento,
     $core.String? observacoes,
+    $core.String? setor,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -20582,6 +21276,7 @@ class UpdateMyContatoRequest extends $pb.GeneratedMessage {
     if (cargo != null) result.cargo = cargo;
     if (segmento != null) result.segmento = segmento;
     if (observacoes != null) result.observacoes = observacoes;
+    if (setor != null) result.setor = setor;
     return result;
   }
 
@@ -20606,6 +21301,7 @@ class UpdateMyContatoRequest extends $pb.GeneratedMessage {
     ..aOS(5, _omitFieldNames ? '' : 'cargo')
     ..aOS(6, _omitFieldNames ? '' : 'segmento')
     ..aOS(7, _omitFieldNames ? '' : 'observacoes')
+    ..aOS(8, _omitFieldNames ? '' : 'setor')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -20695,6 +21391,15 @@ class UpdateMyContatoRequest extends $pb.GeneratedMessage {
   $core.bool hasObservacoes() => $_has(6);
   @$pb.TagNumber(7)
   void clearObservacoes() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get setor => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set setor($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasSetor() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearSetor() => $_clearField(8);
 }
 
 class DefinirMyContatoAtivoRequest extends $pb.GeneratedMessage {

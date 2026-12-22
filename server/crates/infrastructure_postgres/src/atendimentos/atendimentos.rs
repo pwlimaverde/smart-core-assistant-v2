@@ -1673,6 +1673,10 @@ pub struct ContatoComFoto {
     pub cliente_nome: String,
     /// F2 — a IA responde a este contato? A ficha avisa quando está desligada.
     pub ia_ativa: bool,
+    /// F1 (plano 47) — o setor da pessoa, todos os e-mails e os números.
+    pub setor: String,
+    pub emails: serde_json::Value,
+    pub numeros: serde_json::Value,
 }
 
 #[tracing::instrument(skip_all, fields(atendimento_id = atendimento_id))]
@@ -1682,8 +1686,8 @@ pub async fn contato_do_atendimento(
     atendimento_id: i32,
 ) -> Result<Option<ContatoComFoto>, DbError> {
     ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
-    let row = sqlx::query_as::<_, ContatoComFoto>(
-        r#"SELECT c.id AS contato_id,
+    let row = sqlx::query_as::<_, ContatoComFoto>(concat!(
+        "SELECT c.id AS contato_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS nome,
                   COALESCE(c.telefone, '') AS telefone,
@@ -1697,7 +1701,12 @@ pub async fn contato_do_atendimento(
                   COALESCE(c.campos_pela_ia, '{}') AS campos_pela_ia,
                   COALESCE(cl.id, 0) AS cliente_id,
                   COALESCE(cl.nome_fantasia, '') AS cliente_nome,
-                  c.ia_ativa
+                  c.ia_ativa,
+                  COALESCE(c.setor, '') AS setor, ",
+        crate::emails_do_contato!(),
+        " AS emails, ",
+        crate::numeros_do_contato!(),
+        " AS numeros
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1711,8 +1720,8 @@ pub async fn contato_do_atendimento(
                   ORDER BY cli.id
                   LIMIT 1
              ) cl ON TRUE
-            WHERE a.tenant_id = $1 AND a.id = $2"#,
-    )
+            WHERE a.tenant_id = $1 AND a.id = $2"
+    ))
     .bind(ctx.tenant_id)
     .bind(atendimento_id)
     .fetch_optional(&mut **tx)

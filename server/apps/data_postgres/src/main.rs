@@ -469,6 +469,9 @@ async fn main() -> anyhow::Result<()> {
     let s_contatos = state_clone.clone();
     let s_contato_criar = state_clone.clone();
     let s_contato_update = state_clone.clone();
+    let s_email_add = state_clone.clone();
+    let s_email_upd = state_clone.clone();
+    let s_email_del = state_clone.clone();
     let s_contato_ativo = state_clone.clone();
     let s_contato_ia = state_clone.clone();
     let s_contato_lista_branca = state_clone.clone();
@@ -1425,6 +1428,38 @@ async fn main() -> anyhow::Result<()> {
             let state = s_contato_update.clone();
             Box::pin(async move {
                 handler_update_contato(state.cliente.as_ref(), state.audit.as_ref(), env).await
+            })
+        })
+        // F1 (plano 47) — os e-mails do contato.
+        .route("AdicionarEmailDoContato", move |env| {
+            let state = s_email_add.clone();
+            Box::pin(async move {
+                handler_adicionar_email_do_contato(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
+            })
+        })
+        // F1 (plano 47) — os e-mails do contato.
+        .route("AtualizarEmailDoContato", move |env| {
+            let state = s_email_upd.clone();
+            Box::pin(async move {
+                handler_atualizar_email_do_contato(
+                    state.cliente.as_ref(),
+                    state.audit.as_ref(),
+                    env,
+                )
+                .await
+            })
+        })
+        // F1 (plano 47) — os e-mails do contato.
+        .route("RemoverEmailDoContato", move |env| {
+            let state = s_email_del.clone();
+            Box::pin(async move {
+                handler_remover_email_do_contato(state.cliente.as_ref(), state.audit.as_ref(), env)
+                    .await
             })
         })
         .route("DefinirIaDosContatosEmLote", move |env| {
@@ -7114,13 +7149,50 @@ async fn handler_list_contatos(store: &dyn ports::ClienteStore, env: Envelope) -
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let limite = payload.get("limite").and_then(|v| v.as_i64()).unwrap_or(50);
+    let cursor = match payload
+        .get("cursor")
+        .and_then(|v| v.as_str())
+        .filter(|c| !c.is_empty())
+    {
+        None => None,
+        Some(texto) => match domain_contatos::cursor::CursorDaLista::decodificar(texto) {
+            Some(c) => Some(c),
+            None => {
+                return erro(
+                    error_core::AppError::Validation(
+                        "a posição da lista não é válida: recarregue os contatos".into(),
+                    ),
+                    &env,
+                )
+            }
+        },
+    };
 
     let ctx = contexto_do_envelope(&env);
-    match store.listar_contatos(&ctx, busca, limite).await {
-        Ok(itens) => ok_reply(
+    // F1 (plano 47) — a edição pede um contato só, com os campos da lista.
+    if let Some(contato_id) = id_do_payload(&payload, "contato_id") {
+        return match store.obter_contato_da_lista(&ctx, contato_id).await {
+            Ok(Some(c)) => ok_reply(
+                &env,
+                "ListContatosReply",
+                serde_json::json!({ "contatos": [c], "proximo_cursor": "", "total": 1 }),
+            ),
+            Ok(None) => erro(
+                error_core::AppError::Validation("contato não encontrado".into()),
+                &env,
+            ),
+            Err(e) => erro(e.into(), &env),
+        };
+    }
+    match store.listar_contatos(&ctx, busca, limite, cursor).await {
+        Ok(pagina) => ok_reply(
             &env,
             "ListContatosReply",
-            serde_json::json!({ "contatos": itens }),
+            serde_json::json!({
+                "contatos": pagina.itens,
+                "proximo_cursor": pagina.proximo.map(|c| c.codificar()).unwrap_or_default(),
+                "total": pagina.total,
+            }),
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
     }
@@ -7149,14 +7221,31 @@ fn normalizar_telefone(bruto: &str) -> Option<String> {
 /// válidos e o campo é opcional. O que ela pega é o engano óbvio: texto sem
 /// arroba, que quase sempre é um nome digitado na linha errada.
 fn conferir_email(bruto: &str) -> Result<Option<String>, String> {
-    let e = bruto.trim();
-    if e.is_empty() {
+    if bruto.trim().is_empty() {
         return Ok(None);
     }
-    if !e.contains('@') || e.starts_with('@') || e.ends_with('@') {
-        return Err("o e-mail informado não parece um endereço".into());
+    domain_contatos::email::validar(bruto)
+        .map(Some)
+        .map_err(str::to_string)
+}
+
+/// F1 (plano 47) — os campos de texto da ficha do contato dentro do limite.
+/// Sem isso, o banco recusava com um erro que a tela não sabe explicar.
+fn conferir_ficha_do_contato(
+    ficha: &infrastructure_postgres::clientes::contatos::EdicaoContato,
+) -> Result<(), String> {
+    for (rotulo, valor, teto) in [
+        ("o nome", &ficha.nome_contato, 100),
+        ("o cargo", &ficha.cargo, 100),
+        ("o setor", &ficha.setor, 100),
+        ("o segmento", &ficha.segmento, 100),
+        ("as observações", &ficha.observacoes, 4_000),
+    ] {
+        if valor.as_deref().is_some_and(|v| v.chars().count() > teto) {
+            return Err(format!("{rotulo} passa do limite de {teto} caracteres"));
+        }
     }
-    Ok(Some(e.to_string()))
+    Ok(())
 }
 
 #[tracing::instrument(skip_all, fields(rpc = "CreateContato", tenant_id = %env.tenant_id))]
@@ -7188,10 +7277,26 @@ async fn handler_create_contato(
         Err(msg) => return erro(error_core::AppError::Validation(msg), &env),
     };
     let nome = Some(texto("nome_contato")).filter(|s| !s.is_empty());
+    let preenchido = |chave: &str| Some(texto(chave)).filter(|s| !s.is_empty());
+    let ficha = infrastructure_postgres::clientes::contatos::EdicaoContato {
+        cargo: preenchido("cargo"),
+        setor: preenchido("setor"),
+        segmento: preenchido("segmento"),
+        observacoes: preenchido("observacoes"),
+        ..Default::default()
+    };
+    let conferida = infrastructure_postgres::clientes::contatos::EdicaoContato {
+        nome_contato: nome.clone(),
+        ..ficha.clone()
+    };
+    if let Err(msg) = conferir_ficha_do_contato(&conferida) {
+        return erro(error_core::AppError::Validation(msg), &env);
+    }
+    let setor = ficha.setor.clone().unwrap_or_default();
 
     let ctx = contexto_do_envelope(&env);
     match store
-        .criar_contato(&ctx, telefone, nome.clone(), email)
+        .criar_contato(&ctx, telefone, nome.clone(), email, ficha)
         .await
     {
         Ok(contato) => {
@@ -7208,11 +7313,9 @@ async fn handler_create_contato(
                     }),
                 )
                 .await;
-            ok_reply(
-                &env,
-                "CreateContatoReply",
-                serde_json::to_value(&contato).unwrap_or_default(),
-            )
+            let mut corpo = serde_json::to_value(&contato).unwrap_or_default();
+            corpo["setor"] = serde_json::Value::String(setor);
+            ok_reply(&env, "CreateContatoReply", corpo)
         }
         // O unique (tenant_id, telefone) vira Conflict, e a tela diz o que
         // houve: o contato já existe e está na lista.
@@ -7988,6 +8091,10 @@ async fn handler_update_contato(
     edicao.cargo = texto("cargo");
     edicao.segmento = texto("segmento");
     edicao.observacoes = texto("observacoes");
+    edicao.setor = texto("setor");
+    if let Err(msg) = conferir_ficha_do_contato(&edicao) {
+        return erro(error_core::AppError::Validation(msg), &env);
+    }
     if let Some(bruto) = texto("telefone").filter(|t| !t.is_empty()) {
         let Some(t) = normalizar_telefone(&bruto) else {
             return erro(
@@ -8037,6 +8144,181 @@ async fn handler_update_contato(
         ),
         Err(e) => erro(e.into(), &env),
     }
+}
+
+/// F1 (plano 47) — a resposta comum das três mudanças de e-mail: a lista como
+/// ficou, ou a recusa. A auditoria leva ids e nomes de campo, nunca o endereço.
+async fn responder_email_do_contato(
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+    contato_id: i32,
+    evento: &'static str,
+    campos: Vec<&'static str>,
+    resultado: Result<
+        (
+            infrastructure_postgres::clientes::contato_emails::DesfechoEmail,
+            Vec<infrastructure_postgres::clientes::contato_emails::EmailDoContato>,
+        ),
+        infrastructure_postgres::DbError,
+    >,
+) -> Envelope {
+    use infrastructure_postgres::clientes::contato_emails::DesfechoEmail;
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    match resultado {
+        Ok((DesfechoEmail::Feito { email_id }, emails)) => {
+            audit
+                .publish(
+                    &env,
+                    evento,
+                    format!("Contato {contato_id}: e-mail alterado"),
+                    serde_json::json!({ "id": contato_id, "email_id": email_id, "campos": campos }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "EmailsDoContatoReply",
+                serde_json::json!({ "emails": emails }),
+            )
+        }
+        Ok((DesfechoEmail::NaoEncontrado, _)) => recusa("contato ou e-mail não encontrado"),
+        Ok((DesfechoEmail::AcimaDoTeto, _)) => recusa("o contato já tem o máximo de e-mails (10)"),
+        Ok((DesfechoEmail::Repetido, _)) => erro(
+            error_core::AppError::Conflict("este contato já tem este e-mail".into()),
+            &env,
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// Lê um id positivo do corpo.
+fn id_do_payload(payload: &serde_json::Value, chave: &str) -> Option<i32> {
+    payload
+        .get(chave)
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .filter(|v| *v > 0)
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "AdicionarEmailDoContato", tenant_id = %env.tenant_id))]
+async fn handler_adicionar_email_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let texto = |chave: &str| payload.get(chave).and_then(|v| v.as_str()).unwrap_or("");
+    let Some(contato_id) = id_do_payload(&payload, "contato_id") else {
+        return recusa("contato não informado");
+    };
+    let email = match domain_contatos::email::validar(texto("email")) {
+        Ok(e) => e,
+        Err(msg) => return recusa(msg),
+    };
+    let Some(rotulo) = domain_contatos::email::rotulo(texto("rotulo")) else {
+        return recusa("tipo de e-mail desconhecido");
+    };
+    let principal = payload
+        .get("principal")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .adicionar_email_do_contato(&ctx, contato_id, email, rotulo.to_string(), principal)
+        .await;
+    responder_email_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.email_adicionado",
+        vec!["email"],
+        resultado,
+    )
+    .await
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "AtualizarEmailDoContato", tenant_id = %env.tenant_id))]
+async fn handler_atualizar_email_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let (Some(contato_id), Some(email_id)) = (
+        id_do_payload(&payload, "contato_id"),
+        id_do_payload(&payload, "email_id"),
+    ) else {
+        return recusa("contato ou e-mail não informado");
+    };
+    // Campo ausente é "não mexe".
+    let mut edicao = infrastructure_postgres::clientes::contato_emails::EdicaoEmail::default();
+    let mut campos = Vec::new();
+    if let Some(bruto) = payload.get("email").and_then(|v| v.as_str()) {
+        match domain_contatos::email::validar(bruto) {
+            Ok(e) => edicao.email = Some(e),
+            Err(msg) => return recusa(msg),
+        }
+        campos.push("email");
+    }
+    if let Some(bruto) = payload.get("rotulo").and_then(|v| v.as_str()) {
+        let Some(r) = domain_contatos::email::rotulo(bruto) else {
+            return recusa("tipo de e-mail desconhecido");
+        };
+        edicao.rotulo = Some(r.to_string());
+        campos.push("rotulo");
+    }
+    if payload.get("principal").and_then(|v| v.as_bool()) == Some(true) {
+        edicao.principal = true;
+        campos.push("principal");
+    }
+    if campos.is_empty() {
+        return recusa("nada para alterar no e-mail");
+    }
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .atualizar_email_do_contato(&ctx, contato_id, email_id, edicao)
+        .await;
+    responder_email_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.email_alterado",
+        campos,
+        resultado,
+    )
+    .await
+}
+
+#[tracing::instrument(skip_all, fields(rpc = "RemoverEmailDoContato", tenant_id = %env.tenant_id))]
+async fn handler_remover_email_do_contato(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let (Some(contato_id), Some(email_id)) = (
+        id_do_payload(&payload, "contato_id"),
+        id_do_payload(&payload, "email_id"),
+    ) else {
+        return erro(
+            error_core::AppError::Validation("contato ou e-mail não informado".into()),
+            &env,
+        );
+    };
+    let ctx = contexto_do_envelope(&env);
+    let resultado = store
+        .remover_email_do_contato(&ctx, contato_id, email_id)
+        .await;
+    responder_email_do_contato(
+        audit,
+        env,
+        contato_id,
+        "contato.email_removido",
+        vec!["email"],
+        resultado,
+    )
+    .await
 }
 
 #[tracing::instrument(skip_all, fields(rpc = "DefinirContatoAtivo", tenant_id = %env.tenant_id))]
@@ -16122,6 +16404,72 @@ mod tests_atendimento_cliente_unit {
 
         let resp = handler_create_cliente(&store, &audit, env).await;
 
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    /// F1 (plano 47): cursor que não é nosso é recusado antes do banco.
+    #[tokio::test]
+    async fn list_contatos_recusa_cursor_estranho() {
+        let store = MockClienteStore::new();
+        let env = envelope_com_payload("ListContatos", serde_json::json!({ "cursor": "qualquer" }));
+        let resp = handler_list_contatos(&store, env).await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    /// F1: a trilha do e-mail leva ids e nomes de campo, nunca o endereço; e a
+    /// resposta traz a lista como ficou.
+    #[tokio::test]
+    async fn adicionar_email_audita_sem_o_endereco() {
+        use infrastructure_postgres::clientes::contato_emails::{DesfechoEmail, EmailDoContato};
+        let mut store = MockClienteStore::new();
+        store
+            .expect_adicionar_email_do_contato()
+            .times(1)
+            .withf(|_, id, email, rotulo, principal| {
+                *id == 7 && email == "ana@exemplo.com" && rotulo == "trabalho" && !principal
+            })
+            .returning(|_, _, email, rotulo, _| {
+                Ok((
+                    DesfechoEmail::Feito { email_id: 3 },
+                    vec![EmailDoContato {
+                        id: 3,
+                        email,
+                        rotulo,
+                        principal: true,
+                        pela_ia: false,
+                    }],
+                ))
+            });
+        let mut audit = crate::ports::MockAuditPort::new();
+        audit
+            .expect_publish()
+            .times(1)
+            .withf(|_, evento, _, contexto| {
+                evento == "contato.email_adicionado"
+                    && contexto["email_id"] == 3
+                    && !contexto.to_string().contains('@')
+            })
+            .returning(|_, _, _, _| ());
+        let env = envelope_com_payload(
+            "AdicionarEmailDoContato",
+            serde_json::json!({ "contato_id": 7, "email": " ana@exemplo.com " }),
+        );
+        let resp = handler_adicionar_email_do_contato(&store, &audit, env).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["emails"][0]["id"], 3);
+    }
+
+    /// F1: observação acima do limite é recusada com mensagem, sem ir ao banco.
+    #[tokio::test]
+    async fn update_contato_recusa_observacao_longa() {
+        let store = MockClienteStore::new();
+        let audit = crate::ports::MockAuditPort::new();
+        let env = envelope_com_payload(
+            "UpdateContato",
+            serde_json::json!({ "id": 7, "observacoes": "x".repeat(4_001) }),
+        );
+        let resp = handler_update_contato(&store, &audit, env).await;
         assert_eq!(resp.kind, MessageKind::Error as i32);
     }
 

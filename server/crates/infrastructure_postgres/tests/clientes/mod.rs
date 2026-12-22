@@ -6,6 +6,8 @@ use infrastructure_postgres::clientes::{
     contatos::{ContatoRepository, PostgresContatoRepository},
 };
 
+mod reformulacao;
+
 #[tokio::test]
 async fn test_contato_crud_and_idempotence() {
     let pool = obter_pool_teste().await;

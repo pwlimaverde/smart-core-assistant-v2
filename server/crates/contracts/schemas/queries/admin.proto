@@ -579,6 +579,10 @@ message ObterContatoDoAtendimentoResponse {
   repeated string campos_pela_ia = 12; // ex.: email, preenchido pela conversa
   // F2 — a IA responde a este contato? Ausente = servidor anterior (ligada).
   optional bool ia_ativa = 13;
+  // F1 (plano 47) — os mesmos campos da lista de contatos.
+  string setor = 14;
+  repeated EmailDoContato emails = 15;
+  repeated NumeroDoContato numeros = 16;
 }
 
 message ListAtendimentosRequest {
@@ -1727,6 +1731,11 @@ service AdminService {
   rpc CreateMyContato(CreateMyContatoRequest) returns (MyContatoResponse);
   rpc UpdateMyContato(UpdateMyContatoRequest) returns (SimpleOkResponse);
   rpc DefinirMyContatoAtivo(DefinirMyContatoAtivoRequest) returns (SimpleOkResponse);
+  // F1 (plano 47) — os e-mails do contato. Um deles é o principal; remover o
+  // principal promove o seguinte. Teto de 10 por contato.
+  rpc AdicionarEmailDoContato(AdicionarEmailDoContatoRequest) returns (EmailsDoContatoResponse);
+  rpc AtualizarEmailDoContato(AtualizarEmailDoContatoRequest) returns (EmailsDoContatoResponse);
+  rpc RemoverEmailDoContato(RemoverEmailDoContatoRequest) returns (EmailsDoContatoResponse);
   // Doc 39 — excluir é DEFINITIVO: o item some do painel, das seleções, da IA e
   // das estatísticas, não volta, e a linha fica só para a auditoria. Desativar
   // é o reversível. Os tipos: contato, cliente, atendimento, departamento,
@@ -1881,6 +1890,52 @@ message MoverMyEtapaFluxoRequest {
 
 // --- Contatos (quem fala com o tenant pelo WhatsApp) ---
 
+// F1 (plano 47) — um e-mail do contato.
+message EmailDoContato {
+  int32 id = 1;
+  string email = 2;
+  string rotulo = 3; // trabalho | pessoal | outro
+  bool principal = 4;
+  // Lido da conversa pela IA (a tela mostra a marca).
+  bool pela_ia = 5;
+}
+
+// F1 (plano 47) — um número do contato.
+message NumeroDoContato {
+  int32 id = 1; // 0 = o da coluna antiga, sem linha própria
+  string telefone = 2;
+  string rotulo = 3; // celular | trabalho | casa | outro
+  bool principal = 4;
+  // telefone | lid | indefinido. Só `telefone` é um número reconhecido.
+  string tipo = 5;
+}
+
+message AdicionarEmailDoContatoRequest {
+  int32 contato_id = 1;
+  string email = 2;
+  string rotulo = 3; // vazio = trabalho
+  bool principal = 4;
+}
+
+message AtualizarEmailDoContatoRequest {
+  int32 contato_id = 1;
+  int32 email_id = 2;
+  // Ausente = não mexe.
+  optional string email = 3;
+  optional string rotulo = 4;
+  // true = passa a ser o principal; false não tem efeito.
+  bool principal = 5;
+}
+
+message RemoverEmailDoContatoRequest {
+  int32 contato_id = 1;
+  int32 email_id = 2;
+}
+
+message EmailsDoContatoResponse {
+  repeated EmailDoContato emails = 1;
+}
+
 message MyContato {
   int32 id = 1;
   string telefone = 2;
@@ -1915,6 +1970,13 @@ message MyContato {
   // D1 (plano 44) — de onde o contato veio: mensagem | manual |
   // agenda_whatsapp | arquivo. Vazio = legado (antes da coluna existir).
   string origem = 16;
+  // F1 (plano 47) — o setor da pessoa na empresa dela (não é o departamento
+  // de atendimento deste sistema).
+  string setor = 17;
+  // F1 — todos os e-mails, o principal primeiro. `email` (5) é o principal.
+  repeated EmailDoContato emails = 18;
+  // F1 — os números, o principal primeiro. `telefone` (2) é o principal.
+  repeated NumeroDoContato numeros = 19;
 }
 
 // D1 (plano 44) — colunas escolhidas por quem importa um CSV cujo cabeçalho
@@ -2218,14 +2280,25 @@ message SetMyValorCampoRequest {
 }
 
 message ListMyContatosRequest {
-  // Casa contra nome, telefone e nome do perfil. Vazio = sem filtro.
+  // Casa contra nome, nome do perfil, empresa, e-mail e telefone, sem depender
+  // de acento, máscara ou nono dígito. Vazio = sem filtro.
   string busca = 1;
   // 0 = padrão do servidor (50). Teto de 200.
   int32 limite = 2;
+  // F1 (plano 47) — o `proximo_cursor` da página anterior. Vazio = primeira.
+  string cursor = 3;
+  // F1 — só este contato, com os mesmos campos da lista (a edição lê antes de
+  // abrir). 0 = a lista; com ele, os outros filtros não valem.
+  int32 contato_id = 4;
 }
 
 message ListMyContatosResponse {
   repeated MyContato contatos = 1;
+  // Vazio = acabou. A última página repete quem recebeu mensagem durante a
+  // rolagem: junte por id.
+  string proximo_cursor = 2;
+  // Quantos contatos casam com a busca, somando todas as páginas.
+  int64 total = 3;
 }
 
 message CreateMyContatoRequest {
@@ -2235,6 +2308,10 @@ message CreateMyContatoRequest {
   string telefone = 1;
   string nome_contato = 2;
   string email = 3;
+  string cargo = 4;
+  string setor = 5;
+  string segmento = 6;
+  string observacoes = 7;
 }
 
 message MyContatoResponse {
@@ -2250,6 +2327,7 @@ message UpdateMyContatoRequest {
   optional string cargo = 5;
   optional string segmento = 6;
   optional string observacoes = 7;
+  optional string setor = 8;
   // Vazio = nao mexe. So e aceito enquanto o contato nao tem conversa: o
   // historico esta amarrado ao numero, e troca-lo passaria as mensagens de
   // uma pessoa para outra.

@@ -8,8 +8,7 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names
-// ignore_for_file: unused_import
+// ignore_for_file: non_constant_identifier_names, unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -1867,6 +1866,23 @@ const ObterContatoDoAtendimentoResponse$json = {
       '10': 'iaAtiva',
       '17': true
     },
+    {'1': 'setor', '3': 14, '4': 1, '5': 9, '10': 'setor'},
+    {
+      '1': 'emails',
+      '3': 15,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmailDoContato',
+      '10': 'emails'
+    },
+    {
+      '1': 'numeros',
+      '3': 16,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.NumeroDoContato',
+      '10': 'numeros'
+    },
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -1882,8 +1898,10 @@ final $typed_data.Uint8List obterContatoDoAtendimentoResponseDescriptor = $conve
     'GAcgASgJUgVjYXJnbxIaCghzZWdtZW50bxgIIAEoCVIIc2VnbWVudG8SIAoLb2JzZXJ2YWNvZX'
     'MYCSABKAlSC29ic2VydmFjb2VzEh0KCmNsaWVudGVfaWQYCiABKAVSCWNsaWVudGVJZBIhCgxj'
     'bGllbnRlX25vbWUYCyABKAlSC2NsaWVudGVOb21lEiQKDmNhbXBvc19wZWxhX2lhGAwgAygJUg'
-    'xjYW1wb3NQZWxhSWESHgoIaWFfYXRpdmEYDSABKAhIAFIHaWFBdGl2YYgBAUILCglfaWFfYXRp'
-    'dmE=');
+    'xjYW1wb3NQZWxhSWESHgoIaWFfYXRpdmEYDSABKAhIAFIHaWFBdGl2YYgBARIUCgVzZXRvchgO'
+    'IAEoCVIFc2V0b3ISQwoGZW1haWxzGA8gAygLMisuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaW'
+    'VzLkVtYWlsRG9Db250YXRvUgZlbWFpbHMSRgoHbnVtZXJvcxgQIAMoCzIsLnNtYXJ0Y29yZS5j'
+    'b250cmFjdHMucXVlcmllcy5OdW1lcm9Eb0NvbnRhdG9SB251bWVyb3NCCwoJX2lhX2F0aXZh');
 
 @$core.Deprecated('Use listAtendimentosRequestDescriptor instead')
 const ListAtendimentosRequest$json = {
@@ -4370,6 +4388,120 @@ final $typed_data.Uint8List moverMyEtapaFluxoRequestDescriptor =
         'ChhNb3Zlck15RXRhcGFGbHV4b1JlcXVlc3QSDgoCaWQYASABKAVSAmlkEhsKCXBhcmFfY2ltYR'
         'gCIAEoCFIIcGFyYUNpbWE=');
 
+@$core.Deprecated('Use emailDoContatoDescriptor instead')
+const EmailDoContato$json = {
+  '1': 'EmailDoContato',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'email', '3': 2, '4': 1, '5': 9, '10': 'email'},
+    {'1': 'rotulo', '3': 3, '4': 1, '5': 9, '10': 'rotulo'},
+    {'1': 'principal', '3': 4, '4': 1, '5': 8, '10': 'principal'},
+    {'1': 'pela_ia', '3': 5, '4': 1, '5': 8, '10': 'pelaIa'},
+  ],
+};
+
+/// Descriptor for `EmailDoContato`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List emailDoContatoDescriptor = $convert.base64Decode(
+    'Cg5FbWFpbERvQ29udGF0bxIOCgJpZBgBIAEoBVICaWQSFAoFZW1haWwYAiABKAlSBWVtYWlsEh'
+    'YKBnJvdHVsbxgDIAEoCVIGcm90dWxvEhwKCXByaW5jaXBhbBgEIAEoCFIJcHJpbmNpcGFsEhcK'
+    'B3BlbGFfaWEYBSABKAhSBnBlbGFJYQ==');
+
+@$core.Deprecated('Use numeroDoContatoDescriptor instead')
+const NumeroDoContato$json = {
+  '1': 'NumeroDoContato',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'telefone', '3': 2, '4': 1, '5': 9, '10': 'telefone'},
+    {'1': 'rotulo', '3': 3, '4': 1, '5': 9, '10': 'rotulo'},
+    {'1': 'principal', '3': 4, '4': 1, '5': 8, '10': 'principal'},
+    {'1': 'tipo', '3': 5, '4': 1, '5': 9, '10': 'tipo'},
+  ],
+};
+
+/// Descriptor for `NumeroDoContato`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List numeroDoContatoDescriptor = $convert.base64Decode(
+    'Cg9OdW1lcm9Eb0NvbnRhdG8SDgoCaWQYASABKAVSAmlkEhoKCHRlbGVmb25lGAIgASgJUgh0ZW'
+    'xlZm9uZRIWCgZyb3R1bG8YAyABKAlSBnJvdHVsbxIcCglwcmluY2lwYWwYBCABKAhSCXByaW5j'
+    'aXBhbBISCgR0aXBvGAUgASgJUgR0aXBv');
+
+@$core.Deprecated('Use adicionarEmailDoContatoRequestDescriptor instead')
+const AdicionarEmailDoContatoRequest$json = {
+  '1': 'AdicionarEmailDoContatoRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+    {'1': 'email', '3': 2, '4': 1, '5': 9, '10': 'email'},
+    {'1': 'rotulo', '3': 3, '4': 1, '5': 9, '10': 'rotulo'},
+    {'1': 'principal', '3': 4, '4': 1, '5': 8, '10': 'principal'},
+  ],
+};
+
+/// Descriptor for `AdicionarEmailDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List adicionarEmailDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5BZGljaW9uYXJFbWFpbERvQ29udGF0b1JlcXVlc3QSHQoKY29udGF0b19pZBgBIAEoBVIJY2'
+        '9udGF0b0lkEhQKBWVtYWlsGAIgASgJUgVlbWFpbBIWCgZyb3R1bG8YAyABKAlSBnJvdHVsbxIc'
+        'CglwcmluY2lwYWwYBCABKAhSCXByaW5jaXBhbA==');
+
+@$core.Deprecated('Use atualizarEmailDoContatoRequestDescriptor instead')
+const AtualizarEmailDoContatoRequest$json = {
+  '1': 'AtualizarEmailDoContatoRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+    {'1': 'email_id', '3': 2, '4': 1, '5': 5, '10': 'emailId'},
+    {'1': 'email', '3': 3, '4': 1, '5': 9, '9': 0, '10': 'email', '17': true},
+    {'1': 'rotulo', '3': 4, '4': 1, '5': 9, '9': 1, '10': 'rotulo', '17': true},
+    {'1': 'principal', '3': 5, '4': 1, '5': 8, '10': 'principal'},
+  ],
+  '8': [
+    {'1': '_email'},
+    {'1': '_rotulo'},
+  ],
+};
+
+/// Descriptor for `AtualizarEmailDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List atualizarEmailDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5BdHVhbGl6YXJFbWFpbERvQ29udGF0b1JlcXVlc3QSHQoKY29udGF0b19pZBgBIAEoBVIJY2'
+        '9udGF0b0lkEhkKCGVtYWlsX2lkGAIgASgFUgdlbWFpbElkEhkKBWVtYWlsGAMgASgJSABSBWVt'
+        'YWlsiAEBEhsKBnJvdHVsbxgEIAEoCUgBUgZyb3R1bG+IAQESHAoJcHJpbmNpcGFsGAUgASgIUg'
+        'lwcmluY2lwYWxCCAoGX2VtYWlsQgkKB19yb3R1bG8=');
+
+@$core.Deprecated('Use removerEmailDoContatoRequestDescriptor instead')
+const RemoverEmailDoContatoRequest$json = {
+  '1': 'RemoverEmailDoContatoRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+    {'1': 'email_id', '3': 2, '4': 1, '5': 5, '10': 'emailId'},
+  ],
+};
+
+/// Descriptor for `RemoverEmailDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List removerEmailDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'ChxSZW1vdmVyRW1haWxEb0NvbnRhdG9SZXF1ZXN0Eh0KCmNvbnRhdG9faWQYASABKAVSCWNvbn'
+        'RhdG9JZBIZCghlbWFpbF9pZBgCIAEoBVIHZW1haWxJZA==');
+
+@$core.Deprecated('Use emailsDoContatoResponseDescriptor instead')
+const EmailsDoContatoResponse$json = {
+  '1': 'EmailsDoContatoResponse',
+  '2': [
+    {
+      '1': 'emails',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmailDoContato',
+      '10': 'emails'
+    },
+  ],
+};
+
+/// Descriptor for `EmailsDoContatoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List emailsDoContatoResponseDescriptor =
+    $convert.base64Decode(
+        'ChdFbWFpbHNEb0NvbnRhdG9SZXNwb25zZRJDCgZlbWFpbHMYASADKAsyKy5zbWFydGNvcmUuY2'
+        '9udHJhY3RzLnF1ZXJpZXMuRW1haWxEb0NvbnRhdG9SBmVtYWlscw==');
+
 @$core.Deprecated('Use myContatoDescriptor instead')
 const MyContato$json = {
   '1': 'MyContato',
@@ -4412,6 +4544,23 @@ const MyContato$json = {
       '17': true
     },
     {'1': 'origem', '3': 16, '4': 1, '5': 9, '10': 'origem'},
+    {'1': 'setor', '3': 17, '4': 1, '5': 9, '10': 'setor'},
+    {
+      '1': 'emails',
+      '3': 18,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmailDoContato',
+      '10': 'emails'
+    },
+    {
+      '1': 'numeros',
+      '3': 19,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.NumeroDoContato',
+      '10': 'numeros'
+    },
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -4430,7 +4579,10 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'KAlSC29ic2VydmFjb2VzEhkKCGZvdG9fdXJsGAwgASgJUgdmb3RvVXJsEh4KCGlhX2F0aXZhGA'
     '0gASgISABSB2lhQXRpdmGIAQESIwoNbWluaWF0dXJhX3VybBgOIAEoCVIMbWluaWF0dXJhVXJs'
     'EisKD25hX2xpc3RhX2JyYW5jYRgPIAEoCEgBUg1uYUxpc3RhQnJhbmNhiAEBEhYKBm9yaWdlbR'
-    'gQIAEoCVIGb3JpZ2VtQgsKCV9pYV9hdGl2YUISChBfbmFfbGlzdGFfYnJhbmNh');
+    'gQIAEoCVIGb3JpZ2VtEhQKBXNldG9yGBEgASgJUgVzZXRvchJDCgZlbWFpbHMYEiADKAsyKy5z'
+    'bWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuRW1haWxEb0NvbnRhdG9SBmVtYWlscxJGCgdudW'
+    '1lcm9zGBMgAygLMiwuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVzLk51bWVyb0RvQ29udGF0'
+    'b1IHbnVtZXJvc0ILCglfaWFfYXRpdmFCEgoQX25hX2xpc3RhX2JyYW5jYQ==');
 
 @$core.Deprecated('Use mapeamentoDeColunasDescriptor instead')
 const MapeamentoDeColunas$json = {
@@ -5185,13 +5337,16 @@ const ListMyContatosRequest$json = {
   '2': [
     {'1': 'busca', '3': 1, '4': 1, '5': 9, '10': 'busca'},
     {'1': 'limite', '3': 2, '4': 1, '5': 5, '10': 'limite'},
+    {'1': 'cursor', '3': 3, '4': 1, '5': 9, '10': 'cursor'},
+    {'1': 'contato_id', '3': 4, '4': 1, '5': 5, '10': 'contatoId'},
   ],
 };
 
 /// Descriptor for `ListMyContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List listMyContatosRequestDescriptor = $convert.base64Decode(
     'ChVMaXN0TXlDb250YXRvc1JlcXVlc3QSFAoFYnVzY2EYASABKAlSBWJ1c2NhEhYKBmxpbWl0ZR'
-    'gCIAEoBVIGbGltaXRl');
+    'gCIAEoBVIGbGltaXRlEhYKBmN1cnNvchgDIAEoCVIGY3Vyc29yEh0KCmNvbnRhdG9faWQYBCAB'
+    'KAVSCWNvbnRhdG9JZA==');
 
 @$core.Deprecated('Use listMyContatosResponseDescriptor instead')
 const ListMyContatosResponse$json = {
@@ -5205,14 +5360,16 @@ const ListMyContatosResponse$json = {
       '6': '.smartcore.contracts.queries.MyContato',
       '10': 'contatos'
     },
+    {'1': 'proximo_cursor', '3': 2, '4': 1, '5': 9, '10': 'proximoCursor'},
+    {'1': 'total', '3': 3, '4': 1, '5': 3, '10': 'total'},
   ],
 };
 
 /// Descriptor for `ListMyContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List listMyContatosResponseDescriptor =
-    $convert.base64Decode(
-        'ChZMaXN0TXlDb250YXRvc1Jlc3BvbnNlEkIKCGNvbnRhdG9zGAEgAygLMiYuc21hcnRjb3JlLm'
-        'NvbnRyYWN0cy5xdWVyaWVzLk15Q29udGF0b1IIY29udGF0b3M=');
+final $typed_data.Uint8List listMyContatosResponseDescriptor = $convert.base64Decode(
+    'ChZMaXN0TXlDb250YXRvc1Jlc3BvbnNlEkIKCGNvbnRhdG9zGAEgAygLMiYuc21hcnRjb3JlLm'
+    'NvbnRyYWN0cy5xdWVyaWVzLk15Q29udGF0b1IIY29udGF0b3MSJQoOcHJveGltb19jdXJzb3IY'
+    'AiABKAlSDXByb3hpbW9DdXJzb3ISFAoFdG90YWwYAyABKANSBXRvdGFs');
 
 @$core.Deprecated('Use createMyContatoRequestDescriptor instead')
 const CreateMyContatoRequest$json = {
@@ -5221,13 +5378,19 @@ const CreateMyContatoRequest$json = {
     {'1': 'telefone', '3': 1, '4': 1, '5': 9, '10': 'telefone'},
     {'1': 'nome_contato', '3': 2, '4': 1, '5': 9, '10': 'nomeContato'},
     {'1': 'email', '3': 3, '4': 1, '5': 9, '10': 'email'},
+    {'1': 'cargo', '3': 4, '4': 1, '5': 9, '10': 'cargo'},
+    {'1': 'setor', '3': 5, '4': 1, '5': 9, '10': 'setor'},
+    {'1': 'segmento', '3': 6, '4': 1, '5': 9, '10': 'segmento'},
+    {'1': 'observacoes', '3': 7, '4': 1, '5': 9, '10': 'observacoes'},
   ],
 };
 
 /// Descriptor for `CreateMyContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List createMyContatoRequestDescriptor = $convert.base64Decode(
     'ChZDcmVhdGVNeUNvbnRhdG9SZXF1ZXN0EhoKCHRlbGVmb25lGAEgASgJUgh0ZWxlZm9uZRIhCg'
-    'xub21lX2NvbnRhdG8YAiABKAlSC25vbWVDb250YXRvEhQKBWVtYWlsGAMgASgJUgVlbWFpbA==');
+    'xub21lX2NvbnRhdG8YAiABKAlSC25vbWVDb250YXRvEhQKBWVtYWlsGAMgASgJUgVlbWFpbBIU'
+    'CgVjYXJnbxgEIAEoCVIFY2FyZ28SFAoFc2V0b3IYBSABKAlSBXNldG9yEhoKCHNlZ21lbnRvGA'
+    'YgASgJUghzZWdtZW50bxIgCgtvYnNlcnZhY29lcxgHIAEoCVILb2JzZXJ2YWNvZXM=');
 
 @$core.Deprecated('Use myContatoResponseDescriptor instead')
 const MyContatoResponse$json = {
@@ -5283,6 +5446,7 @@ const UpdateMyContatoRequest$json = {
       '10': 'observacoes',
       '17': true
     },
+    {'1': 'setor', '3': 8, '4': 1, '5': 9, '9': 5, '10': 'setor', '17': true},
     {'1': 'telefone', '3': 4, '4': 1, '5': 9, '10': 'telefone'},
   ],
   '8': [
@@ -5291,6 +5455,7 @@ const UpdateMyContatoRequest$json = {
     {'1': '_cargo'},
     {'1': '_segmento'},
     {'1': '_observacoes'},
+    {'1': '_setor'},
   ],
 };
 
@@ -5299,9 +5464,10 @@ final $typed_data.Uint8List updateMyContatoRequestDescriptor = $convert.base64De
     'ChZVcGRhdGVNeUNvbnRhdG9SZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBImCgxub21lX2NvbnRhdG'
     '8YAiABKAlIAFILbm9tZUNvbnRhdG+IAQESGQoFZW1haWwYAyABKAlIAVIFZW1haWyIAQESGQoF'
     'Y2FyZ28YBSABKAlIAlIFY2FyZ2+IAQESHwoIc2VnbWVudG8YBiABKAlIA1IIc2VnbWVudG+IAQ'
-    'ESJQoLb2JzZXJ2YWNvZXMYByABKAlIBFILb2JzZXJ2YWNvZXOIAQESGgoIdGVsZWZvbmUYBCAB'
-    'KAlSCHRlbGVmb25lQg8KDV9ub21lX2NvbnRhdG9CCAoGX2VtYWlsQggKBl9jYXJnb0ILCglfc2'
-    'VnbWVudG9CDgoMX29ic2VydmFjb2Vz');
+    'ESJQoLb2JzZXJ2YWNvZXMYByABKAlIBFILb2JzZXJ2YWNvZXOIAQESGQoFc2V0b3IYCCABKAlI'
+    'BVIFc2V0b3KIAQESGgoIdGVsZWZvbmUYBCABKAlSCHRlbGVmb25lQg8KDV9ub21lX2NvbnRhdG'
+    '9CCAoGX2VtYWlsQggKBl9jYXJnb0ILCglfc2VnbWVudG9CDgoMX29ic2VydmFjb2VzQggKBl9z'
+    'ZXRvcg==');
 
 @$core.Deprecated('Use definirMyContatoAtivoRequestDescriptor instead')
 const DefinirMyContatoAtivoRequest$json = {

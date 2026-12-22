@@ -1149,6 +1149,31 @@ class AdminServiceClient extends $grpc.Client {
     return $createUnaryCall(_$definirMyContatoAtivo, request, options: options);
   }
 
+  /// F1 (plano 47) — os e-mails do contato. Um deles é o principal; remover o
+  /// principal promove o seguinte. Teto de 10 por contato.
+  $grpc.ResponseFuture<$0.EmailsDoContatoResponse> adicionarEmailDoContato(
+    $0.AdicionarEmailDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$adicionarEmailDoContato, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.EmailsDoContatoResponse> atualizarEmailDoContato(
+    $0.AtualizarEmailDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$atualizarEmailDoContato, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.EmailsDoContatoResponse> removerEmailDoContato(
+    $0.RemoverEmailDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$removerEmailDoContato, request, options: options);
+  }
+
   /// Doc 39 — excluir é DEFINITIVO: o item some do painel, das seleções, da IA e
   /// das estatísticas, não volta, e a linha fica só para a auditoria. Desativar
   /// é o reversível. Os tipos: contato, cliente, atendimento, departamento,
@@ -2136,6 +2161,21 @@ class AdminServiceClient extends $grpc.Client {
           '/smartcore.contracts.queries.AdminService/DefinirMyContatoAtivo',
           ($0.DefinirMyContatoAtivoRequest value) => value.writeToBuffer(),
           $0.SimpleOkResponse.fromBuffer);
+  static final _$adicionarEmailDoContato = $grpc.ClientMethod<
+          $0.AdicionarEmailDoContatoRequest, $0.EmailsDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/AdicionarEmailDoContato',
+      ($0.AdicionarEmailDoContatoRequest value) => value.writeToBuffer(),
+      $0.EmailsDoContatoResponse.fromBuffer);
+  static final _$atualizarEmailDoContato = $grpc.ClientMethod<
+          $0.AtualizarEmailDoContatoRequest, $0.EmailsDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/AtualizarEmailDoContato',
+      ($0.AtualizarEmailDoContatoRequest value) => value.writeToBuffer(),
+      $0.EmailsDoContatoResponse.fromBuffer);
+  static final _$removerEmailDoContato = $grpc.ClientMethod<
+          $0.RemoverEmailDoContatoRequest, $0.EmailsDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/RemoverEmailDoContato',
+      ($0.RemoverEmailDoContatoRequest value) => value.writeToBuffer(),
+      $0.EmailsDoContatoResponse.fromBuffer);
   static final _$excluirMyItem =
       $grpc.ClientMethod<$0.ExcluirMyItemRequest, $0.ExcluirMyItemResponse>(
           '/smartcore.contracts.queries.AdminService/ExcluirMyItem',
@@ -3555,6 +3595,33 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.DefinirMyContatoAtivoRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.AdicionarEmailDoContatoRequest,
+            $0.EmailsDoContatoResponse>(
+        'AdicionarEmailDoContato',
+        adicionarEmailDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.AdicionarEmailDoContatoRequest.fromBuffer(value),
+        ($0.EmailsDoContatoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.AtualizarEmailDoContatoRequest,
+            $0.EmailsDoContatoResponse>(
+        'AtualizarEmailDoContato',
+        atualizarEmailDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.AtualizarEmailDoContatoRequest.fromBuffer(value),
+        ($0.EmailsDoContatoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RemoverEmailDoContatoRequest,
+            $0.EmailsDoContatoResponse>(
+        'RemoverEmailDoContato',
+        removerEmailDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.RemoverEmailDoContatoRequest.fromBuffer(value),
+        ($0.EmailsDoContatoResponse value) => value.writeToBuffer()));
     $addMethod(
         $grpc.ServiceMethod<$0.ExcluirMyItemRequest, $0.ExcluirMyItemResponse>(
             'ExcluirMyItem',
@@ -5101,6 +5168,33 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> definirMyContatoAtivo(
       $grpc.ServiceCall call, $0.DefinirMyContatoAtivoRequest request);
+
+  $async.Future<$0.EmailsDoContatoResponse> adicionarEmailDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.AdicionarEmailDoContatoRequest> $request) async {
+    return adicionarEmailDoContato($call, await $request);
+  }
+
+  $async.Future<$0.EmailsDoContatoResponse> adicionarEmailDoContato(
+      $grpc.ServiceCall call, $0.AdicionarEmailDoContatoRequest request);
+
+  $async.Future<$0.EmailsDoContatoResponse> atualizarEmailDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.AtualizarEmailDoContatoRequest> $request) async {
+    return atualizarEmailDoContato($call, await $request);
+  }
+
+  $async.Future<$0.EmailsDoContatoResponse> atualizarEmailDoContato(
+      $grpc.ServiceCall call, $0.AtualizarEmailDoContatoRequest request);
+
+  $async.Future<$0.EmailsDoContatoResponse> removerEmailDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RemoverEmailDoContatoRequest> $request) async {
+    return removerEmailDoContato($call, await $request);
+  }
+
+  $async.Future<$0.EmailsDoContatoResponse> removerEmailDoContato(
+      $grpc.ServiceCall call, $0.RemoverEmailDoContatoRequest request);
 
   $async.Future<$0.ExcluirMyItemResponse> excluirMyItem_Pre(
       $grpc.ServiceCall $call,
