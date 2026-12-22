@@ -107,7 +107,10 @@ class _DialogoJuncoesState extends State<DialogoJuncoes> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_desfazendo, child: _janela(context));
+
+  Widget _janela(BuildContext context) => AlertDialog(
     title: const Text('Junções'),
     content: SizedBox(
       width: 560,
@@ -125,7 +128,7 @@ class _DialogoJuncoesState extends State<DialogoJuncoes> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.of(context).pop(),
+        onPressed: _desfazendo ? null : () => Navigator.of(context).pop(),
         child: const Text('Fechar'),
       ),
     ],
