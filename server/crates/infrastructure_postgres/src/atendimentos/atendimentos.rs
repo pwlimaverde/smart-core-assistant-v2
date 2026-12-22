@@ -1198,10 +1198,15 @@ pub async fn gravar_telefone_da_conversa(
 #[derive(Debug, Clone)]
 pub struct ConversaDaMensagem {
     pub contato_id: i32,
+    /// O número da conversa, como está gravado no contato. Pode ser um LID,
+    /// quando o provedor nunca disse o telefone.
+    pub telefone: String,
     pub atendimento: Atendimento,
     pub nova: bool,
     /// F2 (plano 40) — a IA responde a este contato?
     pub ia_ativa: bool,
+    /// Contato que acabou de ser marcado como só LID (para a métrica).
+    pub lid_novo: bool,
 }
 
 /// O contato e a conversa de uma mensagem que chegou por `telefone`, criando o
@@ -1210,6 +1215,10 @@ pub struct ConversaDaMensagem {
 /// A trava do número vem antes de procurar o contato: se ele estiver sendo
 /// juntado a outro neste instante, a leitura já encontra o dono certo (D5 do
 /// plano 47).
+///
+/// `lid` igual a `telefone` = o provedor só mandou o LID. Se o telefone dele já
+/// é conhecido, vale o telefone; senão a conversa nasce no LID, marcada como
+/// tal, e nenhuma mensagem se perde.
 #[tracing::instrument(
     skip_all,
     name = "contato.resolver_numero",
@@ -1223,6 +1232,7 @@ pub async fn conversa_da_mensagem(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
     telefone: &str,
+    lid: Option<&str>,
     push_name: Option<&str>,
 ) -> Result<ConversaDaMensagem, DbError> {
     use crate::clientes::contato_numeros;
@@ -1233,13 +1243,20 @@ pub async fn conversa_da_mensagem(
 
     let repo_contato = PostgresContatoRepository;
     let span = tracing::Span::current();
+    let so_lid = lid == Some(telefone);
+    let conhecido = if so_lid {
+        contato_numeros::telefone_do_lid(tx, ctx, telefone).await?
+    } else {
+        None
+    };
+    let telefone = conhecido.as_deref().unwrap_or(telefone);
     contato_numeros::travar(tx, ctx, telefone).await?;
     // Excluído não é encontrado aqui: quem foi excluído e volta a escrever vira
     // contato NOVO, sem o histórico excluído (doc 39).
     let (contato_id, telefone_gravado) =
         match contato_numeros::achar(tx, ctx, telefone, None).await? {
             Some(n) => {
-                span.record("resultado", n.resultado());
+                span.record("resultado", if so_lid { "lid" } else { n.resultado() });
                 (n.contato_id, n.telefone)
             }
             None => {
@@ -1249,6 +1266,15 @@ pub async fn conversa_da_mensagem(
             }
         };
     span.record("contato_id", contato_id);
+    let lid_novo = so_lid
+        && conhecido.is_none()
+        && contato_numeros::marcar_lid(tx, ctx, contato_id, telefone).await?;
+    if lid_novo {
+        tracing::warn!(
+            contato_id,
+            "conversa só com o identificador do WhatsApp, sem o telefone"
+        );
+    }
 
     // Inativo que voltou a escrever: é uma pessoa real mandando mensagem, e a
     // conversa precisa aparecer para quem atende.
@@ -1277,9 +1303,11 @@ pub async fn conversa_da_mensagem(
         .unwrap_or(true);
     Ok(ConversaDaMensagem {
         contato_id,
+        telefone: telefone_gravado,
         atendimento,
         nova,
         ia_ativa,
+        lid_novo,
     })
 }
 
@@ -1299,7 +1327,10 @@ pub async fn buscar_ativo_por_telefone(
         r#"SELECT a.id
              FROM oraculo_atendimento a
             WHERE a.tenant_id = $1 AND a.excluido_em IS NULL
-              AND a.telefone_conversa = ANY($2::text[])
+              AND (a.telefone_conversa = ANY($2::text[])
+                   -- A presença pode trazer só o LID de um telefone conhecido.
+                   OR a.telefone_conversa IN (SELECT wc.jid FROM whatsapp_contact wc
+                                               WHERE wc.tenant_id = $1 AND wc.lid = $3))
               AND a.status NOT IN ('resolvido', 'cancelado', 'arquivado')
             ORDER BY a.data_inicio DESC
             LIMIT 1"#,
@@ -1308,6 +1339,7 @@ pub async fn buscar_ativo_por_telefone(
     // F0: a presença chega pelo JID; a linha pode ter o celular em outra forma.
     // A conversa é a daquele número, não a de outro número da mesma pessoa.
     .bind(domain_whatsapp::telefone::variantes(telefone))
+    .bind(telefone)
     .fetch_optional(&mut **tx)
     .await?;
     Ok(row.map(|(id,)| id))

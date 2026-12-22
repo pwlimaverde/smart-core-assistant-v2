@@ -6,7 +6,7 @@ use sqlx::PgPool;
 
 use infrastructure_postgres::atendimentos::atendimentos::{
     status_do_tipo_etapa, status_e_fim_de_linha, tipo_etapa_do_status, Atendimento,
-    AtendimentoRepository, PostgresAtendimentoRepository,
+    AtendimentoRepository, ConversaDaMensagem, PostgresAtendimentoRepository,
 };
 use infrastructure_postgres::atendimentos::campos::{
     CampoPersonalizadoRepository, PostgresCampoPersonalizadoRepository,
@@ -1115,8 +1115,9 @@ impl AtendimentoStore for PgAtendimentoStore {
         &self,
         ctx: &RequestContext,
         telefone: &str,
+        lid: Option<String>,
         push_name: Option<String>,
-    ) -> Result<(i32, Atendimento, bool, bool), DbError> {
+    ) -> Result<ConversaDaMensagem, DbError> {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         let telefone = telefone.to_string();
@@ -1125,10 +1126,11 @@ impl AtendimentoStore for PgAtendimentoStore {
                 &mut tx,
                 &ctx,
                 &telefone,
+                lid.as_deref(),
                 push_name.as_deref(),
             )
             .await?;
-            Ok(((c.contato_id, c.atendimento, c.nova, c.ia_ativa), tx))
+            Ok((c, tx))
         })
         .await
     }

@@ -3,7 +3,7 @@
 //! persistência de mensagem) vive no adapter (DIP).
 
 use async_trait::async_trait;
-use infrastructure_postgres::atendimentos::atendimentos::Atendimento;
+use infrastructure_postgres::atendimentos::atendimentos::{Atendimento, ConversaDaMensagem};
 use infrastructure_postgres::atendimentos::encaminhamento::{
     Conferido, DestinoDeEncaminhamento, Gravacao, Pedido, Preparacao, Recusa,
 };
@@ -575,14 +575,15 @@ pub trait AtendimentoStore: Send + Sync {
 
     /// Busca ou cria um contato pelo telefone, e busca ou cria um atendimento ativo para esse contato.
     ///
-    /// Devolve `(contato_id, atendimento, é_novo, ia_ativa_do_contato)`; o
-    /// último é a barreira do contato do worker (F2).
+    /// `lid` igual a `telefone` = o provedor só mandou o identificador do
+    /// WhatsApp (F3c do plano 47).
     async fn resolver_atendimento_para_contato(
         &self,
         ctx: &RequestContext,
         telefone: &str,
+        lid: Option<String>,
         push_name: Option<String>,
-    ) -> Result<(i32, Atendimento, bool, bool), DbError>;
+    ) -> Result<ConversaDaMensagem, DbError>;
 
     /// Grava as mensagens de texto do histórico do aparelho (`HistorySync`) de
     /// uma conversa individual.

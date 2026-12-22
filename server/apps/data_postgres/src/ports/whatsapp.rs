@@ -97,11 +97,13 @@ pub trait WhatsappStore: Send + Sync {
         token: &str,
     ) -> Result<Option<WhatsappInstance>, DbError>;
 
-    /// Verifica se um número de telefone está na whitelist.
+    /// Verifica se um número de telefone está na whitelist. `lid` = os dígitos
+    /// são de um LID, e vale o telefone conhecido dele.
     async fn verificar_telefone_whitelist(
         &self,
         ctx: &RequestContext,
         phone_number: &str,
+        lid: bool,
     ) -> Result<bool, DbError>;
 
     /// P7 — os números ignorados do tenant, inclusive os desligados.
@@ -154,12 +156,14 @@ pub trait WhatsappStore: Send + Sync {
     ) -> Result<Vec<(i32, Option<i32>, String)>, DbError>;
 
     /// Liga o contato à conexão por onde ele escreveu. É o que o envio do
-    /// atendente usa para saber por qual WhatsApp responder.
+    /// atendente usa para saber por qual WhatsApp responder. O `lid`, quando
+    /// veio, fica guardado junto do número.
     async fn vincular_contato(
         &self,
         ctx: &RequestContext,
         instance_id: i32,
         jid: &str,
+        lid: Option<String>,
         contato_id: i32,
     ) -> Result<(), DbError>;
 }

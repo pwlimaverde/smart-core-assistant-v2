@@ -284,18 +284,32 @@ impl WhatsappStore for PgWhatsappStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, phone_number = phone_number))]
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, lid = lid))]
     async fn verificar_telefone_whitelist(
         &self,
         ctx: &RequestContext,
         phone_number: &str,
+        lid: bool,
     ) -> Result<bool, DbError> {
         let repo = PostgresWhiteListRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         let phone_number = phone_number.to_string();
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let res = repo.esta_na_lista(&mut tx, &ctx, &phone_number).await?;
+            let mut res = repo.esta_na_lista(&mut tx, &ctx, &phone_number).await?;
+            if lid && !res {
+                // A lista guarda telefone: vale o que se conhece do LID.
+                let conhecido =
+                    infrastructure_postgres::clientes::contato_numeros::telefone_do_lid(
+                        &mut tx,
+                        &ctx,
+                        &phone_number,
+                    )
+                    .await?;
+                if let Some(telefone) = conhecido {
+                    res = repo.esta_na_lista(&mut tx, &ctx, &telefone).await?;
+                }
+            }
             Ok((res, tx))
         })
         .await
@@ -441,6 +455,7 @@ impl WhatsappStore for PgWhatsappStore {
         ctx: &RequestContext,
         instance_id: i32,
         jid: &str,
+        lid: Option<String>,
         contato_id: i32,
     ) -> Result<(), DbError> {
         let repo = PostgresWhatsappContactRepository;
@@ -450,6 +465,16 @@ impl WhatsappStore for PgWhatsappStore {
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
             repo.criar_ou_atualizar(&mut tx, &ctx, instance_id, &jid, Some(contato_id))
                 .await?;
+            if let Some(lid) = lid {
+                infrastructure_postgres::integracoes::whatsapp::registrar_lid(
+                    &mut tx,
+                    &ctx,
+                    instance_id,
+                    &jid,
+                    &lid,
+                )
+                .await?;
+            }
             Ok(((), tx))
         })
         .await

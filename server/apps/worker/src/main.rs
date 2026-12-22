@@ -2901,6 +2901,9 @@ async fn processar_mensagem_recebida(
     // 1. Resolve atendimento para contato
     let resolve_payload = serde_json::json!({
         "phone": msg_normalized.sender,
+        // Igual ao `phone` quando o provedor não informou o telefone; junto com
+        // ele, é o par que liga os dois (F3c do plano 47).
+        "lid": msg_normalized.lid,
         // Mensagem que o próprio aparelho enviou traz o nome de perfil do DONO
         // do número, não o do cliente: usá-lo cadastrava o cliente com o nome
         // de quem atende.

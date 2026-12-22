@@ -146,3 +146,42 @@ async fn principal(
     .await?
     .flatten())
 }
+
+/// O telefone já conhecido de um LID: o provedor mandou os dois juntos alguma
+/// vez. `None` = nunca mandou.
+pub async fn telefone_do_lid(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    lid: &str,
+) -> Result<Option<String>, DbError> {
+    Ok(sqlx::query_scalar(
+        "SELECT jid FROM whatsapp_contact
+          WHERE tenant_id = $1 AND lid = $2 AND jid <> $2 AND jid ~ '^[0-9]{8,15}$'
+          ORDER BY updated_at DESC, id DESC
+          LIMIT 1",
+    )
+    .bind(ctx.tenant_id)
+    .bind(lid)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// Marca que o "número" gravado é só um LID. `true` quando a marca é nova.
+pub async fn marcar_lid(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    lid: &str,
+) -> Result<bool, DbError> {
+    let r = sqlx::query(
+        "UPDATE oraculo_contato_telefone SET tipo = 'lid'
+          WHERE tenant_id = $1 AND contato_id = $2 AND telefone = $3
+            AND excluido_em IS NULL AND tipo <> 'lid'",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(lid)
+    .execute(&mut **tx)
+    .await?;
+    Ok(r.rows_affected() > 0)
+}

@@ -496,3 +496,27 @@ impl WhatsappContactRepository for PostgresWhatsappContactRepository {
         Ok(row)
     }
 }
+
+/// Guarda o par LID e telefone que o provedor mandou junto. É ele que leva a
+/// mensagem que traz só o LID ao contato certo.
+#[tracing::instrument(skip_all, fields(instance_id = instance_id))]
+pub async fn registrar_lid(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    instance_id: i32,
+    jid: &str,
+    lid: &str,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE whatsapp_contact SET lid = $4
+          WHERE tenant_id = $1 AND instance_id = $2 AND jid = $3
+            AND lid IS DISTINCT FROM $4",
+    )
+    .bind(ctx.tenant_id)
+    .bind(instance_id)
+    .bind(jid)
+    .bind(lid)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

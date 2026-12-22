@@ -768,3 +768,42 @@ groups:
                 - evaluator:
                     type: gt
                     params: [0.8]
+
+      # F3c do plano 47: o provedor mandou só o LID e o telefone não é conhecido.
+      # A conversa abre assim mesmo, mas a resposta pode não chegar.
+      - uid: contato-so-lid
+        title: Contato novo sem telefone (só o identificador do WhatsApp)
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            Uma conversa entrou só com o identificador interno do WhatsApp (LID), sem o telefone. Informe o número na ficha do contato e confira a versão da evolution-go.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 3600, to: 0 }
+            model:
+              expr: "sum(increase(smartcore_contato_so_lid_total[1h]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]

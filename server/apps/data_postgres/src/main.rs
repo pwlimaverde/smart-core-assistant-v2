@@ -147,6 +147,7 @@ async fn main() -> anyhow::Result<()> {
     // Panic em task de background mata so a task: o processo segue vivo e a
     // funcionalidade some sem deixar rastro. O hook garante o registro estruturado.
     observability::instalar_hook_de_panic("data_postgres");
+    observability::usage_metrics::registrar_contato_so_lid(0);
     tracing::info!("Iniciando serviço data_postgres...");
 
     // 2. Conecta ao banco de dados e roda migrations.
@@ -4031,18 +4032,36 @@ async fn handler_resolve_atendimento_para_contato(
     let phone =
         domain_whatsapp::telefone::canonico(phone, domain_whatsapp::telefone::Origem::Provedor)
             .unwrap_or_else(|_| phone.to_string());
+    // F3c — o identificador interno do WhatsApp; igual ao `phone` quando o
+    // provedor não disse o telefone.
+    let lid = payload_json
+        .get("lid")
+        .and_then(|v| v.as_str())
+        .filter(|l| !l.is_empty())
+        .map(str::to_string);
     let ctx = contexto_do_envelope(&env);
     match store
-        .resolver_atendimento_para_contato(&ctx, &phone, push_name)
+        .resolver_atendimento_para_contato(&ctx, &phone, lid.clone(), push_name)
         .await
     {
-        Ok((contato_id, atendimento, is_new, contato_ia_ativa)) => {
+        Ok(conversa) => {
+            let contato_id = conversa.contato_id;
+            let atendimento = conversa.atendimento;
+            if conversa.lid_novo {
+                observability::usage_metrics::registrar_contato_so_lid(1);
+            }
             // Sem este vínculo o envio do atendente não sabe por qual conexão
             // responder e a mensagem vai para dead-letter. Falhar aqui não pode
             // perder a mensagem recebida: só registra e segue.
             if let Some(instancia) = instance_id.filter(|id| *id > 0) {
+                // Só o LID, com o telefone já conhecido: o vínculo é do telefone.
+                let jid = if lid.as_deref() == Some(phone.as_str()) {
+                    conversa.telefone
+                } else {
+                    phone
+                };
                 if let Err(err) = whatsapp
-                    .vincular_contato(&ctx, instancia, &phone, contato_id)
+                    .vincular_contato(&ctx, instancia, &jid, lid, contato_id)
                     .await
                 {
                     tracing::warn!(
@@ -4063,9 +4082,9 @@ async fn handler_resolve_atendimento_para_contato(
                     "bot_pode_atender": atendimento.bot_pode_atender,
                     "instancia_responde_bot": instancia_responde_bot,
                     // F2 — barreira do contato (`oraculo_contato.ia_ativa`).
-                    "contato_ia_ativa": contato_ia_ativa,
+                    "contato_ia_ativa": conversa.ia_ativa,
                     "atendente_humano_id": atendimento.atendente_humano_id,
-                    "is_new": is_new,
+                    "is_new": conversa.nova,
                 }),
             )
         }
@@ -13913,7 +13932,11 @@ async fn handler_is_phone_whitelisted(store: &dyn ports::WhatsappStore, env: Env
     };
 
     let ctx = contexto_do_envelope(&env);
-    match store.verificar_telefone_whitelist(&ctx, phone).await {
+    let lid = payload
+        .get("lid")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    match store.verificar_telefone_whitelist(&ctx, phone, lid).await {
         Ok(whitelisted) => ok_reply(
             &env,
             "IsPhoneWhitelistedReply",
@@ -14223,8 +14246,9 @@ mod tests_whatsapp_unit {
         store
             .expect_verificar_telefone_whitelist()
             .times(1)
-            .returning(|_ctx, phone| {
+            .returning(|_ctx, phone, lid| {
                 assert_eq!(phone, "5511999999999");
+                assert!(!lid, "sem a marca, é telefone");
                 Ok(true)
             });
 
@@ -14938,6 +14962,49 @@ mod tests_atendimento_cliente_unit {
         }
     }
 
+    fn conversa_fake() -> infrastructure_postgres::atendimentos::atendimentos::ConversaDaMensagem {
+        infrastructure_postgres::atendimentos::atendimentos::ConversaDaMensagem {
+            contato_id: 569,
+            telefone: "558897141275".into(),
+            atendimento: atendimento_fake(466),
+            nova: false,
+            ia_ativa: true,
+            lid_novo: false,
+        }
+    }
+
+    /// F3c — só o LID, de telefone já conhecido: o vínculo é gravado no
+    /// telefone, e não num "número" feito dos dígitos do LID.
+    #[tokio::test]
+    async fn resolver_contato_por_lid_vincula_o_telefone_conhecido() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_resolver_atendimento_para_contato()
+            .withf(|_, telefone, lid, _| lid.as_deref() == Some(telefone))
+            .returning(|_, _, _, _| Ok(conversa_fake()));
+        let mut whatsapp = crate::ports::MockWhatsappStore::new();
+        whatsapp
+            .expect_buscar_instancia()
+            .returning(|_, _| Ok(None));
+        whatsapp
+            .expect_vincular_contato()
+            .times(1)
+            .withf(|_, _, jid, lid, _| {
+                jid == "558897141275" && lid.as_deref() == Some("82506422431828")
+            })
+            .returning(|_, _, _, _, _| Ok(()));
+        let env = envelope_com_payload(
+            "ResolveAtendimentoParaContato",
+            serde_json::json!({
+                "phone": "82506422431828", "lid": "82506422431828", "instance_id": 181
+            }),
+        );
+
+        let resp = handler_resolve_atendimento_para_contato(&store, &whatsapp, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
     /// Sem o vínculo contato↔conexão, o envio do atendente ia para dead-letter
     /// (`sem_whatsapp_contact_ativo`): a mensagem recebida é que o cria.
     #[tokio::test]
@@ -14946,7 +15013,7 @@ mod tests_atendimento_cliente_unit {
         store
             .expect_resolver_atendimento_para_contato()
             .times(1)
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), false, true)));
+            .returning(|_, _, _, _| Ok(conversa_fake()));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp
             .expect_buscar_instancia()
@@ -14954,13 +15021,18 @@ mod tests_atendimento_cliente_unit {
         whatsapp
             .expect_vincular_contato()
             .times(1)
-            .withf(|_, instancia, jid, contato| {
-                *instancia == 181 && jid == "558897141275" && *contato == 569
+            .withf(|_, instancia, jid, lid, contato| {
+                *instancia == 181
+                    && jid == "558897141275"
+                    && lid.as_deref() == Some("82506422431828")
+                    && *contato == 569
             })
-            .returning(|_, _, _, _| Ok(()));
+            .returning(|_, _, _, _, _| Ok(()));
         let env = envelope_com_payload(
             "ResolveAtendimentoParaContato",
-            serde_json::json!({ "phone": "558897141275", "instance_id": 181 }),
+            serde_json::json!({
+                "phone": "558897141275", "lid": "82506422431828", "instance_id": 181
+            }),
         );
 
         let resp = handler_resolve_atendimento_para_contato(&store, &whatsapp, env).await;
@@ -14974,14 +15046,14 @@ mod tests_atendimento_cliente_unit {
         let mut store = MockAtendimentoStore::new();
         store
             .expect_resolver_atendimento_para_contato()
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), false, true)));
+            .returning(|_, _, _, _| Ok(conversa_fake()));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp
             .expect_buscar_instancia()
             .returning(|_, _| Ok(None));
         whatsapp
             .expect_vincular_contato()
-            .returning(|_, _, _, _| Err(infrastructure_postgres::DbError::NotFound));
+            .returning(|_, _, _, _, _| Err(infrastructure_postgres::DbError::NotFound));
         let env = envelope_com_payload(
             "ResolveAtendimentoParaContato",
             serde_json::json!({ "phone": "558897141275", "instance_id": 181 }),
@@ -15000,7 +15072,7 @@ mod tests_atendimento_cliente_unit {
         let mut store = MockAtendimentoStore::new();
         store
             .expect_resolver_atendimento_para_contato()
-            .returning(|_, _, _| Ok((569, atendimento_fake(466), true, false)));
+            .returning(|_, _, _, _| Ok(conversa_fake()));
         let mut whatsapp = crate::ports::MockWhatsappStore::new();
         whatsapp.expect_vincular_contato().times(0);
         let env = envelope_com_payload(

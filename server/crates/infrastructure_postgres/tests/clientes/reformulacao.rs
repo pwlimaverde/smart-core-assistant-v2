@@ -712,17 +712,19 @@ async fn test_cada_conversa_responde_pelo_seu_numero() {
     let con_a = conexao_de(&mut tx, &ctx, a, ana).await;
     let con_b = conexao_de(&mut tx, &ctx, b, ana).await;
 
-    let de_a = conversa_da_mensagem(&mut tx, &ctx, a, Some("Ana"))
+    let de_a = conversa_da_mensagem(&mut tx, &ctx, a, None, Some("Ana"))
         .await
         .unwrap();
     // Sem o nono dígito, é o mesmo número B.
-    let de_b = conversa_da_mensagem(&mut tx, &ctx, "551177770002", Some("Ana Trabalho"))
+    let de_b = conversa_da_mensagem(&mut tx, &ctx, "551177770002", None, Some("Ana Trabalho"))
         .await
         .unwrap();
     assert_eq!((de_a.contato_id, de_b.contato_id), (ana, ana));
     assert!(de_a.nova && de_b.nova);
     assert_ne!(de_a.atendimento.id, de_b.atendimento.id);
-    let de_novo = conversa_da_mensagem(&mut tx, &ctx, b, None).await.unwrap();
+    let de_novo = conversa_da_mensagem(&mut tx, &ctx, b, None, None)
+        .await
+        .unwrap();
     assert!(!de_novo.nova);
     assert_eq!(de_novo.atendimento.id, de_b.atendimento.id);
 
@@ -811,7 +813,7 @@ async fn test_cada_conversa_responde_pelo_seu_numero() {
         buscar_ativo_por_telefone(&mut tx, &ctx_b, b).await.unwrap(),
         None
     );
-    let outro = conversa_da_mensagem(&mut tx, &ctx_b, b, None)
+    let outro = conversa_da_mensagem(&mut tx, &ctx_b, b, None, None)
         .await
         .unwrap();
     assert_ne!(outro.contato_id, ana);
@@ -836,7 +838,7 @@ async fn test_mensagens_simultaneas_abrem_uma_conversa() {
         tokio::spawn(async move {
             let mut tx = pool.begin().await.unwrap();
             configurar_tenant_transacao(&mut tx, ctx.tenant_id).await;
-            let c = conversa_da_mensagem(&mut tx, &ctx, telefone, None)
+            let c = conversa_da_mensagem(&mut tx, &ctx, telefone, None, None)
                 .await
                 .unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -864,4 +866,72 @@ async fn test_mensagens_simultaneas_abrem_uma_conversa() {
 
     assert_eq!((um.0, um.1), (dois.0, dois.1));
     assert!(um.2 != dois.2, "só uma das duas abre a conversa");
+}
+
+/// F3c — LID: o par guardado leva a mensagem que só traz o LID ao contato
+/// certo; sem par, a conversa nasce marcada como `lid`, e a segunda mensagem
+/// cai na mesma.
+#[tokio::test]
+async fn test_mensagem_so_com_lid() {
+    use infrastructure_postgres::atendimentos::atendimentos::{
+        buscar_ativo_por_telefone, conversa_da_mensagem,
+    };
+    use infrastructure_postgres::clientes::contato_numeros::telefone_do_lid;
+    use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F3c").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let (tel, lid) = ("5511988880001", "82506422431828");
+
+    let ana = repo
+        .salvar(&mut tx, &ctx, tel, Some("Ana"))
+        .await
+        .unwrap()
+        .id;
+    let con = conexao_de(&mut tx, &ctx, tel, ana).await;
+    let pelo_telefone = conversa_da_mensagem(&mut tx, &ctx, tel, Some(lid), None)
+        .await
+        .unwrap();
+    registrar_lid(&mut tx, &ctx, con, tel, lid).await.unwrap();
+
+    let pelo_lid = conversa_da_mensagem(&mut tx, &ctx, lid, Some(lid), None)
+        .await
+        .unwrap();
+    assert_eq!(pelo_lid.contato_id, ana);
+    assert_eq!(pelo_lid.atendimento.id, pelo_telefone.atendimento.id);
+    assert_eq!(pelo_lid.telefone, tel);
+    assert_eq!(
+        buscar_ativo_por_telefone(&mut tx, &ctx, lid).await.unwrap(),
+        Some(pelo_telefone.atendimento.id),
+        "a presença também pode trazer só o LID"
+    );
+
+    // LID desconhecido: conversa nova, marcada; nada se perde.
+    let outro = "82506422439999";
+    let nova = conversa_da_mensagem(&mut tx, &ctx, outro, Some(outro), None)
+        .await
+        .unwrap();
+    assert!(nova.nova && nova.contato_id != ana);
+    let de_novo = conversa_da_mensagem(&mut tx, &ctx, outro, Some(outro), None)
+        .await
+        .unwrap();
+    assert_eq!(de_novo.atendimento.id, nova.atendimento.id);
+    let tipo: String =
+        sqlx::query_scalar("SELECT tipo FROM oraculo_contato_telefone WHERE contato_id = $1")
+            .bind(nova.contato_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(tipo, "lid");
+
+    // O par é do tenant.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F3c B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    assert_eq!(telefone_do_lid(&mut tx, &ctx_b, lid).await.unwrap(), None);
+
+    tx.rollback().await.unwrap();
 }
