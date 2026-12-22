@@ -36,8 +36,9 @@ void main() {
   });
   setUp(() {
     client = _MockAdminClient();
-    when(() => client.listMyContatos(any()))
-        .thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
+    when(
+      () => client.listMyContatos(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
   });
   tearDown(() => getIt.reset());
 
@@ -45,16 +46,6 @@ void main() {
     listar: ListarContatosUsecase(
       repository: ListarContatosRepository(
         datasource: ListarContatosDatasource(client: client),
-      ),
-    ),
-    criar: CriarContatoUsecase(
-      repository: CriarContatoRepository(
-        datasource: CriarContatoDatasource(client: client),
-      ),
-    ),
-    atualizar: AtualizarContatoUsecase(
-      repository: AtualizarContatoRepository(
-        datasource: AtualizarContatoDatasource(client: client),
       ),
     ),
     definirAtivo: DefinirContatoAtivoUsecase(
@@ -238,8 +229,9 @@ void main() {
     });
 
     testWidgets('mudar uma opção refaz a prévia', (tester) async {
-      when(() => client.importarContatosDeArquivo(any()))
-          .thenAnswer((_) => respostaGrpc(previa()));
+      when(
+        () => client.importarContatosDeArquivo(any()),
+      ).thenAnswer((_) => respostaGrpc(previa()));
       await montarDialogo(
         tester,
         DialogoImportarArquivo(
@@ -373,8 +365,9 @@ void main() {
     });
 
     testWidgets('vCard vai sem as fotos', (tester) async {
-      when(() => client.importarContatosDeArquivo(any()))
-          .thenAnswer((_) => respostaGrpc(previa()));
+      when(
+        () => client.importarContatosDeArquivo(any()),
+      ).thenAnswer((_) => respostaGrpc(previa()));
       const vcf = 'BEGIN:VCARD\nFN:Ana\nPHOTO:AAAA\n BBBB\nTEL:1\nEND:VCARD\n';
       await abrir(
         tester,
@@ -385,9 +378,9 @@ void main() {
         ),
       );
       final enviado =
-          verify(() => client.importarContatosDeArquivo(captureAny()))
-                  .captured
-                  .single
+          verify(
+                () => client.importarContatosDeArquivo(captureAny()),
+              ).captured.single
               as proto.ImportarContatosDeArquivoRequest;
       expect(utf8.decode(enviado.conteudo), isNot(contains('PHOTO')));
     });
@@ -450,9 +443,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final pedido =
-          verify(() => client.desfazerImportacaoDeContatos(captureAny()))
-                  .captured
-                  .single
+          verify(
+                () => client.desfazerImportacaoDeContatos(captureAny()),
+              ).captured.single
               as proto.DesfazerImportacaoDeContatosRequest;
       expect(pedido.importacaoId, 1);
       expect(find.text('4 contatos removidos.'), findsOneWidget);

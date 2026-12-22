@@ -9,6 +9,7 @@ import 'package:login_module/login_module.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operacional_module/operacional_module.dart'
     show AvatarDoContato;
+import 'package:presentation_module/presentation_module.dart';
 import 'package:return_success_or_error/return_success_or_error.dart';
 import 'package:tenant_module/src/features/contatos/data/datasources/contatos_datasources.dart';
 import 'package:tenant_module/src/features/contatos/data/repositories/contatos_repositories.dart';
@@ -104,16 +105,6 @@ void main() {
           listar: ListarContatosUsecase(
             repository: ListarContatosRepository(
               datasource: ListarContatosDatasource(client: client),
-            ),
-          ),
-          criar: CriarContatoUsecase(
-            repository: CriarContatoRepository(
-              datasource: CriarContatoDatasource(client: client),
-            ),
-          ),
-          atualizar: AtualizarContatoUsecase(
-            repository: AtualizarContatoRepository(
-              datasource: AtualizarContatoDatasource(client: client),
             ),
           ),
           definirAtivo: DefinirContatoAtivoUsecase(
@@ -286,9 +277,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      final enviados = verify(() => client.listMyContatos(captureAny()))
-          .captured
-          .cast<proto.ListMyContatosRequest>();
+      final enviados = verify(
+        () => client.listMyContatos(captureAny()),
+      ).captured.cast<proto.ListMyContatosRequest>();
       // Uma na montagem e uma pela foto vencida; a segunda falha (URL nova
       // que também não abre) fica nas iniciais.
       expect(enviados, hasLength(2));
@@ -322,9 +313,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final enviado =
-            verify(() => client.definirIaDoContato(captureAny()))
-                    .captured
-                    .single
+            verify(
+                  () => client.definirIaDoContato(captureAny()),
+                ).captured.single
                 as proto.DefinirIaDoContatoRequest;
         expect(enviado.id, 1);
         expect(enviado.habilitado, isFalse);
@@ -381,7 +372,7 @@ void main() {
           const ListarContatosParameters(),
         );
 
-        expect(contatos.single.iaAtiva, isTrue);
+        expect(contatos.contatos.single.iaAtiva, isTrue);
       });
     });
 
@@ -553,7 +544,7 @@ void main() {
           const ListarContatosParameters(),
         );
 
-        expect(contatos.single.naListaBranca, isFalse);
+        expect(contatos.contatos.single.naListaBranca, isFalse);
       });
     });
 
@@ -740,9 +731,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final pedido =
-            verify(() => client.definirIaDosContatosEmLote(captureAny()))
-                    .captured
-                    .first
+            verify(
+                  () => client.definirIaDosContatosEmLote(captureAny()),
+                ).captured.first
                 as proto.DefinirIaDosContatosEmLoteRequest;
         expect(pedido.busca, 'maria');
       });
@@ -789,7 +780,7 @@ void main() {
         const ListarContatosParameters(),
       );
 
-      expect(contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
+      expect(contatos.contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
     });
 
     test('a URL da foto vem do servidor para o modelo', () async {
@@ -799,7 +790,7 @@ void main() {
         const ListarContatosParameters(),
       );
 
-      expect(contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
+      expect(contatos.contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
     });
 
     testWidgets('contato só com número é marcado como pendente', (
@@ -856,12 +847,102 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      final enviados = verify(() => client.listMyContatos(captureAny()))
-          .captured
-          .cast<proto.ListMyContatosRequest>();
+      final enviados = verify(
+        () => client.listMyContatos(captureAny()),
+      ).captured.cast<proto.ListMyContatosRequest>();
       // Uma na montagem, uma da busca — o 'mar' intermediário foi descartado.
       expect(enviados, hasLength(2));
       expect(enviados.last.busca, 'maria');
+    });
+
+    testWidgets('rolar até o fim pede a página seguinte e soma à lista', (
+      tester,
+    ) async {
+      registrar();
+      final agora = Int64(DateTime.now().millisecondsSinceEpoch);
+      proto.MyContato linha(int id) => proto.MyContato(
+        id: id,
+        nomeContato: 'Pessoa $id',
+        ativo: true,
+        ultimaInteracao: agora,
+        cadastradoEm: agora,
+      );
+      when(() => client.listMyContatos(any())).thenAnswer((inv) {
+        final req =
+            inv.positionalArguments.single as proto.ListMyContatosRequest;
+        return respostaGrpc(
+          req.cursor.isEmpty
+              ? proto.ListMyContatosResponse(
+                  contatos: [for (var i = 1; i <= 50; i++) linha(i)],
+                  proximoCursor: 'pagina-2',
+                  total: Int64(52),
+                )
+              : proto.ListMyContatosResponse(
+                  // A 3 recebeu mensagem durante a rolagem e veio de novo.
+                  contatos: [linha(51), linha(52), linha(3)],
+                  total: Int64(52),
+                ),
+        );
+      });
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('52 contatos'), findsOneWidget);
+      final controller = getIt<ContatosController>();
+      await tester.scrollUntilVisible(
+        find.text('Pessoa 52'),
+        400,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+
+      final ids = switch (controller.state) {
+        SuccessState(:final data) => [for (final c in data) c.id],
+        _ => const <int>[],
+      };
+      expect(ids, [for (var i = 1; i <= 52; i++) i]);
+      expect(controller.temMais, isFalse);
+    });
+
+    testWidgets('a linha mostra cargo, quantos números e a observação', (
+      tester,
+    ) async {
+      registrar();
+      final agora = Int64(DateTime.now().millisecondsSinceEpoch);
+      when(() => client.listMyContatos(any())).thenAnswer(
+        (_) => respostaGrpc(
+          proto.ListMyContatosResponse(
+            contatos: [
+              proto.MyContato(
+                id: 1,
+                nomeContato: 'Ana Exemplo',
+                telefone: '5511988880001',
+                cargo: 'Compras',
+                observacoes: 'texto que não aparece na lista',
+                ativo: true,
+                ultimaInteracao: agora,
+                cadastradoEm: agora,
+                numeros: [
+                  proto.NumeroDoContato(
+                    id: 1,
+                    telefone: '5511988880001',
+                    principal: true,
+                  ),
+                  proto.NumeroDoContato(id: 2, telefone: '5511988880002'),
+                  proto.NumeroDoContato(id: 3, telefone: '5511988880003'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Compras'), findsOneWidget);
+      expect(find.text('5511988880001 +2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tem-observacao-1')), findsOneWidget);
+      expect(find.textContaining('texto que não aparece'), findsNothing);
     });
 
     testWidgets('busca sem resultado diz que foi o filtro', (tester) async {
@@ -895,9 +976,9 @@ void main() {
       await tester.tap(find.byTooltip('Recarregar'));
       await tester.pumpAndSettle();
 
-      final enviados = verify(() => client.listMyContatos(captureAny()))
-          .captured
-          .cast<proto.ListMyContatosRequest>();
+      final enviados = verify(
+        () => client.listMyContatos(captureAny()),
+      ).captured.cast<proto.ListMyContatosRequest>();
       expect(enviados.last.busca, 'maria');
     });
 

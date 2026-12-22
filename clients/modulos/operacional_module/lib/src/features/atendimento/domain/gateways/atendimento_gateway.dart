@@ -129,16 +129,6 @@ abstract interface class AtendimentoGateway {
   /// Anota algo na conversa. A nota é interna: o contato nunca a vê.
   Future<void> criarNota({required int atendimentoId, required String texto});
 
-  /// Edita o contato. O telefone não entra aqui: trocá-lo passaria o histórico de uma pessoa para outra.
-  Future<void> editarContato({
-    required int contatoId,
-    required String nome,
-    required String email,
-    required String cargo,
-    required String segmento,
-    required String observacoes,
-  });
-
   /// Põe o número na lista de não atendidos.
   Future<void> ignorarNumero({required String nome, required String telefone});
 

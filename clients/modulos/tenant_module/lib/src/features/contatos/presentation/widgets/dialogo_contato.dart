@@ -1,193 +1,541 @@
 import 'package:dependencies_module/dependencies_module.dart';
 
+import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/parameters/contatos_parameters.dart';
+import '../../domain/services/cadastro_de_contato.dart';
 import '../controllers/contatos_controllers.dart';
 
-/// Cadastra um cliente antes de qualquer mensagem (C4).
-Future<void> abrirCadastroDeContato(
+/// Cadastra um contato antes de qualquer mensagem (C4). `true` = cadastrou.
+Future<bool> abrirCadastroDeContato(
   BuildContext context,
-  ContatosController controller,
-) => _abrir(context, controller, null);
+  CadastroDeContato cadastro,
+) => _abrir(context, cadastro, null, somenteLeitura: false);
 
-/// Corrige o cadastro de um contato existente.
-Future<void> abrirEdicaoDeContato(
+/// Abre o cadastro de um contato existente. `true` = algo foi gravado.
+///
+/// [somenteLeitura] para quem não tem `clientes:write`: vê tudo, não muda nada.
+Future<bool> abrirEdicaoDeContato(
   BuildContext context,
   Contato contato,
-  ContatosController controller,
-) => _abrir(context, controller, contato);
+  CadastroDeContato cadastro, {
+  bool somenteLeitura = false,
+}) => _abrir(context, cadastro, contato, somenteLeitura: somenteLeitura);
 
-Future<void> _abrir(
+Future<bool> _abrir(
   BuildContext context,
-  ContatosController controller,
-  Contato? existente,
-) {
-  final editando = existente != null;
-  final nome = TextEditingController(text: existente?.nomeContato ?? '');
-  final email = TextEditingController(text: existente?.email ?? '');
-  final telefone = TextEditingController(text: existente?.telefone ?? '');
-  // O número original guardado à parte: só se manda telefone ao servidor
-  // quando ele mudou. Reenviar o mesmo faria a recusa por histórico aparecer
-  // em toda edição de nome.
-  final telefoneOriginal = existente?.telefone ?? '';
-
-  var salvando = false;
-  String? erro;
-
-  return showDialog<void>(
+  CadastroDeContato cadastro,
+  Contato? existente, {
+  required bool somenteLeitura,
+}) async {
+  // Os e-mails são gravados na hora, um a um: mesmo cancelando a janela, quem
+  // chamou precisa saber que o cadastro mudou.
+  var mudou = false;
+  await showDialog<void>(
     context: context,
-    builder: (dialogContext) => DialogoComCampos(
-      campos: [nome, email, telefone],
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (stateCtx, setDialogState) => AlertDialog(
-          title: Text(editando ? 'Editar contato' : 'Novo contato'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (erro != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      decoration: BoxDecoration(
-                        color: context.colors.dangerSoft,
-                        borderRadius: AppRadius.md,
-                      ),
-                      child: Text(
-                        erro!,
-                        style: TextStyle(
-                          color: context.colors.danger,
-                          fontSize: 13,
-                        ),
-                      ),
+    builder: (_) => DialogoContato(
+      cadastro: cadastro,
+      existente: existente,
+      somenteLeitura: somenteLeitura,
+      aoMudar: () => mudou = true,
+    ),
+  );
+  return mudou;
+}
+
+/// Os rótulos dos e-mails, na ordem do seletor.
+const _rotulosDeEmail = {
+  'trabalho': 'Trabalho',
+  'pessoal': 'Pessoal',
+  'outro': 'Outro',
+};
+
+const _rotulosDeNumero = {
+  'celular': 'Celular',
+  'trabalho': 'Trabalho',
+  'casa': 'Casa',
+  'outro': 'Outro',
+};
+
+/// Novo e editar contato (plano 47, F1), em seções.
+class DialogoContato extends StatefulWidget {
+  final CadastroDeContato cadastro;
+
+  /// `null` = cadastro novo.
+  final Contato? existente;
+  final bool somenteLeitura;
+  final VoidCallback aoMudar;
+
+  const DialogoContato({
+    super.key,
+    required this.cadastro,
+    required this.existente,
+    required this.somenteLeitura,
+    required this.aoMudar,
+  });
+
+  @override
+  State<DialogoContato> createState() => _DialogoContatoState();
+}
+
+class _DialogoContatoState extends State<DialogoContato> {
+  late final Contato? _existente = widget.existente;
+  late final _nome = TextEditingController(text: _existente?.nomeContato);
+  late final _telefone = TextEditingController(text: _existente?.telefone);
+  late final _email = TextEditingController();
+  late final _cargo = TextEditingController(text: _existente?.cargo);
+  late final _setor = TextEditingController(text: _existente?.setor);
+  late final _segmento = TextEditingController(text: _existente?.segmento);
+  late final _observacoes = TextEditingController(
+    text: _existente?.observacoes,
+  );
+  late List<EmailDeContato> _emails = _existente?.emails ?? const [];
+
+  bool _salvando = false;
+  String? _erro;
+
+  bool get _editando => _existente != null;
+  bool get _le => widget.somenteLeitura;
+
+  @override
+  void dispose() {
+    for (final c in [
+      _nome,
+      _telefone,
+      _email,
+      _cargo,
+      _setor,
+      _segmento,
+      _observacoes,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _salvar() async {
+    final numero = _telefone.text.trim();
+    // Só a conferência que não depende do servidor: ele é quem normaliza e sabe
+    // o que aceita, e duplicar a regra aqui criaria duas verdades sobre o mesmo
+    // formato.
+    if (numero.isEmpty && !(_editando && _existente!.telefone.isEmpty)) {
+      setState(() => _erro = 'Informe o telefone com DDD.');
+      return;
+    }
+    setState(() {
+      _salvando = true;
+      _erro = null;
+    });
+    final falha = _editando
+        ? await _gravarEdicao(numero)
+        : await _criar(numero);
+    if (!mounted) return;
+    if (falha != null) {
+      // O erro fica DENTRO da janela: fechá-la faria a pessoa perder o que
+      // digitou.
+      setState(() {
+        _salvando = false;
+        _erro = falha.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Future<ContatosError?> _criar(String numero) async {
+    final res = await widget.cadastro.criar(
+      CriarContatoParameters(
+        telefone: numero,
+        nomeContato: _nome.text.trim(),
+        email: _email.text.trim(),
+        cargo: _cargo.text.trim(),
+        setor: _setor.text.trim(),
+        segmento: _segmento.text.trim(),
+        observacoes: _observacoes.text.trim(),
+      ),
+    );
+    if (res case Failure(:final error)) return error;
+    widget.aoMudar();
+    return null;
+  }
+
+  /// Só o que mudou viaja: um campo que outra pessoa corrigiu enquanto esta
+  /// janela estava aberta não volta ao valor antigo.
+  Future<ContatosError?> _gravarEdicao(String numero) async {
+    final antes = _existente!;
+    String? novo(TextEditingController campo, String anterior) {
+      final texto = campo.text.trim();
+      return texto == anterior.trim() ? null : texto;
+    }
+
+    final p = AtualizarContatoParameters(
+      id: antes.id,
+      nomeContato: novo(_nome, antes.nomeContato),
+      cargo: novo(_cargo, antes.cargo),
+      setor: novo(_setor, antes.setor),
+      segmento: novo(_segmento, antes.segmento),
+      observacoes: novo(_observacoes, antes.observacoes),
+      // Reenviar o mesmo número faria a recusa por histórico aparecer em toda
+      // edição de nome.
+      telefone: numero == antes.telefone ? '' : numero,
+    );
+    if (p.vazio) return null;
+    final res = await widget.cadastro.atualizar(p);
+    if (res case Failure(:final error)) return error;
+    widget.aoMudar();
+    return null;
+  }
+
+  /// Grava uma mudança nos e-mails e troca a lista pela que o servidor devolve.
+  Future<void> _mudarEmails(
+    Future<ReturnSuccessOrError<List<EmailDeContato>, ContatosError>> Function()
+    acao,
+  ) async {
+    setState(() {
+      _salvando = true;
+      _erro = null;
+    });
+    final res = await acao();
+    if (res case Success()) widget.aoMudar();
+    if (!mounted) return;
+    setState(() {
+      _salvando = false;
+      switch (res) {
+        case Success(:final value):
+          _emails = value;
+        case Failure(:final error):
+          _erro = error.message;
+      }
+    });
+  }
+
+  Future<void> _editarEmail(EmailDeContato? atual) async {
+    final pedido = await showDialog<({String email, String rotulo})>(
+      context: context,
+      builder: (_) => _DialogoDeEmail(atual: atual),
+    );
+    if (pedido == null || !mounted) return;
+    await _mudarEmails(
+      () => widget.cadastro.salvarEmail(
+        SalvarEmailParameters(
+          contatoId: _existente!.id,
+          emailId: atual?.id ?? 0,
+          email: pedido.email,
+          rotulo: pedido.rotulo,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existente = _existente;
+    return AlertDialog(
+      title: Text(
+        !_editando
+            ? 'Novo contato'
+            : _le
+            ? 'Contato'
+            : 'Editar contato',
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_erro != null) ...[
+                Container(
+                  key: const ValueKey('erro-do-contato'),
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: context.colors.dangerSoft,
+                    borderRadius: AppRadius.md,
+                  ),
+                  child: Text(
+                    _erro!,
+                    style: TextStyle(
+                      color: context.colors.danger,
+                      fontSize: 13,
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-                  AppTextField(
-                    label: 'Telefone com DDD',
-                    hint: 'ex: 11 99999-8888',
-                    controller: telefone,
-                    keyboardType: TextInputType.phone,
                   ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    editando
-                        ? 'O número só pode mudar enquanto este contato não '
-                              'tiver conversa: o histórico está amarrado a ele.'
-                        : 'É por este número que o WhatsApp reconhece o '
-                              'cliente. Sem o código do país, assumimos o '
-                              'Brasil (55).',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.colors.fgMuted,
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              _SecaoDoCadastro(
+                titulo: 'Identificação',
+                filhos: [
+                  _campo('nome', 'Nome', _nome),
+                  if (existente != null &&
+                      existente.nomePerfilWhatsapp.isNotEmpty)
+                    _nota(
+                      'No WhatsApp esta pessoa se identifica como '
+                      '"${existente.nomePerfilWhatsapp}".',
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppTextField(
-                    label: 'Nome',
-                    hint: 'como você quer ver na lista',
-                    controller: nome,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppTextField(
-                    label: 'E-mail (opcional)',
-                    controller: email,
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  if (editando && existente.nomePerfilWhatsapp.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.info_outline,
-                          size: 14,
-                          color: context.colors.fgMuted,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(
-                          child: Text(
-                            'No WhatsApp esta pessoa se identifica como '
-                            '"${existente.nomePerfilWhatsapp}".',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: context.colors.fgMuted),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ],
+              ),
+              _SecaoDoCadastro(
+                titulo: 'Trabalho',
+                filhos: [
+                  _campo('cargo', 'Cargo', _cargo),
+                  _campo('setor', 'Setor', _setor),
+                  _campo('segmento', 'Segmento', _segmento),
+                ],
+              ),
+              _SecaoDoCadastro(titulo: 'Números', filhos: _numeros()),
+              _SecaoDoCadastro(titulo: 'E-mails', filhos: _secaoDeEmails()),
+              _SecaoDoCadastro(
+                titulo: 'Observações',
+                filhos: [
+                  _campo('observacoes', 'Observações', _observacoes, linhas: 4),
+                  if (!_le)
+                    _nota(
+                      'Não registre saúde, religião, opinião política ou outro '
+                      'dado sensível.',
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _salvando ? null : () => Navigator.of(context).pop(),
+          child: Text(_le ? 'Fechar' : 'Cancelar'),
+        ),
+        if (!_le)
+          PrimaryButton(
+            label: _editando ? 'Salvar' : 'Cadastrar',
+            expand: false,
+            isLoading: _salvando,
+            onPressed: _salvando ? null : _salvar,
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _numeros() {
+    final outros = [
+      for (final n in _existente?.numeros ?? const <NumeroDeContato>[])
+        if (!n.principal) n,
+    ];
+    return [
+      _campo(
+        'telefone',
+        _editando ? 'Número principal' : 'Telefone com DDD',
+        _telefone,
+        dica: 'ex: 11 99999-8888',
+        teclado: TextInputType.phone,
+      ),
+      if (!_le)
+        _nota(
+          _editando
+              ? 'O número só pode mudar enquanto este contato não tiver '
+                    'conversa: o histórico está amarrado a ele.'
+              : 'É por este número que o WhatsApp reconhece o cliente. Sem o '
+                    'código do país, assumimos o Brasil (55).',
+        ),
+      for (final n in outros)
+        ListTile(
+          key: ValueKey('numero-${n.id}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text(n.telefone),
+          subtitle: Text(_rotulosDeNumero[n.rotulo] ?? n.rotulo),
+        ),
+    ];
+  }
+
+  List<Widget> _secaoDeEmails() {
+    if (!_editando) {
+      return [
+        _campo(
+          'email',
+          'E-mail (opcional)',
+          _email,
+          teclado: TextInputType.emailAddress,
+        ),
+      ];
+    }
+    return [
+      if (_emails.isEmpty) _nota('Nenhum e-mail cadastrado.'),
+      for (final e in _emails)
+        ListTile(
+          key: ValueKey('email-${e.id}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text(e.email),
+          subtitle: Text(
+            [
+              _rotulosDeEmail[e.rotulo] ?? e.rotulo,
+              if (e.principal) 'principal',
+              if (e.pelaIa) 'pela conversa',
+            ].join(' · '),
+          ),
+          trailing: _le || e.id == 0 ? null : _menuDoEmail(e),
+        ),
+      if (!_le)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('adicionar-email'),
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('Adicionar e-mail'),
+            onPressed: _salvando ? null : () => _editarEmail(null),
+          ),
+        ),
+    ];
+  }
+
+  Widget _menuDoEmail(EmailDeContato e) => PopupMenuButton<VoidCallback>(
+    key: ValueKey('menu-email-${e.id}'),
+    enabled: !_salvando,
+    tooltip: 'Opções do e-mail',
+    onSelected: (acao) => acao(),
+    itemBuilder: (_) => [
+      if (!e.principal)
+        PopupMenuItem(
+          value: () => _mudarEmails(
+            () => widget.cadastro.salvarEmail(
+              SalvarEmailParameters(
+                contatoId: _existente!.id,
+                emailId: e.id,
+                principal: true,
               ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: salvando
-                  ? null
-                  : () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar'),
-            ),
-            PrimaryButton(
-              label: editando ? 'Salvar' : 'Cadastrar',
-              expand: false,
-              isLoading: salvando,
-              onPressed: salvando
-                  ? null
-                  : () async {
-                      final numero = telefone.text.trim();
-                      // Só a conferência que não depende do servidor: ele é
-                      // quem normaliza e sabe o que aceita, e duplicar a regra
-                      // aqui criaria duas verdades sobre o mesmo formato.
-                      if (numero.isEmpty) {
-                        setDialogState(
-                          () => erro = 'Informe o telefone com DDD.',
-                        );
-                        return;
-                      }
-
-                      final navigator = Navigator.of(dialogContext);
-                      setDialogState(() {
-                        salvando = true;
-                        erro = null;
-                      });
-
-                      final falha = editando
-                          ? await controller.atualizar(
-                              AtualizarContatoParameters(
-                                id: existente.id,
-                                nomeContato: nome.text.trim(),
-                                email: email.text.trim(),
-                                telefone: numero == telefoneOriginal
-                                    ? ''
-                                    : numero,
-                              ),
-                            )
-                          : await controller.criar(
-                              CriarContatoParameters(
-                                telefone: numero,
-                                nomeContato: nome.text.trim(),
-                                email: email.text.trim(),
-                              ),
-                            );
-
-                      if (falha != null) {
-                        // O erro fica DENTRO da janela: fechá-la faria a
-                        // pessoa perder o que digitou.
-                        if (stateCtx.mounted) {
-                          setDialogState(() {
-                            salvando = false;
-                            erro = falha.message;
-                          });
-                        }
-                        return;
-                      }
-                      navigator.pop();
-                    },
-            ),
-          ],
+          child: const Text('Tornar principal'),
         ),
+      PopupMenuItem(value: () => _editarEmail(e), child: const Text('Editar')),
+      PopupMenuItem(
+        value: () => _mudarEmails(
+          () => widget.cadastro.removerEmail(
+            RemoverEmailParameters(contatoId: _existente!.id, emailId: e.id),
+          ),
+        ),
+        child: const Text('Remover'),
+      ),
+    ],
+  );
+
+  Widget _campo(
+    String chave,
+    String rotulo,
+    TextEditingController controle, {
+    String? dica,
+    int linhas = 1,
+    TextInputType? teclado,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: TextField(
+      key: ValueKey('campo-$chave'),
+      controller: controle,
+      readOnly: _le,
+      minLines: 1,
+      maxLines: linhas,
+      keyboardType: teclado,
+      decoration: InputDecoration(
+        labelText: rotulo,
+        hintText: dica,
+        isDense: true,
       ),
     ),
+  );
+
+  Widget _nota(String texto) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: Text(
+      texto,
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: context.colors.fgMuted),
+    ),
+  );
+}
+
+class _SecaoDoCadastro extends StatelessWidget {
+  final String titulo;
+  final List<Widget> filhos;
+
+  const _SecaoDoCadastro({required this.titulo, required this.filhos});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(titulo, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.xs),
+        ...filhos,
+      ],
+    ),
+  );
+}
+
+/// Endereço e rótulo de um e-mail.
+class _DialogoDeEmail extends StatefulWidget {
+  final EmailDeContato? atual;
+
+  const _DialogoDeEmail({required this.atual});
+
+  @override
+  State<_DialogoDeEmail> createState() => _DialogoDeEmailState();
+}
+
+class _DialogoDeEmailState extends State<_DialogoDeEmail> {
+  late final _email = TextEditingController(text: widget.atual?.email);
+  late String _rotulo = widget.atual?.rotulo ?? 'trabalho';
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.atual == null ? 'Adicionar e-mail' : 'Editar e-mail'),
+    content: SizedBox(
+      width: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('campo-endereco-de-email'),
+            controller: _email,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'E-mail'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          DropdownButtonFormField<String>(
+            initialValue: _rotulo,
+            decoration: const InputDecoration(labelText: 'Tipo'),
+            items: [
+              for (final r in _rotulosDeEmail.entries)
+                DropdownMenuItem(value: r.key, child: Text(r.value)),
+            ],
+            onChanged: (v) => _rotulo = v ?? _rotulo,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        key: const ValueKey('confirmar-email'),
+        onPressed: () => Navigator.of(
+          context,
+        ).pop((email: _email.text.trim(), rotulo: _rotulo)),
+        child: const Text('Salvar e-mail'),
+      ),
+    ],
   );
 }
 

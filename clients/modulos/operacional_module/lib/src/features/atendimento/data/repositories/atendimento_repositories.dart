@@ -723,15 +723,6 @@ final class MarcarRevisadoRepository
   ) => _erroDeOperacaoDoQuadro(e, s, p.atendimentoId);
 }
 
-final class EditarContatoRepository
-    extends RepositoryBase<Unit, EditarContatoParameters, FichaError> {
-  const EditarContatoRepository({required super.datasource});
-
-  @override
-  FichaError mapError(Object e, StackTrace s, EditarContatoParameters p) =>
-      _erroDeFicha(e, s, p.contatoId);
-}
-
 final class IgnorarNumeroRepository
     extends RepositoryBase<Unit, IgnorarNumeroParameters, FichaError> {
   const IgnorarNumeroRepository({required super.datasource});

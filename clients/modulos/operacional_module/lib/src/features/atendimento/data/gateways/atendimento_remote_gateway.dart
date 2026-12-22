@@ -237,6 +237,11 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
       cargo: resp.cargo,
       segmento: resp.segmento,
       observacoes: resp.observacoes,
+      setor: resp.setor,
+      outrosEmails: [
+        for (final e in resp.emails)
+          if (!e.principal) e.email,
+      ],
       clienteId: resp.clienteId,
       clienteNome: resp.clienteNome,
       camposPelaIa: resp.camposPelaIa.toList(),
@@ -705,28 +710,6 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
       proto.DefinirBotDaConversaRequest(
         atendimentoId: atendimentoId,
         habilitado: habilitado,
-      ),
-    );
-  }
-
-  @override
-  Future<void> editarContato({
-    required int contatoId,
-    required String nome,
-    required String email,
-    required String cargo,
-    required String segmento,
-    required String observacoes,
-  }) async {
-    // NUNCA logar os campos (PII) — só trafegam no corpo da chamada.
-    await _client.updateMyContato(
-      proto.UpdateMyContatoRequest(
-        id: contatoId,
-        nomeContato: nome,
-        email: email,
-        cargo: cargo,
-        segmento: segmento,
-        observacoes: observacoes,
       ),
     );
   }

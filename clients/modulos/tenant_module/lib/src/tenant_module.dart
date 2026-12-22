@@ -17,6 +17,7 @@ import 'features/contatos/data/datasources/contatos_datasources.dart';
 import 'features/contatos/data/repositories/contatos_repositories.dart';
 import 'features/contatos/domain/usecases/contatos_usecases.dart';
 import 'features/contatos/domain/services/agenda_do_celular.dart';
+import 'features/contatos/domain/services/cadastro_de_contato.dart';
 import 'features/contatos/presentation/routes/contatos_routes.dart';
 import 'features/versao/data/versao_datasource.dart';
 import 'features/versao/domain/versao_do_app.dart';
@@ -431,6 +432,31 @@ final class TenantModule extends AppModule {
         repository: AtualizarContatoRepository(
           datasource: AtualizarContatoDatasource(client: _adminClient()),
         ),
+      ),
+    );
+    // F1 (plano 47) — os e-mails do contato e a janela do cadastro, que abre na
+    // tela de Contatos e na ficha do atendimento.
+    i.lazySingleton<SalvarEmailUsecase>(
+      () => SalvarEmailUsecase(
+        repository: SalvarEmailRepository(
+          datasource: SalvarEmailDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    i.lazySingleton<RemoverEmailUsecase>(
+      () => RemoverEmailUsecase(
+        repository: RemoverEmailRepository(
+          datasource: RemoverEmailDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    i.lazySingleton<CadastroDeContato>(
+      () => CadastroDeContato(
+        listar: inject<ListarContatosUsecase>(),
+        criar: inject<CriarContatoUsecase>(),
+        atualizar: inject<AtualizarContatoUsecase>(),
+        salvarEmail: inject<SalvarEmailUsecase>(),
+        removerEmail: inject<RemoverEmailUsecase>(),
       ),
     );
     i.lazySingleton<DefinirContatoAtivoUsecase>(

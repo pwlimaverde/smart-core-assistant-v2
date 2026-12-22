@@ -230,9 +230,6 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
       desativarEtiqueta: GetIt.instance.isRegistered<DesativarEtiquetaUsecase>()
           ? inject<DesativarEtiquetaUsecase>()
           : null,
-      editarContato: GetIt.instance.isRegistered<EditarContatoUsecase>()
-          ? inject<EditarContatoUsecase>()
-          : null,
       obterCliente: GetIt.instance.isRegistered<ObterClienteUsecase>()
           ? inject<ObterClienteUsecase>()
           : null,

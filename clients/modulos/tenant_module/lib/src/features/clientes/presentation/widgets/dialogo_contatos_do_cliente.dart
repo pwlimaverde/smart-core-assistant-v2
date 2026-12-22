@@ -93,7 +93,10 @@ class _DialogoContatosState extends State<_DialogoContatos> {
       setState(() {
         _encontrados = switch (res) {
           Success(:final value) =>
-            value.where((c) => !ligados.contains(c.id)).take(8).toList(),
+            value.contatos
+                .where((c) => !ligados.contains(c.id))
+                .take(8)
+                .toList(),
           Failure() => const [],
         };
       });

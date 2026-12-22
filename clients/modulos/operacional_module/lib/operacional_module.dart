@@ -18,6 +18,9 @@ export 'src/operacional_module.dart';
 // C4 (plano 44): o app do tenant fornece o cadastro com a busca do CNPJ.
 export 'src/features/atendimento/domain/model/contato_da_conversa.dart'
     show ClienteDaConversa;
+// F1 (plano 47): o app do tenant fornece o cadastro completo do contato.
+export 'src/features/atendimento/presentation/cadastro_do_contato.dart'
+    show CadastroDoContato;
 export 'src/features/atendimento/presentation/completar_pelo_cnpj.dart'
     show AbrirCadastroPeloCnpj, CompletarPeloCnpj;
 // C3: o app do tenant fornece a busca de clientes ao quadro; para isso precisa

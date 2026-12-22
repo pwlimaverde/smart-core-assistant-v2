@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:tenant_module/src/features/contatos/data/datasources/contatos_datasources.dart';
 import 'package:tenant_module/src/features/contatos/data/repositories/contatos_repositories.dart';
 import 'package:tenant_module/src/features/contatos/domain/model/contato.dart';
+import 'package:tenant_module/src/features/contatos/domain/services/cadastro_de_contato.dart';
 import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_usecases.dart';
 import 'package:tenant_module/src/features/contatos/presentation/controllers/contatos_controllers.dart';
 import 'package:tenant_module/src/features/contatos/presentation/widgets/dialogo_contato.dart';
@@ -21,6 +22,9 @@ void main() {
     registerFallbackValue(proto.UpdateMyContatoRequest());
     registerFallbackValue(proto.DefinirMyContatoAtivoRequest());
     registerFallbackValue(proto.ListMyContatosRequest());
+    registerFallbackValue(proto.AdicionarEmailDoContatoRequest());
+    registerFallbackValue(proto.AtualizarEmailDoContatoRequest());
+    registerFallbackValue(proto.RemoverEmailDoContatoRequest());
   });
 
   setUp(() {
@@ -36,6 +40,10 @@ void main() {
     String telefone = '5511999998888',
     String email = '',
     String perfil = '',
+    String cargo = '',
+    String observacoes = '',
+    List<EmailDeContato> emails = const [],
+    List<NumeroDeContato> numeros = const [],
   }) => Contato(
     id: id,
     telefone: telefone,
@@ -45,9 +53,13 @@ void main() {
     ativo: true,
     ultimaInteracao: DateTime.now(),
     cadastradoEm: DateTime.now(),
+    cargo: cargo,
+    observacoes: observacoes,
+    emails: emails,
+    numeros: numeros,
   );
 
-  ContatosController controlador() => ContatosController(
+  CadastroDeContato cadastro() => CadastroDeContato(
     listar: ListarContatosUsecase(
       repository: ListarContatosRepository(
         datasource: ListarContatosDatasource(client: client),
@@ -61,6 +73,24 @@ void main() {
     atualizar: AtualizarContatoUsecase(
       repository: AtualizarContatoRepository(
         datasource: AtualizarContatoDatasource(client: client),
+      ),
+    ),
+    salvarEmail: SalvarEmailUsecase(
+      repository: SalvarEmailRepository(
+        datasource: SalvarEmailDatasource(client: client),
+      ),
+    ),
+    removerEmail: RemoverEmailUsecase(
+      repository: RemoverEmailRepository(
+        datasource: RemoverEmailDatasource(client: client),
+      ),
+    ),
+  );
+
+  ContatosController controlador() => ContatosController(
+    listar: ListarContatosUsecase(
+      repository: ListarContatosRepository(
+        datasource: ListarContatosDatasource(client: client),
       ),
     ),
     definirAtivo: DefinirContatoAtivoUsecase(
@@ -100,24 +130,32 @@ void main() {
     ),
   );
 
-  Future<ContatosController> montar(
+  Finder campo(String chave) => find.byKey(ValueKey('campo-$chave'));
+
+  /// Abre a janela; o retorno diz se algo foi gravado, depois de fechada.
+  Future<bool? Function()> montar(
     WidgetTester tester, {
     Contato? editando,
+    bool somenteLeitura = false,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final controller = controlador();
-    addTearDown(controller.close);
+    bool? mudou;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Builder(
             builder: (context) => ElevatedButton(
-              onPressed: () => editando == null
-                  ? abrirCadastroDeContato(context, controller)
-                  : abrirEdicaoDeContato(context, editando, controller),
+              onPressed: () async => mudou = editando == null
+                  ? await abrirCadastroDeContato(context, cadastro())
+                  : await abrirEdicaoDeContato(
+                      context,
+                      editando,
+                      cadastro(),
+                      somenteLeitura: somenteLeitura,
+                    ),
               child: const Text('abrir'),
             ),
           ),
@@ -126,7 +164,7 @@ void main() {
     );
     await tester.tap(find.text('abrir'));
     await tester.pumpAndSettle();
-    return controller;
+    return () => mudou;
   }
 
   void respondeCriacao({String telefone = '5511999998888'}) {
@@ -145,9 +183,12 @@ void main() {
     respondeCriacao();
     await montar(tester);
 
-    await tester.enterText(find.byType(TextField).at(0), '(11) 99999-8888');
-    await tester.enterText(find.byType(TextField).at(1), 'Maria Silva');
-    await tester.enterText(find.byType(TextField).at(2), 'maria@exemplo.com');
+    await tester.enterText(campo('telefone'), '(11) 99999-8888');
+    await tester.enterText(campo('nome'), 'Maria Silva');
+    await tester.enterText(campo('email'), 'maria@exemplo.com');
+    await tester.enterText(campo('cargo'), 'Compras');
+    await tester.enterText(campo('setor'), 'Financeiro');
+    await tester.enterText(campo('observacoes'), 'Prefere e-mail');
     await tester.tap(find.text('Cadastrar'));
     await tester.pumpAndSettle();
 
@@ -157,12 +198,15 @@ void main() {
     expect(enviado.telefone, '(11) 99999-8888');
     expect(enviado.nomeContato, 'Maria Silva');
     expect(enviado.email, 'maria@exemplo.com');
+    expect(enviado.cargo, 'Compras');
+    expect(enviado.setor, 'Financeiro');
+    expect(enviado.observacoes, 'Prefere e-mail');
   });
 
   testWidgets('telefone em branco nem chega ao servidor', (tester) async {
     await montar(tester);
 
-    await tester.enterText(find.byType(TextField).at(1), 'Maria');
+    await tester.enterText(campo('nome'), 'Maria');
     await tester.tap(find.text('Cadastrar'));
     await tester.pumpAndSettle();
 
@@ -181,7 +225,7 @@ void main() {
     );
     await montar(tester);
 
-    await tester.enterText(find.byType(TextField).at(0), '11999998888');
+    await tester.enterText(campo('telefone'), '11999998888');
     await tester.tap(find.text('Cadastrar'));
     await tester.pumpAndSettle();
 
@@ -197,7 +241,7 @@ void main() {
     ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
-    await tester.enterText(find.byType(TextField).at(1), 'Maria Souza');
+    await tester.enterText(campo('nome'), 'Maria Souza');
     await tester.tap(find.text('Salvar'));
     await tester.pumpAndSettle();
 
@@ -206,6 +250,150 @@ void main() {
             as proto.UpdateMyContatoRequest;
     expect(enviado.telefone, isEmpty);
     expect(enviado.nomeContato, 'Maria Souza');
+    // Só o que mudou viaja: o resto fica como está no servidor.
+    expect(enviado.hasCargo(), isFalse);
+    expect(enviado.hasObservacoes(), isFalse);
+    expect(enviado.hasEmail(), isFalse);
+  });
+
+  testWidgets('apagar a observação manda o campo em branco', (tester) async {
+    when(
+      () => client.updateMyContato(any()),
+    ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
+    final mudou = await montar(
+      tester,
+      editando: contato(cargo: 'Compras', observacoes: 'Prefere e-mail'),
+    );
+
+    await tester.enterText(campo('observacoes'), '');
+    await tester.tap(find.text('Salvar'));
+    await tester.pumpAndSettle();
+
+    final enviado =
+        verify(() => client.updateMyContato(captureAny())).captured.single
+            as proto.UpdateMyContatoRequest;
+    expect(enviado.hasObservacoes(), isTrue);
+    expect(enviado.observacoes, isEmpty);
+    expect(enviado.hasNomeContato(), isFalse);
+    expect(mudou(), isTrue);
+  });
+
+  testWidgets('salvar sem mudar nada não chama o servidor', (tester) async {
+    final mudou = await montar(tester, editando: contato(cargo: 'Compras'));
+
+    await tester.tap(find.text('Salvar'));
+    await tester.pumpAndSettle();
+
+    verifyNever(() => client.updateMyContato(any()));
+    expect(mudou(), isFalse);
+  });
+
+  testWidgets('avisa para não registrar dado sensível', (tester) async {
+    await montar(tester, editando: contato());
+
+    expect(find.textContaining('saúde, religião'), findsOneWidget);
+  });
+
+  testWidgets('só leitura mostra tudo e não oferece mudança', (tester) async {
+    await montar(
+      tester,
+      editando: contato(
+        cargo: 'Compras',
+        observacoes: 'Prefere e-mail',
+        emails: const [
+          EmailDeContato(id: 1, email: 'a@exemplo.com', principal: true),
+        ],
+      ),
+      somenteLeitura: true,
+    );
+
+    expect(find.text('Compras'), findsOneWidget);
+    expect(find.text('Prefere e-mail'), findsOneWidget);
+    expect(find.text('a@exemplo.com'), findsOneWidget);
+    expect(find.text('Salvar'), findsNothing);
+    expect(find.byKey(const ValueKey('adicionar-email')), findsNothing);
+    expect(find.byKey(const ValueKey('menu-email-1')), findsNothing);
+    expect(tester.widget<TextField>(campo('nome')).readOnly, isTrue);
+  });
+
+  group('e-mails', () {
+    const dois = [
+      EmailDeContato(id: 1, email: 'a@exemplo.com', principal: true),
+      EmailDeContato(id: 2, email: 'b@exemplo.com', rotulo: 'pessoal'),
+    ];
+
+    proto.EmailsDoContatoResponse lista(List<(int, String, bool)> itens) =>
+        proto.EmailsDoContatoResponse(
+          emails: [
+            for (final (id, email, principal) in itens)
+              proto.EmailDoContato(
+                id: id,
+                email: email,
+                rotulo: 'trabalho',
+                principal: principal,
+              ),
+          ],
+        );
+
+    testWidgets('adicionar grava na hora e mostra a lista do servidor', (
+      tester,
+    ) async {
+      when(
+        () => client.adicionarEmailDoContato(any()),
+      ).thenAnswer((_) => respostaGrpc(lista([(7, 'novo@exemplo.com', true)])));
+      final mudou = await montar(tester, editando: contato());
+
+      await tester.tap(find.byKey(const ValueKey('adicionar-email')));
+      await tester.pumpAndSettle();
+      await tester.enterText(campo('endereco-de-email'), 'novo@exemplo.com');
+      await tester.tap(find.byKey(const ValueKey('confirmar-email')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('email-7')), findsOneWidget);
+      // Cancelar a janela não desfaz o e-mail já gravado.
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(mudou(), isTrue);
+    });
+
+    testWidgets('tornar principal manda só isso', (tester) async {
+      when(() => client.atualizarEmailDoContato(any())).thenAnswer(
+        (_) => respostaGrpc(
+          lista([(2, 'b@exemplo.com', true), (1, 'a@exemplo.com', false)]),
+        ),
+      );
+      await montar(tester, editando: contato(emails: dois));
+
+      await tester.tap(find.byKey(const ValueKey('menu-email-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tornar principal'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(
+                () => client.atualizarEmailDoContato(captureAny()),
+              ).captured.single
+              as proto.AtualizarEmailDoContatoRequest;
+      expect(enviado.emailId, 2);
+      expect(enviado.principal, isTrue);
+      expect(enviado.hasEmail(), isFalse);
+      expect(enviado.hasRotulo(), isFalse);
+    });
+
+    testWidgets('recusa aparece na janela e a lista não muda', (tester) async {
+      when(() => client.removerEmailDoContato(any())).thenAnswer(
+        (_) => falhaGrpc(proto.GrpcError.invalidArgument('não deu')),
+      );
+      await montar(tester, editando: contato(emails: dois));
+
+      await tester.tap(find.byKey(const ValueKey('menu-email-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remover'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('erro-do-contato')), findsOneWidget);
+      expect(find.byKey(const ValueKey('email-1')), findsOneWidget);
+    });
   });
 
   testWidgets('mudar o número manda o número novo', (tester) async {
@@ -214,7 +402,7 @@ void main() {
     ).thenAnswer((_) => respostaGrpc(proto.SimpleOkResponse(sucesso: true)));
     await montar(tester, editando: contato());
 
-    await tester.enterText(find.byType(TextField).at(0), '11888887777');
+    await tester.enterText(campo('telefone'), '11888887777');
     await tester.tap(find.text('Salvar'));
     await tester.pumpAndSettle();
 

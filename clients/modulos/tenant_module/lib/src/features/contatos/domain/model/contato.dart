@@ -1,5 +1,53 @@
 import 'package:meta/meta.dart';
 
+/// Um e-mail do contato (plano 47, F1).
+@immutable
+class EmailDeContato {
+  /// 0 = veio de um servidor que ainda não guarda a lista; só leitura.
+  final int id;
+  final String email;
+
+  /// `trabalho`, `pessoal` ou `outro`.
+  final String rotulo;
+  final bool principal;
+
+  /// Lido da conversa pela IA.
+  final bool pelaIa;
+
+  const EmailDeContato({
+    required this.id,
+    required this.email,
+    this.rotulo = 'trabalho',
+    this.principal = false,
+    this.pelaIa = false,
+  });
+}
+
+/// Um número do contato (plano 47).
+@immutable
+class NumeroDeContato {
+  /// 0 = o número principal num servidor que ainda não guarda a lista.
+  final int id;
+  final String telefone;
+
+  /// `celular`, `trabalho`, `casa` ou `outro`.
+  final String rotulo;
+  final bool principal;
+
+  /// `telefone`, `lid` ou `indefinido`. Só `telefone` é um número reconhecido.
+  final String tipo;
+
+  const NumeroDeContato({
+    required this.id,
+    required this.telefone,
+    this.rotulo = 'celular',
+    this.principal = false,
+    this.tipo = 'telefone',
+  });
+
+  bool get reconhecido => tipo == 'telefone';
+}
+
 /// Quem fala com o tenant pelo WhatsApp.
 @immutable
 class Contato {
@@ -38,6 +86,21 @@ class Contato {
   /// `agenda_whatsapp`, `arquivo`. Vazio = legado.
   final String origem;
 
+  /// F1 (plano 47) — o cadastro completo.
+  final String cargo;
+
+  /// O setor da pessoa na empresa dela ("departamento" já é o nome das equipes
+  /// de atendimento do sistema).
+  final String setor;
+  final String segmento;
+
+  /// Texto livre. A lista só diz que existe; quem mostra é o cadastro.
+  final String observacoes;
+
+  /// Todos os e-mails e números, o principal primeiro.
+  final List<EmailDeContato> emails;
+  final List<NumeroDeContato> numeros;
+
   const Contato({
     required this.id,
     required this.telefone,
@@ -52,6 +115,12 @@ class Contato {
     this.miniaturaUrl = '',
     this.naListaBranca = false,
     this.origem = '',
+    this.cargo = '',
+    this.setor = '',
+    this.segmento = '',
+    this.observacoes = '',
+    this.emails = const [],
+    this.numeros = const [],
   });
 
   /// Cópia com a IA no estado pedido — a atualização otimista do interruptor.
@@ -75,6 +144,12 @@ class Contato {
     miniaturaUrl: miniaturaUrl,
     naListaBranca: naListaBranca ?? this.naListaBranca,
     origem: origem,
+    cargo: cargo,
+    setor: setor,
+    segmento: segmento,
+    observacoes: observacoes,
+    emails: emails,
+    numeros: numeros,
   );
 
   /// O melhor nome disponível, nesta ordem: cadastrado, perfil do WhatsApp,
@@ -92,4 +167,23 @@ class Contato {
   /// WhatsApp e nunca foi cadastrado — é ele que o operador precisa completar.
   bool get semNome =>
       nomeContato.trim().isEmpty && nomePerfilWhatsapp.trim().isEmpty;
+}
+
+/// F1 (plano 47) — uma página da lista.
+@immutable
+class PaginaDeContatos {
+  final List<Contato> contatos;
+
+  /// Vazio = acabou. Opaco: só o servidor sabe o que ele diz.
+  final String proximoCursor;
+
+  /// Quantos contatos casam com a busca, em todas as páginas. 0 com a lista
+  /// cheia = servidor anterior ao campo.
+  final int total;
+
+  const PaginaDeContatos({
+    required this.contatos,
+    this.proximoCursor = '',
+    this.total = 0,
+  });
 }

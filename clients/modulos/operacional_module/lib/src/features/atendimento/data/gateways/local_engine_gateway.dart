@@ -860,23 +860,6 @@ final class LocalEngineGateway implements AtendimentoGateway {
   }
 
   @override
-  Future<void> editarContato({
-    required int contatoId,
-    required String nome,
-    required String email,
-    required String cargo,
-    required String segmento,
-    required String observacoes,
-  }) => _remoto.editarContato(
-    contatoId: contatoId,
-    nome: nome,
-    email: email,
-    cargo: cargo,
-    segmento: segmento,
-    observacoes: observacoes,
-  );
-
-  @override
   Future<void> ignorarNumero({
     required String nome,
     required String telefone,

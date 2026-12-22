@@ -40,7 +40,11 @@ ContatosError _traduzir(Object exception, String operacao) {
 
 final class ListarContatosRepository
     extends
-        RepositoryBase<List<Contato>, ListarContatosParameters, ContatosError> {
+        RepositoryBase<
+          PaginaDeContatos,
+          ListarContatosParameters,
+          ContatosError
+        > {
   const ListarContatosRepository({required super.datasource});
 
   @override
@@ -67,6 +71,34 @@ final class AtualizarContatoRepository
     StackTrace s,
     AtualizarContatoParameters p,
   ) => _traduzir(e, 'atualizar contato');
+}
+
+final class SalvarEmailRepository
+    extends
+        RepositoryBase<
+          List<EmailDeContato>,
+          SalvarEmailParameters,
+          ContatosError
+        > {
+  const SalvarEmailRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, SalvarEmailParameters p) =>
+      _traduzir(e, 'salvar e-mail do contato');
+}
+
+final class RemoverEmailRepository
+    extends
+        RepositoryBase<
+          List<EmailDeContato>,
+          RemoverEmailParameters,
+          ContatosError
+        > {
+  const RemoverEmailRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, RemoverEmailParameters p) =>
+      _traduzir(e, 'remover e-mail do contato');
 }
 
 final class DefinirContatoAtivoRepository

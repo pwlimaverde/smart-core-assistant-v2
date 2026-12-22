@@ -17,8 +17,6 @@ final class ContatosRoute extends GetItModule {
     i.controller<ContatosController>(
       () => ContatosController(
         listar: inject<ListarContatosUsecase>(),
-        criar: inject<CriarContatoUsecase>(),
-        atualizar: inject<AtualizarContatoUsecase>(),
         definirAtivo: inject<DefinirContatoAtivoUsecase>(),
         definirIa: inject<DefinirIaDoContatoUsecase>(),
         iaEmLote: inject<DefinirIaEmLoteUsecase>(),

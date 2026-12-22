@@ -235,20 +235,6 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   }
 
   @override
-  Future<void> editarContato({
-    required int contatoId,
-    required String nome,
-    required String email,
-    required String cargo,
-    required String segmento,
-    required String observacoes,
-  }) async {
-    acoesDoCadastro.add(
-      'editarContato:$contatoId:$nome:$email:$cargo:$segmento:$observacoes',
-    );
-  }
-
-  @override
   Future<ClienteDaConversa> obterCliente({required int clienteId}) async {
     acoesDoCadastro.add('obterCliente:$clienteId');
     return clienteObtido ??

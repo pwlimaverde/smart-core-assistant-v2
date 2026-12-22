@@ -5,11 +5,21 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 import '../model/importacao.dart';
 
 final class ListarContatosParameters extends Parameters {
-  /// Vazio = sem filtro. O servidor casa contra nome, telefone e nome de
-  /// perfil do WhatsApp.
+  /// Vazio = sem filtro. O servidor casa contra nome, nome de perfil do
+  /// WhatsApp, empresa, e-mail e telefone.
   final String busca;
 
-  const ListarContatosParameters({this.busca = ''});
+  /// O `proximoCursor` da página anterior. Vazio = a primeira.
+  final String cursor;
+
+  /// Só este contato (a edição lê antes de abrir). 0 = a lista.
+  final int contatoId;
+
+  const ListarContatosParameters({
+    this.busca = '',
+    this.cursor = '',
+    this.contatoId = 0,
+  });
 }
 
 /// O que a tela manda ao cadastrar um cliente (C4).
@@ -22,30 +32,85 @@ final class CriarContatoParameters extends Parameters {
   final String telefone;
   final String nomeContato;
   final String email;
+  final String cargo;
+  final String setor;
+  final String segmento;
+  final String observacoes;
 
   const CriarContatoParameters({
     required this.telefone,
     this.nomeContato = '',
     this.email = '',
+    this.cargo = '',
+    this.setor = '',
+    this.segmento = '',
+    this.observacoes = '',
   });
 }
 
-/// O que a tela edita.
+/// O que a tela edita. `null` = não mexe; texto vazio = apaga.
+///
+/// Os e-mails têm chamadas próprias ([SalvarEmailParameters]).
 ///
 /// [telefone] vazio é "não mexe": o servidor só aceita a troca enquanto o
 /// contato não tem conversa, e mandar o número atual de volta em toda edição
 /// faria a recusa aparecer sem ninguém ter pedido nada.
 final class AtualizarContatoParameters extends Parameters {
   final int id;
-  final String nomeContato;
-  final String email;
+  final String? nomeContato;
+  final String? cargo;
+  final String? setor;
+  final String? segmento;
+  final String? observacoes;
   final String telefone;
 
   const AtualizarContatoParameters({
     required this.id,
-    this.nomeContato = '',
-    this.email = '',
+    this.nomeContato,
+    this.cargo,
+    this.setor,
+    this.segmento,
+    this.observacoes,
     this.telefone = '',
+  });
+
+  /// Nada mudou: não há o que mandar ao servidor.
+  bool get vazio =>
+      nomeContato == null &&
+      cargo == null &&
+      setor == null &&
+      segmento == null &&
+      observacoes == null &&
+      telefone.isEmpty;
+}
+
+/// F1 (plano 47) — acrescenta ([emailId] 0) ou altera um e-mail do contato.
+/// Campo `null` = não mexe.
+final class SalvarEmailParameters extends Parameters {
+  final int contatoId;
+  final int emailId;
+  final String? email;
+  final String? rotulo;
+
+  /// `true` = passa a ser o principal.
+  final bool principal;
+
+  const SalvarEmailParameters({
+    required this.contatoId,
+    this.emailId = 0,
+    this.email,
+    this.rotulo,
+    this.principal = false,
+  });
+}
+
+final class RemoverEmailParameters extends Parameters {
+  final int contatoId;
+  final int emailId;
+
+  const RemoverEmailParameters({
+    required this.contatoId,
+    required this.emailId,
   });
 }
 
