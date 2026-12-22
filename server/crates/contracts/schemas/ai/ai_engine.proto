@@ -329,12 +329,13 @@ message SentimentoResponse {
 
 // --- SugerirEscrita (plano 46) ---
 // Corrige e melhora o texto que o atendente está digitando. O texto nunca vai
-// para log nem trace: só tamanho e resultado.
-message SugerirEscritaRequest {
+// para log nem trace: só tamanho e resultado. O sufixo "Ia" evita colidir com as
+// mensagens da borda: o build junta todos os .proto num schema único do flatc.
+message SugerirEscritaIaRequest {
   string tenant_id = 1;
   string texto = 2;
 }
-message SugerirEscritaResponse {
+message SugerirEscritaIaResponse {
   string sugestao = 1;
   // `false` = o texto já estava bom.
   bool mudou = 2;
@@ -355,5 +356,5 @@ service IaEngineService {
   // Só o motor Jev implementa; o atual responde UNIMPLEMENTED.
   rpc TestarRegraTransferencia(TestarRegraTransferenciaRequest) returns (TestarRegraTransferenciaResponse);
   // Só o `ia_engine` implementa; o motor Jev não redige e responde UNIMPLEMENTED.
-  rpc SugerirEscrita(SugerirEscritaRequest) returns (SugerirEscritaResponse);
+  rpc SugerirEscrita(SugerirEscritaIaRequest) returns (SugerirEscritaIaResponse);
 }
