@@ -5,6 +5,8 @@ POSTGRES_USER
 POSTGRES_PASSWORD
 REDIS_PASSWORD
 DATABASE_URL
+# Limpeza diária entre tenants (prazo de 30 dias das junções de contatos).
+DATABASE_ADMIN_URL
 REDIS_URL
 REDIS_BUS_URL
 JWT_SECRET

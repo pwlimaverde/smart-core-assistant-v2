@@ -884,6 +884,58 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// F5 (plano 47) — juntar dois contatos da mesma pessoa: prévia, junção,
+  /// lista, desfazer (30 dias), sugestões e "não são a mesma pessoa". Escopo
+  /// `operacional:admin`.
+  $grpc.ResponseFuture<$0.PreverUniaoDeContatosResponse> preverUniaoDeContatos(
+    $0.PreverUniaoDeContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$preverUniaoDeContatos, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.JuntarContatosResponse> juntarContatos(
+    $0.JuntarContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$juntarContatos, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ListarUnioesDeContatosResponse>
+      listarUnioesDeContatos(
+    $0.ListarUnioesDeContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarUnioesDeContatos, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.DesfazerUniaoDeContatosResponse>
+      desfazerUniaoDeContatos(
+    $0.DesfazerUniaoDeContatosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$desfazerUniaoDeContatos, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ListarSugestoesDeUniaoResponse>
+      listarSugestoesDeUniao(
+    $0.ListarSugestoesDeUniaoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarSugestoesDeUniao, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.SimpleOkResponse> marcarContatosDistintos(
+    $0.MarcarContatosDistintosRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$marcarContatosDistintos, request,
+        options: options);
+  }
+
   /// B2 (plano 44) — sincronização da agenda do celular, a contagem para o
   /// polling depois do pareamento e a resposta da pergunta. Escopo
   /// `operacional:admin`.
@@ -2039,6 +2091,37 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/DesfazerImportacaoDeContatos',
       ($0.DesfazerImportacaoDeContatosRequest value) => value.writeToBuffer(),
       $0.DesfazerImportacaoDeContatosResponse.fromBuffer);
+  static final _$preverUniaoDeContatos = $grpc.ClientMethod<
+          $0.PreverUniaoDeContatosRequest, $0.PreverUniaoDeContatosResponse>(
+      '/smartcore.contracts.queries.AdminService/PreverUniaoDeContatos',
+      ($0.PreverUniaoDeContatosRequest value) => value.writeToBuffer(),
+      $0.PreverUniaoDeContatosResponse.fromBuffer);
+  static final _$juntarContatos =
+      $grpc.ClientMethod<$0.JuntarContatosRequest, $0.JuntarContatosResponse>(
+          '/smartcore.contracts.queries.AdminService/JuntarContatos',
+          ($0.JuntarContatosRequest value) => value.writeToBuffer(),
+          $0.JuntarContatosResponse.fromBuffer);
+  static final _$listarUnioesDeContatos = $grpc.ClientMethod<
+          $0.ListarUnioesDeContatosRequest, $0.ListarUnioesDeContatosResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarUnioesDeContatos',
+      ($0.ListarUnioesDeContatosRequest value) => value.writeToBuffer(),
+      $0.ListarUnioesDeContatosResponse.fromBuffer);
+  static final _$desfazerUniaoDeContatos = $grpc.ClientMethod<
+          $0.DesfazerUniaoDeContatosRequest,
+          $0.DesfazerUniaoDeContatosResponse>(
+      '/smartcore.contracts.queries.AdminService/DesfazerUniaoDeContatos',
+      ($0.DesfazerUniaoDeContatosRequest value) => value.writeToBuffer(),
+      $0.DesfazerUniaoDeContatosResponse.fromBuffer);
+  static final _$listarSugestoesDeUniao = $grpc.ClientMethod<
+          $0.ListarSugestoesDeUniaoRequest, $0.ListarSugestoesDeUniaoResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarSugestoesDeUniao',
+      ($0.ListarSugestoesDeUniaoRequest value) => value.writeToBuffer(),
+      $0.ListarSugestoesDeUniaoResponse.fromBuffer);
+  static final _$marcarContatosDistintos = $grpc.ClientMethod<
+          $0.MarcarContatosDistintosRequest, $0.SimpleOkResponse>(
+      '/smartcore.contracts.queries.AdminService/MarcarContatosDistintos',
+      ($0.MarcarContatosDistintosRequest value) => value.writeToBuffer(),
+      $0.SimpleOkResponse.fromBuffer);
   static final _$sincronizarContatosDaAgenda = $grpc.ClientMethod<
           $0.SincronizarContatosDaAgendaRequest,
           $0.SincronizarContatosDaAgendaResponse>(
@@ -3372,6 +3455,60 @@ abstract class AdminServiceBase extends $grpc.Service {
             $0.DesfazerImportacaoDeContatosRequest.fromBuffer(value),
         ($0.DesfazerImportacaoDeContatosResponse value) =>
             value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.PreverUniaoDeContatosRequest,
+            $0.PreverUniaoDeContatosResponse>(
+        'PreverUniaoDeContatos',
+        preverUniaoDeContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.PreverUniaoDeContatosRequest.fromBuffer(value),
+        ($0.PreverUniaoDeContatosResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.JuntarContatosRequest,
+            $0.JuntarContatosResponse>(
+        'JuntarContatos',
+        juntarContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.JuntarContatosRequest.fromBuffer(value),
+        ($0.JuntarContatosResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarUnioesDeContatosRequest,
+            $0.ListarUnioesDeContatosResponse>(
+        'ListarUnioesDeContatos',
+        listarUnioesDeContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarUnioesDeContatosRequest.fromBuffer(value),
+        ($0.ListarUnioesDeContatosResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DesfazerUniaoDeContatosRequest,
+            $0.DesfazerUniaoDeContatosResponse>(
+        'DesfazerUniaoDeContatos',
+        desfazerUniaoDeContatos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DesfazerUniaoDeContatosRequest.fromBuffer(value),
+        ($0.DesfazerUniaoDeContatosResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarSugestoesDeUniaoRequest,
+            $0.ListarSugestoesDeUniaoResponse>(
+        'ListarSugestoesDeUniao',
+        listarSugestoesDeUniao_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarSugestoesDeUniaoRequest.fromBuffer(value),
+        ($0.ListarSugestoesDeUniaoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.MarcarContatosDistintosRequest,
+            $0.SimpleOkResponse>(
+        'MarcarContatosDistintos',
+        marcarContatosDistintos_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.MarcarContatosDistintosRequest.fromBuffer(value),
+        ($0.SimpleOkResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.SincronizarContatosDaAgendaRequest,
             $0.SincronizarContatosDaAgendaResponse>(
         'SincronizarContatosDaAgenda',
@@ -4992,6 +5129,60 @@ abstract class AdminServiceBase extends $grpc.Service {
   $async.Future<$0.DesfazerImportacaoDeContatosResponse>
       desfazerImportacaoDeContatos($grpc.ServiceCall call,
           $0.DesfazerImportacaoDeContatosRequest request);
+
+  $async.Future<$0.PreverUniaoDeContatosResponse> preverUniaoDeContatos_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.PreverUniaoDeContatosRequest> $request) async {
+    return preverUniaoDeContatos($call, await $request);
+  }
+
+  $async.Future<$0.PreverUniaoDeContatosResponse> preverUniaoDeContatos(
+      $grpc.ServiceCall call, $0.PreverUniaoDeContatosRequest request);
+
+  $async.Future<$0.JuntarContatosResponse> juntarContatos_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.JuntarContatosRequest> $request) async {
+    return juntarContatos($call, await $request);
+  }
+
+  $async.Future<$0.JuntarContatosResponse> juntarContatos(
+      $grpc.ServiceCall call, $0.JuntarContatosRequest request);
+
+  $async.Future<$0.ListarUnioesDeContatosResponse> listarUnioesDeContatos_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ListarUnioesDeContatosRequest> $request) async {
+    return listarUnioesDeContatos($call, await $request);
+  }
+
+  $async.Future<$0.ListarUnioesDeContatosResponse> listarUnioesDeContatos(
+      $grpc.ServiceCall call, $0.ListarUnioesDeContatosRequest request);
+
+  $async.Future<$0.DesfazerUniaoDeContatosResponse> desfazerUniaoDeContatos_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.DesfazerUniaoDeContatosRequest> $request) async {
+    return desfazerUniaoDeContatos($call, await $request);
+  }
+
+  $async.Future<$0.DesfazerUniaoDeContatosResponse> desfazerUniaoDeContatos(
+      $grpc.ServiceCall call, $0.DesfazerUniaoDeContatosRequest request);
+
+  $async.Future<$0.ListarSugestoesDeUniaoResponse> listarSugestoesDeUniao_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ListarSugestoesDeUniaoRequest> $request) async {
+    return listarSugestoesDeUniao($call, await $request);
+  }
+
+  $async.Future<$0.ListarSugestoesDeUniaoResponse> listarSugestoesDeUniao(
+      $grpc.ServiceCall call, $0.ListarSugestoesDeUniaoRequest request);
+
+  $async.Future<$0.SimpleOkResponse> marcarContatosDistintos_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.MarcarContatosDistintosRequest> $request) async {
+    return marcarContatosDistintos($call, await $request);
+  }
+
+  $async.Future<$0.SimpleOkResponse> marcarContatosDistintos(
+      $grpc.ServiceCall call, $0.MarcarContatosDistintosRequest request);
 
   $async.Future<$0.SincronizarContatosDaAgendaResponse>
       sincronizarContatosDaAgenda_Pre($grpc.ServiceCall $call,

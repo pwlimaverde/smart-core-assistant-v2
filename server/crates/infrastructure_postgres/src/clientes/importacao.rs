@@ -132,7 +132,7 @@ pub enum DesfechoDesfazer {
 
 /// Contato criado por um lote que o desfazer pode apagar: nunca conversou,
 /// não está ligado a cliente, não tem número ignorado (B-D8) e não ganhou
-/// número depois do lote (plano 47). Para
+/// número nem recebeu outro contato depois do lote (plano 47). Para
 /// consultas sobre `oraculo_contato c`, com `$1` = tenant e `$lote` = a
 /// expressão SQL do id do lote.
 macro_rules! removivel_do_lote {
@@ -151,6 +151,9 @@ macro_rules! removivel_do_lote {
                                 WHERE nd.tenant_id = c.tenant_id AND nd.contato_id = c.id
                                   AND nd.excluido_em IS NULL AND NOT nd.principal
                                   AND nd.importacao_id IS DISTINCT FROM c.importacao_id)
+               AND NOT EXISTS (SELECT 1 FROM contato_uniao un
+                                WHERE un.tenant_id = c.tenant_id AND un.desfeita_em IS NULL
+                                  AND un.principal_id = c.id)
                AND NOT ",
             crate::contato_com_numero_ignorado!()
         )
@@ -158,7 +161,8 @@ macro_rules! removivel_do_lote {
 }
 
 /// Número que um lote acrescentou a um contato que já existia e que o desfazer
-/// pode tirar: não virou o principal, não tem conversa e não é ignorado. Para
+/// pode tirar: não virou o principal, não tem conversa, não é ignorado e não
+/// chegou por uma junção (o desfazer dela precisa dele). Para
 /// consultas sobre `oraculo_contato_telefone n` e `oraculo_contato c`, com
 /// `$1` = tenant.
 macro_rules! numero_removivel_do_lote {
@@ -170,6 +174,12 @@ macro_rules! numero_removivel_do_lote {
                AND n.excluido_em IS NULL AND NOT n.principal
                AND c.tenant_id = $1 AND c.id = n.contato_id AND c.excluido_em IS NULL
                AND c.importacao_id IS DISTINCT FROM n.importacao_id
+               AND NOT EXISTS (SELECT 1 FROM contato_uniao_item i
+                                 JOIN contato_uniao un
+                                   ON un.tenant_id = i.tenant_id AND un.id = i.uniao_id
+                                WHERE i.tenant_id = n.tenant_id AND i.linha_id = n.id
+                                  AND i.tabela = 'oraculo_contato_telefone'
+                                  AND un.desfeita_em IS NULL)
                AND NOT EXISTS (SELECT 1 FROM oraculo_atendimento a
                                 WHERE a.tenant_id = c.tenant_id AND a.contato_id = c.id
                                   AND telefone_chave(COALESCE(a.telefone_conversa, c.telefone))
@@ -359,6 +369,27 @@ pub async fn aplicar_itens(
         .bind(fonte.origem())
         .bind(importacao_id)
         .bind(ctx.user_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    // Uma junção ou exclusão simultânea pode tirar de cena um destes contatos.
+    // Travados aqui, em ordem de id, as instruções seguintes já leem quem ficou
+    // vivo, e nenhum número novo nasce preso a um contato excluído.
+    let alterados: Vec<i32> = plano
+        .acrescentar
+        .iter()
+        .map(|a| a.contato_id)
+        .chain(plano.renomear.iter().map(|r| r.contato_id))
+        .collect();
+    if !alterados.is_empty() {
+        sqlx::query(
+            "SELECT id FROM oraculo_contato
+              WHERE tenant_id = $1 AND id = ANY($2::int[]) AND excluido_em IS NULL
+              ORDER BY id FOR UPDATE",
+        )
+        .bind(ctx.tenant_id)
+        .bind(&alterados)
         .execute(&mut **tx)
         .await?;
     }

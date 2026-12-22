@@ -262,6 +262,18 @@ pub async fn excluir(
 ) -> Result<ResultadoExclusao, DbError> {
     ctx.exigir_qualquer(tipo.escopos())?;
 
+    // A ingestão trava o número antes de procurar o contato. Sem a mesma trava
+    // aqui, a mensagem que chega junto abriria conversa num contato já excluído.
+    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
+        let antes = crate::clientes::uniao::ultima_recebida(tx, ctx, contato).await?;
+        crate::clientes::contato_numeros::travar_dos_contatos(tx, ctx, &[contato], &[]).await?;
+        // Enquanto esperava, ele recebeu outro contato: a pessoa confirmou a
+        // exclusão de menos do que sairia agora.
+        if crate::clientes::uniao::ultima_recebida(tx, ctx, contato).await? != antes {
+            return Ok(ResultadoExclusao::ConfirmacaoNaoConfere);
+        }
+    }
+
     if let Some(digitado) = confirmar {
         match rotulo_de(tx, ctx, tipo, id).await? {
             None => return Ok(ResultadoExclusao::NaoEncontrado),
@@ -270,12 +282,6 @@ pub async fn excluir(
             }
             Some(_) => {}
         }
-    }
-
-    // A ingestão trava o número antes de procurar o contato. Sem a mesma trava
-    // aqui, a mensagem que chega junto abriria conversa num contato já excluído.
-    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
-        crate::clientes::contato_numeros::travar_dos_contatos(tx, ctx, &[contato], &[]).await?;
     }
 
     if let Some(motivo) = em_uso(tx, ctx, tipo, id).await? {
@@ -302,6 +308,10 @@ pub async fn excluir(
         .rows_affected();
     if afetadas == 0 {
         return Ok(ResultadoExclusao::NaoEncontrado);
+    }
+
+    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
+        crate::clientes::uniao::apagar_fotos_do_contato(tx, ctx, contato).await?;
     }
 
     let cascata = match tipo {
@@ -453,11 +463,20 @@ pub async fn listar_excluidos(
                     COALESCE(NULLIF(u.email, ''), u.username, '') \
                FROM {tabela} t \
                LEFT JOIN auth_user u ON u.id = t.excluido_por_id \
-              WHERE t.tenant_id = $1 AND t.excluido_em IS NOT NULL \
+              WHERE t.tenant_id = $1 AND t.excluido_em IS NOT NULL{filtro} \
               ORDER BY t.excluido_em DESC \
               LIMIT $2",
             rotulo = t.rotulo_sql(),
             tabela = t.tabela(),
+            // Quem saiu numa junção não foi excluído: está em "Junções".
+            filtro = match t {
+                TipoExcluivel::Contato => {
+                    " AND NOT EXISTS (SELECT 1 FROM contato_uniao un \
+                                       WHERE un.tenant_id = t.tenant_id AND un.unido_id = t.id \
+                                         AND un.desfeita_em IS NULL)"
+                }
+                _ => "",
+            },
         );
         let linhas: Vec<(i64, Option<String>, DateTime<Utc>, String)> =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))

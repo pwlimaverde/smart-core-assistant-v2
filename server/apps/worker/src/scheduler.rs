@@ -178,6 +178,27 @@ async fn executar_tick(state: &AppState, clock: &dyn Clock) {
                 }
             }
         }
+
+        // Plano 47 — a foto dos contatos juntados só serve para desfazer, e o
+        // prazo é de 30 dias. Diário, como acima.
+        let mut conn = redis_conn.clone();
+        if tentar_lock(&mut conn, "scheduler:lock:fotos_de_uniao", 86_400_000).await {
+            match limpar_fotos_de_uniao(state).await {
+                Ok(n) if n > 0 => {
+                    tracing::info!(apagadas = n, "scheduler: fotos de junções antigas apagadas")
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::error!("scheduler: falha na limpeza das junções: {:?}", e);
+                    // Uma falha passageira não pode adiar a limpeza por um dia.
+                    let _: Result<(), _> = redis::cmd("PEXPIRE")
+                        .arg("scheduler:lock:fotos_de_uniao")
+                        .arg(3_600_000)
+                        .query_async(&mut conn)
+                        .await;
+                }
+            }
+        }
     } else {
         tracing::warn!("scheduler: sem conexão Redis, tick pulado (sem lock disponível)");
     }
@@ -193,6 +214,21 @@ async fn purgar_decisoes_ia(state: &AppState) -> anyhow::Result<usize> {
         SISTEMA_TENANT_PLACEHOLDER,
         "PurgarDecisoesIa",
         serde_json::json!({ "dias": dias }),
+        "scheduler.tick",
+        "",
+    )
+    .await?;
+    Ok(resp.get("apagadas").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+}
+
+/// Apaga o antes e o depois das junções de contatos com mais de 30 dias (RPC
+/// cross-tenant, pool administrativo do lado do data_postgres).
+async fn limpar_fotos_de_uniao(state: &AppState) -> anyhow::Result<usize> {
+    let resp = chamar_rpc(
+        &state.pg_client,
+        SISTEMA_TENANT_PLACEHOLDER,
+        "LimparFotosDeUniao",
+        serde_json::json!({}),
         "scheduler.tick",
         "",
     )

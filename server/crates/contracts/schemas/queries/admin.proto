@@ -1688,6 +1688,15 @@ service AdminService {
   rpc ImportarContatosDeArquivo(ImportarContatosDeArquivoRequest) returns (ImportarContatosDeArquivoResponse);
   rpc ListarImportacoesDeContatos(ListarImportacoesDeContatosRequest) returns (ListarImportacoesDeContatosResponse);
   rpc DesfazerImportacaoDeContatos(DesfazerImportacaoDeContatosRequest) returns (DesfazerImportacaoDeContatosResponse);
+  // F5 (plano 47) — juntar dois contatos da mesma pessoa: prévia, junção,
+  // lista, desfazer (30 dias), sugestões e "não são a mesma pessoa". Escopo
+  // `operacional:admin`.
+  rpc PreverUniaoDeContatos(PreverUniaoDeContatosRequest) returns (PreverUniaoDeContatosResponse);
+  rpc JuntarContatos(JuntarContatosRequest) returns (JuntarContatosResponse);
+  rpc ListarUnioesDeContatos(ListarUnioesDeContatosRequest) returns (ListarUnioesDeContatosResponse);
+  rpc DesfazerUniaoDeContatos(DesfazerUniaoDeContatosRequest) returns (DesfazerUniaoDeContatosResponse);
+  rpc ListarSugestoesDeUniao(ListarSugestoesDeUniaoRequest) returns (ListarSugestoesDeUniaoResponse);
+  rpc MarcarContatosDistintos(MarcarContatosDistintosRequest) returns (SimpleOkResponse);
   // B2 (plano 44) — sincronização da agenda do celular, a contagem para o
   // polling depois do pareamento e a resposta da pergunta. Escopo
   // `operacional:admin`.
@@ -2221,6 +2230,111 @@ message DesfazerImportacaoDeContatosResponse {
   int32 mantidos = 2;
   // Números tirados de contatos que já existiam.
   int32 numeros_removidos = 3;
+}
+
+// F5 (plano 47) — um dos dois contatos de uma junção.
+message ContatoDaUniao {
+  int32 id = 1;
+  string nome = 2;
+  string telefone = 3;
+  string empresa = 4;
+  int64 criado_em = 5; // milissegundos
+  int32 numeros = 6;
+  int32 emails = 7;
+  int32 empresas = 8;
+  int32 conversas = 9;
+  int32 conversas_abertas = 10;
+  bool ia_ativa = 11;
+  // Algum número dele está na lista de ignorados.
+  bool com_numero_ignorado = 12;
+}
+
+message ConflitoDaUniao {
+  string campo = 1; // nome | cargo | setor | segmento
+  string do_principal = 2;
+  string do_unido = 3;
+}
+
+message PreverUniaoDeContatosRequest {
+  int32 principal_id = 1; // o que fica
+  int32 unido_id = 2;     // o que sai
+}
+
+message PreverUniaoDeContatosResponse {
+  ContatoDaUniao principal = 1;
+  ContatoDaUniao unido = 2;
+  repeated ConflitoDaUniao conflitos = 3;
+  // Como fica a IA depois de juntar (diferente nos dois = desligada).
+  bool ia_ativa = 4;
+  // Estado dos dois contatos: devolver em `JuntarContatos`.
+  string resumo = 5;
+}
+
+message JuntarContatosRequest {
+  int32 principal_id = 1;
+  int32 unido_id = 2;
+  // Conflitos em que vale o valor do contato que sai; nos demais, o do que fica.
+  repeated string campos_do_unido = 3;
+  string resumo = 4;
+}
+
+message JuntarContatosResponse {
+  int32 uniao_id = 1;
+  int32 conversas = 2;
+  int32 numeros = 3;
+  int32 emails = 4;
+  int32 empresas = 5;
+}
+
+message ListarUnioesDeContatosRequest {}
+
+message UniaoDeContatos {
+  int32 id = 1;
+  int32 principal_id = 2;
+  string principal_nome = 3;
+  string unido_nome = 4;
+  int32 conversas = 5;
+  int64 criado_em = 6; // milissegundos
+  int64 expira_em = 7; // milissegundos
+  string feita_por = 8;
+  bool desfeita = 9;
+  bool pode_desfazer = 10;
+}
+
+message ListarUnioesDeContatosResponse {
+  repeated UniaoDeContatos itens = 1;
+}
+
+message DesfazerUniaoDeContatosRequest {
+  int32 uniao_id = 1;
+}
+
+message DesfazerUniaoDeContatosResponse {
+  int32 principal_id = 1;
+  int32 unido_id = 2;
+  // Campos editados depois da junção: ficaram como estão no principal.
+  repeated string campos_mantidos = 3;
+  int32 conversas = 4;
+}
+
+message ListarSugestoesDeUniaoRequest {}
+
+message SugestaoDeUniao {
+  ContatoDaUniao a = 1;
+  ContatoDaUniao b = 2;
+  // mesmo_numero | mesmo_nome_e_empresa | mesmo_email |
+  // mesmo_email_nome_diferente | mesmo_nome | mesma_importacao | mesma_whatsapp
+  repeated string motivos = 3;
+  bool forte = 4;
+}
+
+message ListarSugestoesDeUniaoResponse {
+  repeated SugestaoDeUniao itens = 1;
+}
+
+message MarcarContatosDistintosRequest {
+  int32 contato_a_id = 1;
+  int32 contato_b_id = 2;
 }
 
 // A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`

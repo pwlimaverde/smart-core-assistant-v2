@@ -73,4 +73,17 @@ mesmo tenant passa a ser recusado pelo banco.
 Eliminação de dados a pedido do titular precisa alcançar, além de
 `oraculo_contato`: `oraculo_contato_telefone`, `oraculo_contato_email`,
 `contato_nome_historico`, `oraculo_atendimento.telefone_conversa`,
-`whatsapp_contact` e `telefone_limpeza_log`.
+`whatsapp_contact`, `telefone_limpeza_log` e `contato_uniao_item` (o antes e o
+depois das junções, 0074).
+
+### `0074_uniao_de_contatos.sql` — juntar, desfazer e LGPD
+
+`contato_uniao_item` guarda o antes e o depois da ficha do contato principal
+para o desfazer. O worker apaga os dois depois de 30 dias, e excluir o contato
+principal apaga na hora. A linha do contato que saiu continua em
+`oraculo_contato`, excluída e com `metadados.unido_a`: a eliminação a pedido do
+titular precisa alcançar também essas linhas.
+
+Os gatilhos de espelho não agem quando a transação liga `app.sem_espelho`
+(`set_config(..., true)`). Só `clientes/uniao.rs` usa isso, e grava os dois
+lados: ligar em outro lugar deixa a coluna e a tabela diferentes.

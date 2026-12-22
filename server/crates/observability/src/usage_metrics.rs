@@ -185,6 +185,29 @@ pub fn registrar_contato_so_lid(quantidade: u64) {
     contador_contato_so_lid().add(quantidade, &[]);
 }
 
+/// F5 (plano 47) — junções de contatos e as desfeitas, por resultado.
+fn contador_contato_uniao() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_contato_uniao_total")
+            .with_description("Junções de contatos, por ação e resultado")
+            .init()
+    })
+}
+
+/// Conta uma junção (`"juntar"`) ou a volta dela (`"desfazer"`), com o
+/// resultado `"ok"`, `"recusado"` ou `"erro"`.
+pub fn registrar_contato_uniao(acao: &'static str, resultado: &'static str) {
+    contador_contato_uniao().add(
+        1,
+        &[
+            KeyValue::new("acao", acao),
+            KeyValue::new("resultado", resultado),
+        ],
+    );
+}
+
 /// Mensagens do histórico do aparelho (`HistorySync`), por desfecho.
 fn contador_historico_whatsapp() -> &'static Counter<u64> {
     static C: OnceLock<Counter<u64>> = OnceLock::new();

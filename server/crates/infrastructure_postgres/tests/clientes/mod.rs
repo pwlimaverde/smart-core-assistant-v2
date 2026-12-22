@@ -7,6 +7,7 @@ use infrastructure_postgres::clientes::{
 };
 
 mod reformulacao;
+mod uniao;
 
 #[tokio::test]
 async fn test_contato_crud_and_idempotence() {

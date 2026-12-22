@@ -18,6 +18,7 @@ pub mod numero;
 pub mod planilha;
 pub mod telefone_br;
 pub mod texto;
+pub mod uniao;
 pub mod vcard;
 
 pub use item::{ItemDeAgenda, NumeroDeAgenda};

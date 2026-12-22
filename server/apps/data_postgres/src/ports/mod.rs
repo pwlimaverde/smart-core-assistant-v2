@@ -11,6 +11,7 @@ pub mod signup;
 pub mod tenant;
 pub mod transferencia;
 pub mod treinamento;
+pub mod uniao;
 pub mod vouchers;
 pub mod whatsapp;
 
@@ -33,6 +34,7 @@ pub use transferencia::TransferenciaStore;
 pub use treinamento::{
     DocumentoTrecho, QueryComposeResultado, TreinamentoResumo, TreinamentoStore,
 };
+pub use uniao::UniaoStore;
 pub use vouchers::{DesfechoResgate, VoucherStore};
 pub use whatsapp::WhatsappStore;
 
@@ -75,6 +77,9 @@ pub use transferencia::MockTransferenciaStore;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use treinamento::MockTreinamentoStore;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub use uniao::MockUniaoStore;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use vouchers::MockVoucherStore;

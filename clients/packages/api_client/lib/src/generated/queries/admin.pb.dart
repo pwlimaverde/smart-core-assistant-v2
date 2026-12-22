@@ -20273,6 +20273,1308 @@ class DesfazerImportacaoDeContatosResponse extends $pb.GeneratedMessage {
   void clearNumerosRemovidos() => $_clearField(3);
 }
 
+/// F5 (plano 47) — um dos dois contatos de uma junção.
+class ContatoDaUniao extends $pb.GeneratedMessage {
+  factory ContatoDaUniao({
+    $core.int? id,
+    $core.String? nome,
+    $core.String? telefone,
+    $core.String? empresa,
+    $fixnum.Int64? criadoEm,
+    $core.int? numeros,
+    $core.int? emails,
+    $core.int? empresas,
+    $core.int? conversas,
+    $core.int? conversasAbertas,
+    $core.bool? iaAtiva,
+    $core.bool? comNumeroIgnorado,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (nome != null) result.nome = nome;
+    if (telefone != null) result.telefone = telefone;
+    if (empresa != null) result.empresa = empresa;
+    if (criadoEm != null) result.criadoEm = criadoEm;
+    if (numeros != null) result.numeros = numeros;
+    if (emails != null) result.emails = emails;
+    if (empresas != null) result.empresas = empresas;
+    if (conversas != null) result.conversas = conversas;
+    if (conversasAbertas != null) result.conversasAbertas = conversasAbertas;
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (comNumeroIgnorado != null) result.comNumeroIgnorado = comNumeroIgnorado;
+    return result;
+  }
+
+  ContatoDaUniao._();
+
+  factory ContatoDaUniao.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ContatoDaUniao.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ContatoDaUniao',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'nome')
+    ..aOS(3, _omitFieldNames ? '' : 'telefone')
+    ..aOS(4, _omitFieldNames ? '' : 'empresa')
+    ..aInt64(5, _omitFieldNames ? '' : 'criadoEm')
+    ..aI(6, _omitFieldNames ? '' : 'numeros')
+    ..aI(7, _omitFieldNames ? '' : 'emails')
+    ..aI(8, _omitFieldNames ? '' : 'empresas')
+    ..aI(9, _omitFieldNames ? '' : 'conversas')
+    ..aI(10, _omitFieldNames ? '' : 'conversasAbertas')
+    ..aOB(11, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOB(12, _omitFieldNames ? '' : 'comNumeroIgnorado')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContatoDaUniao clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ContatoDaUniao copyWith(void Function(ContatoDaUniao) updates) =>
+      super.copyWith((message) => updates(message as ContatoDaUniao))
+          as ContatoDaUniao;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ContatoDaUniao create() => ContatoDaUniao._();
+  @$core.override
+  ContatoDaUniao createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ContatoDaUniao getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ContatoDaUniao>(create);
+  static ContatoDaUniao? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get nome => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set nome($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasNome() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearNome() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get telefone => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set telefone($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasTelefone() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearTelefone() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get empresa => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set empresa($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEmpresa() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEmpresa() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $fixnum.Int64 get criadoEm => $_getI64(4);
+  @$pb.TagNumber(5)
+  set criadoEm($fixnum.Int64 value) => $_setInt64(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasCriadoEm() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearCriadoEm() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get numeros => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set numeros($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasNumeros() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearNumeros() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.int get emails => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set emails($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasEmails() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearEmails() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.int get empresas => $_getIZ(7);
+  @$pb.TagNumber(8)
+  set empresas($core.int value) => $_setSignedInt32(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasEmpresas() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearEmpresas() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.int get conversas => $_getIZ(8);
+  @$pb.TagNumber(9)
+  set conversas($core.int value) => $_setSignedInt32(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasConversas() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearConversas() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.int get conversasAbertas => $_getIZ(9);
+  @$pb.TagNumber(10)
+  set conversasAbertas($core.int value) => $_setSignedInt32(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasConversasAbertas() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearConversasAbertas() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $core.bool get iaAtiva => $_getBF(10);
+  @$pb.TagNumber(11)
+  set iaAtiva($core.bool value) => $_setBool(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasIaAtiva() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearIaAtiva() => $_clearField(11);
+
+  /// Algum número dele está na lista de ignorados.
+  @$pb.TagNumber(12)
+  $core.bool get comNumeroIgnorado => $_getBF(11);
+  @$pb.TagNumber(12)
+  set comNumeroIgnorado($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasComNumeroIgnorado() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearComNumeroIgnorado() => $_clearField(12);
+}
+
+class ConflitoDaUniao extends $pb.GeneratedMessage {
+  factory ConflitoDaUniao({
+    $core.String? campo,
+    $core.String? doPrincipal,
+    $core.String? doUnido,
+  }) {
+    final result = create();
+    if (campo != null) result.campo = campo;
+    if (doPrincipal != null) result.doPrincipal = doPrincipal;
+    if (doUnido != null) result.doUnido = doUnido;
+    return result;
+  }
+
+  ConflitoDaUniao._();
+
+  factory ConflitoDaUniao.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ConflitoDaUniao.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ConflitoDaUniao',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'campo')
+    ..aOS(2, _omitFieldNames ? '' : 'doPrincipal')
+    ..aOS(3, _omitFieldNames ? '' : 'doUnido')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConflitoDaUniao clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ConflitoDaUniao copyWith(void Function(ConflitoDaUniao) updates) =>
+      super.copyWith((message) => updates(message as ConflitoDaUniao))
+          as ConflitoDaUniao;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ConflitoDaUniao create() => ConflitoDaUniao._();
+  @$core.override
+  ConflitoDaUniao createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ConflitoDaUniao getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ConflitoDaUniao>(create);
+  static ConflitoDaUniao? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get campo => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set campo($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCampo() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCampo() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get doPrincipal => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set doPrincipal($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDoPrincipal() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDoPrincipal() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get doUnido => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set doUnido($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasDoUnido() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearDoUnido() => $_clearField(3);
+}
+
+class PreverUniaoDeContatosRequest extends $pb.GeneratedMessage {
+  factory PreverUniaoDeContatosRequest({
+    $core.int? principalId,
+    $core.int? unidoId,
+  }) {
+    final result = create();
+    if (principalId != null) result.principalId = principalId;
+    if (unidoId != null) result.unidoId = unidoId;
+    return result;
+  }
+
+  PreverUniaoDeContatosRequest._();
+
+  factory PreverUniaoDeContatosRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory PreverUniaoDeContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PreverUniaoDeContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'principalId')
+    ..aI(2, _omitFieldNames ? '' : 'unidoId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PreverUniaoDeContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PreverUniaoDeContatosRequest copyWith(
+          void Function(PreverUniaoDeContatosRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as PreverUniaoDeContatosRequest))
+          as PreverUniaoDeContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static PreverUniaoDeContatosRequest create() =>
+      PreverUniaoDeContatosRequest._();
+  @$core.override
+  PreverUniaoDeContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static PreverUniaoDeContatosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PreverUniaoDeContatosRequest>(create);
+  static PreverUniaoDeContatosRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get principalId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set principalId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrincipalId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrincipalId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get unidoId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set unidoId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasUnidoId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearUnidoId() => $_clearField(2);
+}
+
+class PreverUniaoDeContatosResponse extends $pb.GeneratedMessage {
+  factory PreverUniaoDeContatosResponse({
+    ContatoDaUniao? principal,
+    ContatoDaUniao? unido,
+    $core.Iterable<ConflitoDaUniao>? conflitos,
+    $core.bool? iaAtiva,
+    $core.String? resumo,
+  }) {
+    final result = create();
+    if (principal != null) result.principal = principal;
+    if (unido != null) result.unido = unido;
+    if (conflitos != null) result.conflitos.addAll(conflitos);
+    if (iaAtiva != null) result.iaAtiva = iaAtiva;
+    if (resumo != null) result.resumo = resumo;
+    return result;
+  }
+
+  PreverUniaoDeContatosResponse._();
+
+  factory PreverUniaoDeContatosResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory PreverUniaoDeContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PreverUniaoDeContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOM<ContatoDaUniao>(1, _omitFieldNames ? '' : 'principal',
+        subBuilder: ContatoDaUniao.create)
+    ..aOM<ContatoDaUniao>(2, _omitFieldNames ? '' : 'unido',
+        subBuilder: ContatoDaUniao.create)
+    ..pPM<ConflitoDaUniao>(3, _omitFieldNames ? '' : 'conflitos',
+        subBuilder: ConflitoDaUniao.create)
+    ..aOB(4, _omitFieldNames ? '' : 'iaAtiva')
+    ..aOS(5, _omitFieldNames ? '' : 'resumo')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PreverUniaoDeContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PreverUniaoDeContatosResponse copyWith(
+          void Function(PreverUniaoDeContatosResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as PreverUniaoDeContatosResponse))
+          as PreverUniaoDeContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static PreverUniaoDeContatosResponse create() =>
+      PreverUniaoDeContatosResponse._();
+  @$core.override
+  PreverUniaoDeContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static PreverUniaoDeContatosResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PreverUniaoDeContatosResponse>(create);
+  static PreverUniaoDeContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  ContatoDaUniao get principal => $_getN(0);
+  @$pb.TagNumber(1)
+  set principal(ContatoDaUniao value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrincipal() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrincipal() => $_clearField(1);
+  @$pb.TagNumber(1)
+  ContatoDaUniao ensurePrincipal() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  ContatoDaUniao get unido => $_getN(1);
+  @$pb.TagNumber(2)
+  set unido(ContatoDaUniao value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasUnido() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearUnido() => $_clearField(2);
+  @$pb.TagNumber(2)
+  ContatoDaUniao ensureUnido() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<ConflitoDaUniao> get conflitos => $_getList(2);
+
+  /// Como fica a IA depois de juntar (diferente nos dois = desligada).
+  @$pb.TagNumber(4)
+  $core.bool get iaAtiva => $_getBF(3);
+  @$pb.TagNumber(4)
+  set iaAtiva($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasIaAtiva() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearIaAtiva() => $_clearField(4);
+
+  /// Estado dos dois contatos: devolver em `JuntarContatos`.
+  @$pb.TagNumber(5)
+  $core.String get resumo => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set resumo($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasResumo() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearResumo() => $_clearField(5);
+}
+
+class JuntarContatosRequest extends $pb.GeneratedMessage {
+  factory JuntarContatosRequest({
+    $core.int? principalId,
+    $core.int? unidoId,
+    $core.Iterable<$core.String>? camposDoUnido,
+    $core.String? resumo,
+  }) {
+    final result = create();
+    if (principalId != null) result.principalId = principalId;
+    if (unidoId != null) result.unidoId = unidoId;
+    if (camposDoUnido != null) result.camposDoUnido.addAll(camposDoUnido);
+    if (resumo != null) result.resumo = resumo;
+    return result;
+  }
+
+  JuntarContatosRequest._();
+
+  factory JuntarContatosRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory JuntarContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'JuntarContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'principalId')
+    ..aI(2, _omitFieldNames ? '' : 'unidoId')
+    ..pPS(3, _omitFieldNames ? '' : 'camposDoUnido')
+    ..aOS(4, _omitFieldNames ? '' : 'resumo')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JuntarContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JuntarContatosRequest copyWith(
+          void Function(JuntarContatosRequest) updates) =>
+      super.copyWith((message) => updates(message as JuntarContatosRequest))
+          as JuntarContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static JuntarContatosRequest create() => JuntarContatosRequest._();
+  @$core.override
+  JuntarContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static JuntarContatosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<JuntarContatosRequest>(create);
+  static JuntarContatosRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get principalId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set principalId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrincipalId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrincipalId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get unidoId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set unidoId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasUnidoId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearUnidoId() => $_clearField(2);
+
+  /// Conflitos em que vale o valor do contato que sai; nos demais, o do que fica.
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get camposDoUnido => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $core.String get resumo => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set resumo($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasResumo() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearResumo() => $_clearField(4);
+}
+
+class JuntarContatosResponse extends $pb.GeneratedMessage {
+  factory JuntarContatosResponse({
+    $core.int? uniaoId,
+    $core.int? conversas,
+    $core.int? numeros,
+    $core.int? emails,
+    $core.int? empresas,
+  }) {
+    final result = create();
+    if (uniaoId != null) result.uniaoId = uniaoId;
+    if (conversas != null) result.conversas = conversas;
+    if (numeros != null) result.numeros = numeros;
+    if (emails != null) result.emails = emails;
+    if (empresas != null) result.empresas = empresas;
+    return result;
+  }
+
+  JuntarContatosResponse._();
+
+  factory JuntarContatosResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory JuntarContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'JuntarContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'uniaoId')
+    ..aI(2, _omitFieldNames ? '' : 'conversas')
+    ..aI(3, _omitFieldNames ? '' : 'numeros')
+    ..aI(4, _omitFieldNames ? '' : 'emails')
+    ..aI(5, _omitFieldNames ? '' : 'empresas')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JuntarContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JuntarContatosResponse copyWith(
+          void Function(JuntarContatosResponse) updates) =>
+      super.copyWith((message) => updates(message as JuntarContatosResponse))
+          as JuntarContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static JuntarContatosResponse create() => JuntarContatosResponse._();
+  @$core.override
+  JuntarContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static JuntarContatosResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<JuntarContatosResponse>(create);
+  static JuntarContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get uniaoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set uniaoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUniaoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUniaoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get conversas => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set conversas($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasConversas() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearConversas() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get numeros => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set numeros($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasNumeros() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearNumeros() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get emails => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set emails($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEmails() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEmails() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get empresas => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set empresas($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasEmpresas() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearEmpresas() => $_clearField(5);
+}
+
+class ListarUnioesDeContatosRequest extends $pb.GeneratedMessage {
+  factory ListarUnioesDeContatosRequest() => create();
+
+  ListarUnioesDeContatosRequest._();
+
+  factory ListarUnioesDeContatosRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarUnioesDeContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarUnioesDeContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarUnioesDeContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarUnioesDeContatosRequest copyWith(
+          void Function(ListarUnioesDeContatosRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as ListarUnioesDeContatosRequest))
+          as ListarUnioesDeContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarUnioesDeContatosRequest create() =>
+      ListarUnioesDeContatosRequest._();
+  @$core.override
+  ListarUnioesDeContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarUnioesDeContatosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListarUnioesDeContatosRequest>(create);
+  static ListarUnioesDeContatosRequest? _defaultInstance;
+}
+
+class UniaoDeContatos extends $pb.GeneratedMessage {
+  factory UniaoDeContatos({
+    $core.int? id,
+    $core.int? principalId,
+    $core.String? principalNome,
+    $core.String? unidoNome,
+    $core.int? conversas,
+    $fixnum.Int64? criadoEm,
+    $fixnum.Int64? expiraEm,
+    $core.String? feitaPor,
+    $core.bool? desfeita,
+    $core.bool? podeDesfazer,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (principalId != null) result.principalId = principalId;
+    if (principalNome != null) result.principalNome = principalNome;
+    if (unidoNome != null) result.unidoNome = unidoNome;
+    if (conversas != null) result.conversas = conversas;
+    if (criadoEm != null) result.criadoEm = criadoEm;
+    if (expiraEm != null) result.expiraEm = expiraEm;
+    if (feitaPor != null) result.feitaPor = feitaPor;
+    if (desfeita != null) result.desfeita = desfeita;
+    if (podeDesfazer != null) result.podeDesfazer = podeDesfazer;
+    return result;
+  }
+
+  UniaoDeContatos._();
+
+  factory UniaoDeContatos.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory UniaoDeContatos.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'UniaoDeContatos',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aI(2, _omitFieldNames ? '' : 'principalId')
+    ..aOS(3, _omitFieldNames ? '' : 'principalNome')
+    ..aOS(4, _omitFieldNames ? '' : 'unidoNome')
+    ..aI(5, _omitFieldNames ? '' : 'conversas')
+    ..aInt64(6, _omitFieldNames ? '' : 'criadoEm')
+    ..aInt64(7, _omitFieldNames ? '' : 'expiraEm')
+    ..aOS(8, _omitFieldNames ? '' : 'feitaPor')
+    ..aOB(9, _omitFieldNames ? '' : 'desfeita')
+    ..aOB(10, _omitFieldNames ? '' : 'podeDesfazer')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  UniaoDeContatos clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  UniaoDeContatos copyWith(void Function(UniaoDeContatos) updates) =>
+      super.copyWith((message) => updates(message as UniaoDeContatos))
+          as UniaoDeContatos;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static UniaoDeContatos create() => UniaoDeContatos._();
+  @$core.override
+  UniaoDeContatos createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static UniaoDeContatos getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<UniaoDeContatos>(create);
+  static UniaoDeContatos? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get principalId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set principalId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPrincipalId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPrincipalId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get principalNome => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set principalNome($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPrincipalNome() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPrincipalNome() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get unidoNome => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set unidoNome($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasUnidoNome() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearUnidoNome() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get conversas => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set conversas($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConversas() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConversas() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get criadoEm => $_getI64(5);
+  @$pb.TagNumber(6)
+  set criadoEm($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasCriadoEm() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearCriadoEm() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get expiraEm => $_getI64(6);
+  @$pb.TagNumber(7)
+  set expiraEm($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasExpiraEm() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearExpiraEm() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get feitaPor => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set feitaPor($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasFeitaPor() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearFeitaPor() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.bool get desfeita => $_getBF(8);
+  @$pb.TagNumber(9)
+  set desfeita($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasDesfeita() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearDesfeita() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.bool get podeDesfazer => $_getBF(9);
+  @$pb.TagNumber(10)
+  set podeDesfazer($core.bool value) => $_setBool(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasPodeDesfazer() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearPodeDesfazer() => $_clearField(10);
+}
+
+class ListarUnioesDeContatosResponse extends $pb.GeneratedMessage {
+  factory ListarUnioesDeContatosResponse({
+    $core.Iterable<UniaoDeContatos>? itens,
+  }) {
+    final result = create();
+    if (itens != null) result.itens.addAll(itens);
+    return result;
+  }
+
+  ListarUnioesDeContatosResponse._();
+
+  factory ListarUnioesDeContatosResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarUnioesDeContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarUnioesDeContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<UniaoDeContatos>(1, _omitFieldNames ? '' : 'itens',
+        subBuilder: UniaoDeContatos.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarUnioesDeContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarUnioesDeContatosResponse copyWith(
+          void Function(ListarUnioesDeContatosResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as ListarUnioesDeContatosResponse))
+          as ListarUnioesDeContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarUnioesDeContatosResponse create() =>
+      ListarUnioesDeContatosResponse._();
+  @$core.override
+  ListarUnioesDeContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarUnioesDeContatosResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListarUnioesDeContatosResponse>(create);
+  static ListarUnioesDeContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<UniaoDeContatos> get itens => $_getList(0);
+}
+
+class DesfazerUniaoDeContatosRequest extends $pb.GeneratedMessage {
+  factory DesfazerUniaoDeContatosRequest({
+    $core.int? uniaoId,
+  }) {
+    final result = create();
+    if (uniaoId != null) result.uniaoId = uniaoId;
+    return result;
+  }
+
+  DesfazerUniaoDeContatosRequest._();
+
+  factory DesfazerUniaoDeContatosRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DesfazerUniaoDeContatosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DesfazerUniaoDeContatosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'uniaoId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerUniaoDeContatosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerUniaoDeContatosRequest copyWith(
+          void Function(DesfazerUniaoDeContatosRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as DesfazerUniaoDeContatosRequest))
+          as DesfazerUniaoDeContatosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DesfazerUniaoDeContatosRequest create() =>
+      DesfazerUniaoDeContatosRequest._();
+  @$core.override
+  DesfazerUniaoDeContatosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DesfazerUniaoDeContatosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DesfazerUniaoDeContatosRequest>(create);
+  static DesfazerUniaoDeContatosRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get uniaoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set uniaoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUniaoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUniaoId() => $_clearField(1);
+}
+
+class DesfazerUniaoDeContatosResponse extends $pb.GeneratedMessage {
+  factory DesfazerUniaoDeContatosResponse({
+    $core.int? principalId,
+    $core.int? unidoId,
+    $core.Iterable<$core.String>? camposMantidos,
+    $core.int? conversas,
+  }) {
+    final result = create();
+    if (principalId != null) result.principalId = principalId;
+    if (unidoId != null) result.unidoId = unidoId;
+    if (camposMantidos != null) result.camposMantidos.addAll(camposMantidos);
+    if (conversas != null) result.conversas = conversas;
+    return result;
+  }
+
+  DesfazerUniaoDeContatosResponse._();
+
+  factory DesfazerUniaoDeContatosResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DesfazerUniaoDeContatosResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DesfazerUniaoDeContatosResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'principalId')
+    ..aI(2, _omitFieldNames ? '' : 'unidoId')
+    ..pPS(3, _omitFieldNames ? '' : 'camposMantidos')
+    ..aI(4, _omitFieldNames ? '' : 'conversas')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerUniaoDeContatosResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DesfazerUniaoDeContatosResponse copyWith(
+          void Function(DesfazerUniaoDeContatosResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as DesfazerUniaoDeContatosResponse))
+          as DesfazerUniaoDeContatosResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DesfazerUniaoDeContatosResponse create() =>
+      DesfazerUniaoDeContatosResponse._();
+  @$core.override
+  DesfazerUniaoDeContatosResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DesfazerUniaoDeContatosResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DesfazerUniaoDeContatosResponse>(
+          create);
+  static DesfazerUniaoDeContatosResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get principalId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set principalId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPrincipalId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPrincipalId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get unidoId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set unidoId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasUnidoId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearUnidoId() => $_clearField(2);
+
+  /// Campos editados depois da junção: ficaram como estão no principal.
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get camposMantidos => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $core.int get conversas => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set conversas($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasConversas() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearConversas() => $_clearField(4);
+}
+
+class ListarSugestoesDeUniaoRequest extends $pb.GeneratedMessage {
+  factory ListarSugestoesDeUniaoRequest() => create();
+
+  ListarSugestoesDeUniaoRequest._();
+
+  factory ListarSugestoesDeUniaoRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarSugestoesDeUniaoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarSugestoesDeUniaoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarSugestoesDeUniaoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarSugestoesDeUniaoRequest copyWith(
+          void Function(ListarSugestoesDeUniaoRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as ListarSugestoesDeUniaoRequest))
+          as ListarSugestoesDeUniaoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarSugestoesDeUniaoRequest create() =>
+      ListarSugestoesDeUniaoRequest._();
+  @$core.override
+  ListarSugestoesDeUniaoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarSugestoesDeUniaoRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListarSugestoesDeUniaoRequest>(create);
+  static ListarSugestoesDeUniaoRequest? _defaultInstance;
+}
+
+class SugestaoDeUniao extends $pb.GeneratedMessage {
+  factory SugestaoDeUniao({
+    ContatoDaUniao? a,
+    ContatoDaUniao? b,
+    $core.Iterable<$core.String>? motivos,
+    $core.bool? forte,
+  }) {
+    final result = create();
+    if (a != null) result.a = a;
+    if (b != null) result.b = b;
+    if (motivos != null) result.motivos.addAll(motivos);
+    if (forte != null) result.forte = forte;
+    return result;
+  }
+
+  SugestaoDeUniao._();
+
+  factory SugestaoDeUniao.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SugestaoDeUniao.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SugestaoDeUniao',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOM<ContatoDaUniao>(1, _omitFieldNames ? '' : 'a',
+        subBuilder: ContatoDaUniao.create)
+    ..aOM<ContatoDaUniao>(2, _omitFieldNames ? '' : 'b',
+        subBuilder: ContatoDaUniao.create)
+    ..pPS(3, _omitFieldNames ? '' : 'motivos')
+    ..aOB(4, _omitFieldNames ? '' : 'forte')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugestaoDeUniao clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugestaoDeUniao copyWith(void Function(SugestaoDeUniao) updates) =>
+      super.copyWith((message) => updates(message as SugestaoDeUniao))
+          as SugestaoDeUniao;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SugestaoDeUniao create() => SugestaoDeUniao._();
+  @$core.override
+  SugestaoDeUniao createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SugestaoDeUniao getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SugestaoDeUniao>(create);
+  static SugestaoDeUniao? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  ContatoDaUniao get a => $_getN(0);
+  @$pb.TagNumber(1)
+  set a(ContatoDaUniao value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasA() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearA() => $_clearField(1);
+  @$pb.TagNumber(1)
+  ContatoDaUniao ensureA() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  ContatoDaUniao get b => $_getN(1);
+  @$pb.TagNumber(2)
+  set b(ContatoDaUniao value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasB() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearB() => $_clearField(2);
+  @$pb.TagNumber(2)
+  ContatoDaUniao ensureB() => $_ensure(1);
+
+  /// mesmo_numero | mesmo_nome_e_empresa | mesmo_email |
+  /// mesmo_email_nome_diferente | mesmo_nome | mesma_importacao | mesma_whatsapp
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get motivos => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $core.bool get forte => $_getBF(3);
+  @$pb.TagNumber(4)
+  set forte($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasForte() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearForte() => $_clearField(4);
+}
+
+class ListarSugestoesDeUniaoResponse extends $pb.GeneratedMessage {
+  factory ListarSugestoesDeUniaoResponse({
+    $core.Iterable<SugestaoDeUniao>? itens,
+  }) {
+    final result = create();
+    if (itens != null) result.itens.addAll(itens);
+    return result;
+  }
+
+  ListarSugestoesDeUniaoResponse._();
+
+  factory ListarSugestoesDeUniaoResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarSugestoesDeUniaoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarSugestoesDeUniaoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<SugestaoDeUniao>(1, _omitFieldNames ? '' : 'itens',
+        subBuilder: SugestaoDeUniao.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarSugestoesDeUniaoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarSugestoesDeUniaoResponse copyWith(
+          void Function(ListarSugestoesDeUniaoResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as ListarSugestoesDeUniaoResponse))
+          as ListarSugestoesDeUniaoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarSugestoesDeUniaoResponse create() =>
+      ListarSugestoesDeUniaoResponse._();
+  @$core.override
+  ListarSugestoesDeUniaoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarSugestoesDeUniaoResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListarSugestoesDeUniaoResponse>(create);
+  static ListarSugestoesDeUniaoResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<SugestaoDeUniao> get itens => $_getList(0);
+}
+
+class MarcarContatosDistintosRequest extends $pb.GeneratedMessage {
+  factory MarcarContatosDistintosRequest({
+    $core.int? contatoAId,
+    $core.int? contatoBId,
+  }) {
+    final result = create();
+    if (contatoAId != null) result.contatoAId = contatoAId;
+    if (contatoBId != null) result.contatoBId = contatoBId;
+    return result;
+  }
+
+  MarcarContatosDistintosRequest._();
+
+  factory MarcarContatosDistintosRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MarcarContatosDistintosRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MarcarContatosDistintosRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'contatoAId')
+    ..aI(2, _omitFieldNames ? '' : 'contatoBId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MarcarContatosDistintosRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MarcarContatosDistintosRequest copyWith(
+          void Function(MarcarContatosDistintosRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as MarcarContatosDistintosRequest))
+          as MarcarContatosDistintosRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MarcarContatosDistintosRequest create() =>
+      MarcarContatosDistintosRequest._();
+  @$core.override
+  MarcarContatosDistintosRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MarcarContatosDistintosRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MarcarContatosDistintosRequest>(create);
+  static MarcarContatosDistintosRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get contatoAId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set contatoAId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContatoAId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContatoAId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get contatoBId => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set contatoBId($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasContatoBId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearContatoBId() => $_clearField(2);
+}
+
 /// A1 (plano 44) — põe o contato na lista branca ou o tira dela. O `tenant_id`
 /// vem das claims; o servidor resolve o telefone e a entrada da lista.
 class DefinirListaBrancaDoContatoRequest extends $pb.GeneratedMessage {

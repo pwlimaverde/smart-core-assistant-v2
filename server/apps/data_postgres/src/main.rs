@@ -105,6 +105,7 @@ mod mcp_grants;
 mod onboarding;
 mod ports;
 mod transferencia_rpc;
+mod uniao_rpc;
 
 #[derive(Clone)]
 #[allow(dead_code)]
@@ -137,6 +138,8 @@ struct AppState {
     /// Plano ia-engine-jev: regras de transferência, sinais, motor por tenant
     /// e o registro das decisões da IA.
     transferencia: std::sync::Arc<dyn ports::TransferenciaStore>,
+    /// Junção de contatos (plano 47, F5).
+    uniao: std::sync::Arc<dyn ports::UniaoStore>,
 }
 
 #[tokio::main]
@@ -315,6 +318,10 @@ async fn main() -> anyhow::Result<()> {
         vouchers: voucher_store,
         mcp_grants: mcp_grant_store,
         exclusao: std::sync::Arc::new(adapters::PgExclusaoStore::new(pool.clone())),
+        uniao: std::sync::Arc::new(adapters::PgUniaoStore::new(
+            pool.clone(),
+            admin_pool.clone(),
+        )),
         transferencia: std::sync::Arc::new(adapters::PgTransferenciaStore::new(
             pool.clone(),
             admin_pool.clone(),
@@ -2008,6 +2015,7 @@ async fn main() -> anyhow::Result<()> {
     // Plano ia-engine-jev — transferência para atendente, motor por tenant e o
     // registro das decisões da IA.
     let server = transferencia_rpc::registrar_rotas(server, state.clone());
+    let server = uniao_rpc::registrar_rotas(server, state.clone());
 
     tracing::info!("Servidor RPC configurado e pronto.");
 
