@@ -88,6 +88,7 @@ async fn main() -> anyhow::Result<()> {
     let state_for_set = state_clone.clone();
     let state_for_store = state_clone.clone();
     let state_for_validate = state_clone.clone();
+    let state_for_inspect = state_clone.clone();
     let state_for_revoke = state_clone.clone();
     let state_for_revoke_user = state_clone.clone();
     let state_for_block = state_clone.clone();
@@ -111,6 +112,12 @@ async fn main() -> anyhow::Result<()> {
             Box::pin(
                 async move { handler_store_refresh_token(state.refresh_token.as_ref(), env).await },
             )
+        })
+        .route("InspectRefreshToken", move |env| {
+            let state = state_for_inspect.clone();
+            Box::pin(async move {
+                handler_inspect_refresh_token(state.refresh_token.as_ref(), env).await
+            })
         })
         .route("ValidateAndRotate", move |env| {
             let state = state_for_validate.clone();
@@ -287,6 +294,52 @@ async fn handler_store_refresh_token(
     }
 }
 
+/// Reuso de token rotacionado é falha de autenticação (possível roubo de sessão),
+/// não um simples miss de cache. Mapeia para AppError::Auth com marcador estável
+/// ("token_reuse_detected") para que a runtime_api audite o evento de segurança.
+///
+/// Token inexistente é sessão vencida, e Redis com problema é falha
+/// passageira. Os dois saíam com o mesmo código (CACHE_KEY_NOT_FOUND), e no
+/// log uma sessão vencida parecia defeito do cache.
+fn erro_do_refresh(e: infrastructure_redis::RedisError) -> error_core::AppError {
+    match e {
+        infrastructure_redis::RedisError::TokenReuse => {
+            error_core::AppError::Auth("token_reuse_detected".to_string())
+        }
+        infrastructure_redis::RedisError::NotFound => {
+            error_core::AppError::Auth("refresh token expirado ou revogado".to_string())
+        }
+        infrastructure_redis::RedisError::Redis(e) => {
+            error_core::AppError::Cache(format!("cache indisponível: {e}"))
+        }
+        outro => outro.into(),
+    }
+}
+
+/// Lê o refresh token sem gastá-lo. O `application::auth::refresh` confirma o
+/// usuário entre esta chamada e o `ValidateAndRotate`: uma falha do banco nesse
+/// meio-tempo deixa o token intacto, e o cliente pode tentar de novo.
+async fn handler_inspect_refresh_token(
+    store: &dyn ports::RefreshTokenPort,
+    env: Envelope,
+) -> Envelope {
+    let payload_json: serde_json::Value =
+        serde_json::from_slice(&env.payload).unwrap_or_else(|_| serde_json::json!({}));
+    let token_hash = payload_json
+        .get("token_hash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    match store.inspect(token_hash).await {
+        Ok(reg) => ok_reply(
+            &env,
+            "InspectRefreshTokenReply",
+            serde_json::to_value(&reg).unwrap_or_default(),
+        ),
+        Err(e) => erro(&env, "InspectRefreshTokenReply", erro_do_refresh(e)),
+    }
+}
+
 async fn handler_validate_and_rotate(
     store: &dyn ports::RefreshTokenPort,
     env: Envelope,
@@ -304,28 +357,7 @@ async fn handler_validate_and_rotate(
             "ValidateAndRotateReply",
             serde_json::to_value(&reg).unwrap_or_default(),
         ),
-        Err(e) => {
-            // Reuso de token rotacionado é falha de autenticação (possível roubo de sessão),
-            // não um simples miss de cache. Mapeia para AppError::Auth com marcador estável
-            // ("token_reuse_detected") para que a runtime_api audite o evento de segurança.
-            //
-            // Token inexistente é sessão vencida, e Redis com problema é falha
-            // passageira. Os dois saíam com o mesmo código (CACHE_KEY_NOT_FOUND), e no
-            // log uma sessão vencida parecia defeito do cache.
-            let app_err = match e {
-                infrastructure_redis::RedisError::TokenReuse => {
-                    error_core::AppError::Auth("token_reuse_detected".to_string())
-                }
-                infrastructure_redis::RedisError::NotFound => {
-                    error_core::AppError::Auth("refresh token expirado ou revogado".to_string())
-                }
-                infrastructure_redis::RedisError::Redis(e) => {
-                    error_core::AppError::Cache(format!("cache indisponível: {e}"))
-                }
-                outro => outro.into(),
-            };
-            erro(&env, "ValidateAndRotateReply", app_err)
-        }
+        Err(e) => erro(&env, "ValidateAndRotateReply", erro_do_refresh(e)),
     }
 }
 
@@ -727,6 +759,50 @@ mod tests {
 
         let err = resp.error.expect("deveria ter erro");
         assert_eq!(err.code, "CACHE_UNAVAILABLE");
+    }
+
+    /// Inspecionar devolve o registro e NÃO chama a rotação.
+    #[tokio::test]
+    async fn inspect_devolve_o_registro_sem_rotacionar() {
+        let mut store = MockRefreshTokenPort::new();
+        store.expect_validate_and_rotate().never();
+        store.expect_inspect().times(1).returning(|_| {
+            Ok(RegistroRefresh {
+                user_id: 42,
+                tenant_id: None,
+                family_id: "fam".to_string(),
+                rotacionado: false,
+            })
+        });
+        let env = envelope_com_payload(
+            "InspectRefreshToken",
+            serde_json::json!({ "token_hash": "h" }),
+        );
+
+        let resp = handler_inspect_refresh_token(&store, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["user_id"].as_i64().unwrap(), 42);
+    }
+
+    /// O marcador de reuso sai igual na inspeção: é ele que gera a auditoria.
+    #[tokio::test]
+    async fn inspect_de_token_gastado_sai_com_o_marcador_de_reuso() {
+        let mut store = MockRefreshTokenPort::new();
+        store
+            .expect_inspect()
+            .times(1)
+            .returning(|_| Err(RedisError::TokenReuse));
+        let env = envelope_com_payload(
+            "InspectRefreshToken",
+            serde_json::json!({ "token_hash": "h" }),
+        );
+
+        let resp = handler_inspect_refresh_token(&store, env).await;
+
+        let err = resp.error.expect("deveria ter erro");
+        assert!(err.message.contains("token_reuse_detected"), "{err:?}");
     }
 
     /// HAPPY PATH: validate_and_rotate devolve o registro do token rotacionado.

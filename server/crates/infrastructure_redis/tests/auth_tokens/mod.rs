@@ -90,6 +90,74 @@ async fn test_should_revogar_familia_quando_reuso_detectado() {
     assert!(matches!(err2, RedisError::NotFound));
 }
 
+/// Inspecionar não gasta o token: ele segue válido para a rotação, quantas vezes
+/// for lido. É o que permite repetir a renovação depois de uma falha passageira.
+#[tokio::test]
+async fn test_inspecionar_nao_gasta_o_token() {
+    let mut store = RefreshTokenStore::new(conexao_limpa().await);
+    let tenant = Some(Uuid::new_v4());
+    store
+        .armazenar("hash-i", 3, tenant, "fam-i", 3600)
+        .await
+        .unwrap();
+
+    for _ in 0..3 {
+        let registro = store.inspecionar("hash-i").await.unwrap();
+        assert_eq!(registro.user_id, 3);
+        assert_eq!(registro.tenant_id, tenant);
+        assert!(!registro.rotacionado);
+    }
+
+    store.validar_e_rotacionar("hash-i").await.unwrap();
+}
+
+/// Duas renovações simultâneas do mesmo token: no máximo uma passa.
+#[tokio::test]
+async fn test_rotacao_simultanea_gasta_o_token_uma_vez_so() {
+    let con = conexao_limpa().await;
+    let mut store = RefreshTokenStore::new(con.clone());
+    store
+        .armazenar("hash-s", 3, None, "fam-s", 3600)
+        .await
+        .unwrap();
+
+    let tarefas: Vec<_> = (0..8)
+        .map(|_| {
+            let mut store = RefreshTokenStore::new(con.clone());
+            tokio::spawn(async move { store.validar_e_rotacionar("hash-s").await.is_ok() })
+        })
+        .collect();
+    let mut aceitas = 0;
+    for tarefa in tarefas {
+        aceitas += usize::from(tarefa.await.unwrap());
+    }
+
+    assert_eq!(aceitas, 1);
+    // As demais foram reuso: a família caiu e o token não voltou sem TTL.
+    let err = store.inspecionar("hash-s").await.unwrap_err();
+    assert!(matches!(err, RedisError::NotFound), "{err:?}");
+}
+
+/// A leitura também detecta reuso: um token gastado derruba a família na hora.
+#[tokio::test]
+async fn test_inspecionar_token_gastado_revoga_a_familia() {
+    let mut store = RefreshTokenStore::new(conexao_limpa().await);
+    store
+        .armazenar("hash-g", 3, None, "fam-g", 3600)
+        .await
+        .unwrap();
+    store
+        .armazenar("hash-h", 3, None, "fam-g", 3600)
+        .await
+        .unwrap();
+    store.validar_e_rotacionar("hash-g").await.unwrap();
+
+    let err = store.inspecionar("hash-g").await.unwrap_err();
+    assert!(matches!(err, RedisError::TokenReuse));
+    let err2 = store.inspecionar("hash-h").await.unwrap_err();
+    assert!(matches!(err2, RedisError::NotFound));
+}
+
 #[tokio::test]
 async fn test_should_retornar_not_found_quando_token_inexistente() {
     let mut store = RefreshTokenStore::new(conexao_limpa().await);

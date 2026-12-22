@@ -22,6 +22,9 @@ pub trait RefreshTokenPort: Send + Sync {
         ttl: u64,
     ) -> Result<(), RedisError>;
 
+    /// Lê o token sem gastá-lo; `RedisError::TokenReuse` em reuso, como na rotação.
+    async fn inspect(&self, token_hash: &str) -> Result<RegistroRefresh, RedisError>;
+
     /// Valida e rotaciona o token; `RedisError::TokenReuse` em reuso (família comprometida).
     async fn validate_and_rotate(&self, token_hash: &str) -> Result<RegistroRefresh, RedisError>;
 

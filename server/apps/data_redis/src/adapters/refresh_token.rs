@@ -38,6 +38,12 @@ impl RefreshTokenPort for RedisRefreshTokenStore {
     }
 
     #[tracing::instrument(skip_all)]
+    async fn inspect(&self, token_hash: &str) -> Result<RegistroRefresh, RedisError> {
+        let mut store = infrastructure_redis::RefreshTokenStore::new(self.conn.clone());
+        store.inspecionar(token_hash).await
+    }
+
+    #[tracing::instrument(skip_all)]
     async fn validate_and_rotate(&self, token_hash: &str) -> Result<RegistroRefresh, RedisError> {
         let mut store = infrastructure_redis::RefreshTokenStore::new(self.conn.clone());
         store.validar_e_rotacionar(token_hash).await

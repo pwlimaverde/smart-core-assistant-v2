@@ -91,24 +91,31 @@ impl RefreshTokenStore {
         Ok(familias.len())
     }
 
-    /// Valida e marca o token como rotacionado (uso único). Retorna o registro original
-    /// (com `rotacionado = false`) para que o caller emita um novo par mantendo a família.
+    /// Lê o registro do token **sem gastá-lo**, para o caller confirmar o usuário
+    /// antes de chamar [`Self::validar_e_rotacionar`].
+    ///
+    /// A detecção de reuso é a mesma da rotação: apresentar um token já gastado
+    /// revoga a família aqui também, sem esperar o segundo passo.
     ///
     /// - `NotFound`: token inexistente/expirado/revogado.
     /// - `TokenReuse`: token já rotacionado → a família inteira é revogada antes de retornar.
     #[tracing::instrument(skip(self, token_hash))]
-    pub async fn validar_e_rotacionar(
-        &mut self,
-        token_hash: &str,
-    ) -> Result<RegistroRefresh, RedisError> {
+    pub async fn inspecionar(&mut self, token_hash: &str) -> Result<RegistroRefresh, RedisError> {
         let chave = keys::chave_refresh(token_hash);
         let valor: Option<String> = self.con.get(&chave).await?;
         let Some(serializado) = valor else {
             tracing::debug!("refresh token inexistente, expirado ou já revogado");
             return Err(RedisError::NotFound);
         };
-        let registro: RegistroRefresh = serde_json::from_str(&serializado)?;
+        self.recusar_reuso(serde_json::from_str(&serializado)?)
+            .await
+    }
 
+    /// Devolve o registro se o token ainda não foi gasto; se foi, revoga a família.
+    async fn recusar_reuso(
+        &mut self,
+        registro: RegistroRefresh,
+    ) -> Result<RegistroRefresh, RedisError> {
         if registro.rotacionado {
             // Evento de segurança: reuso de token rotacionado indica possível roubo.
             tracing::warn!(
@@ -121,19 +128,42 @@ impl RefreshTokenStore {
             return Err(RedisError::TokenReuse);
         }
 
-        // Marca como rotacionado preservando o TTL restante (KEEPTTL, Redis 6+),
-        // para que um reuso futuro seja detectável até a expiração natural.
+        Ok(registro)
+    }
+
+    /// Valida e marca o token como rotacionado (uso único). Retorna o registro original
+    /// (com `rotacionado = false`) para que o caller emita um novo par mantendo a família.
+    ///
+    /// - `NotFound`: token inexistente/expirado/revogado.
+    /// - `TokenReuse`: token já rotacionado → a família inteira é revogada antes de retornar.
+    #[tracing::instrument(skip(self, token_hash))]
+    pub async fn validar_e_rotacionar(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<RegistroRefresh, RedisError> {
+        let registro = self.inspecionar(token_hash).await?;
+
+        // Marca como rotacionado preservando o TTL restante (KEEPTTL), para que um
+        // reuso futuro seja detectável até a expiração natural. O `GET` devolve o
+        // valor anterior na mesma operação: entre duas renovações simultâneas do
+        // mesmo token, só uma o encontra por gastar. O `XX` impede recriar, sem
+        // TTL, um token revogado desde a leitura.
         let mut atualizado = registro.clone();
         atualizado.rotacionado = true;
         let valor_atualizado = serde_json::to_string(&atualizado)?;
-        let _: () = redis::cmd("SET")
-            .arg(&chave)
+        let anterior: Option<String> = redis::cmd("SET")
+            .arg(keys::chave_refresh(token_hash))
             .arg(valor_atualizado)
+            .arg("XX")
+            .arg("GET")
             .arg("KEEPTTL")
             .query_async(&mut self.con)
             .await?;
-
-        Ok(registro)
+        let Some(anterior) = anterior else {
+            tracing::debug!("refresh token revogado durante a rotação");
+            return Err(RedisError::NotFound);
+        };
+        self.recusar_reuso(serde_json::from_str(&anterior)?).await
     }
 
     /// Revoga um refresh token específico (remove o registro).
