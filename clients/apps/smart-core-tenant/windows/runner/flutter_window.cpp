@@ -32,6 +32,8 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegistrarCanalDaJanela();
+  ortografia_ = std::make_unique<CorretorOrtografico>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   if (com_bandeja_) {
@@ -63,8 +65,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  // Ordem: ícone, canal (usa o messenger do engine) e só então o engine.
+  // Ordem: ícone, canais (usam o messenger do engine) e só então o engine.
   bandeja_.Remover();
+  ortografia_ = nullptr;
   canal_janela_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -177,6 +180,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       MostrarJanela();
       return 0;
     }
+  }
+
+  if (message == kMensagemOrtografia) {
+    if (ortografia_) {
+      ortografia_->Entregar();
+    }
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

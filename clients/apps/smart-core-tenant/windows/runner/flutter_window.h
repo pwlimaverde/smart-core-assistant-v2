@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "bandeja_do_sistema.h"
+#include "corretor_ortografico.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -50,6 +51,8 @@ class FlutterWindow : public Win32Window {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       canal_janela_;
+
+  std::unique_ptr<CorretorOrtografico> ortografia_;
 
   BandejaDoSistema bandeja_;
   const bool com_bandeja_;

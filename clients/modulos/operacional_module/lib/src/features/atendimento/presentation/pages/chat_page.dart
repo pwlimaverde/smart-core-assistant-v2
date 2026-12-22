@@ -27,6 +27,7 @@ import '../controllers/chat_state.dart';
 import '../colagem/leitor_de_imagem_colada.dart';
 import '../controllers/encaminhamento_controller.dart';
 import '../correcao/corretor_ao_digitar.dart';
+import '../correcao/ortografia_do_windows.dart';
 import '../controllers/ficha_controller.dart';
 import '../controllers/sugestao_escrita_controller.dart';
 import '../controllers/vigia_de_encaminhamento.dart';
@@ -150,6 +151,9 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
   /// Plano 46 — a correção automática local. Não usa IA nem tem custo: nasce
   /// ligada e a escolha é do aparelho.
   final _corretor = CorretorAoDigitar();
+
+  /// Plano 46 — o sublinhado de erros, só no app Windows.
+  final _ortografia = OrtografiaDoCampo.criar();
   late bool _correcaoLigada = _guarda?.read(chaveCorrecaoAutomatica) != '0';
 
   LocalStorageService? get _guarda =>
@@ -436,6 +440,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                   aoDefinirSugestao: _definirSugestao,
                   corretor: _correcaoLigada ? _corretor : null,
                   aoAlternarCorrecao: _alternarCorrecao,
+                  ortografia: _ortografia,
                   aoAnexar: _anexar,
                   aoGravar: _alternarGravacao,
                   aoColarComAtalho: _colarImagemDoAtalho,
@@ -1410,6 +1415,9 @@ class _ChatBody extends StatelessWidget {
   final CorretorAoDigitar? corretor;
   final VoidCallback aoAlternarCorrecao;
 
+  /// Nula fora do app Windows.
+  final OrtografiaDoCampo? ortografia;
+
   const _ChatBody({
     required this.viewModel,
     required this.inputController,
@@ -1436,6 +1444,7 @@ class _ChatBody extends StatelessWidget {
     required this.aoDefinirSugestao,
     required this.corretor,
     required this.aoAlternarCorrecao,
+    required this.ortografia,
   });
 
   @override
@@ -1594,6 +1603,7 @@ class _ChatBody extends StatelessWidget {
             aoDefinirSugestao: aoDefinirSugestao,
             corretor: corretor,
             aoAlternarCorrecao: aoAlternarCorrecao,
+            ortografia: ortografia,
           ),
       ],
     );
@@ -1727,6 +1737,9 @@ class _Compositor extends StatelessWidget {
   final CorretorAoDigitar? corretor;
   final VoidCallback aoAlternarCorrecao;
 
+  /// Nula fora do app Windows.
+  final OrtografiaDoCampo? ortografia;
+
   const _Compositor({
     required this.inputController,
     required this.onEnviar,
@@ -1742,6 +1755,7 @@ class _Compositor extends StatelessWidget {
     required this.aoDefinirSugestao,
     required this.corretor,
     required this.aoAlternarCorrecao,
+    required this.ortografia,
   });
 
   /// P3 — Ctrl+V (Cmd+V no macOS) no campo. NÃO consome o atalho: o evento
@@ -1785,6 +1799,7 @@ class _Compositor extends StatelessWidget {
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: campo.contextMenuAnchors,
       buttonItems: [
+        ...?ortografia?.itensDoMenu(campo),
         ...campo.contextMenuButtonItems,
         if (!modoNota)
           ContextMenuButtonItem(
@@ -1878,44 +1893,50 @@ class _Compositor extends StatelessWidget {
                   canRequestFocus: false,
                   skipTraversal: true,
                   onKeyEvent: _aoTecla,
-                  child: TextField(
-                    controller: inputController,
-                    contextMenuBuilder: _menuDeContexto,
-                    minLines: 1,
-                    maxLines: 5,
-                    textInputAction: TextInputAction.send,
-                    inputFormatters: [?corretor],
-                    onChanged: (_) {
-                      if (!modoNota) aoDigitar();
-                    },
-                    onSubmitted: (_) => onEnviar(),
-                    style: TextStyle(fontSize: 13, color: colors.fgStrong),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: modoNota
-                          ? 'Nota interna — só a equipe vê'
-                          : 'Digite uma mensagem…',
-                      filled: true,
-                      fillColor: modoNota ? colors.warningSoft : colors.inputBg,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(color: colors.border),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(
-                          color: modoNota ? colors.warning : colors.border,
+                  child: Listener(
+                    onPointerDown: ortografia?.aoApertar,
+                    child: TextField(
+                      controller: inputController,
+                      spellCheckConfiguration: ortografia?.configuracao,
+                      contextMenuBuilder: _menuDeContexto,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.send,
+                      inputFormatters: [?corretor],
+                      onChanged: (_) {
+                        if (!modoNota) aoDigitar();
+                      },
+                      onSubmitted: (_) => onEnviar(),
+                      style: TextStyle(fontSize: 13, color: colors.fgStrong),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: modoNota
+                            ? 'Nota interna — só a equipe vê'
+                            : 'Digite uma mensagem…',
+                        filled: true,
+                        fillColor: modoNota
+                            ? colors.warningSoft
+                            : colors.inputBg,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
                         ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(
-                          color: modoNota ? colors.warning : colors.accent,
-                          width: 1.5,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(color: colors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(
+                            color: modoNota ? colors.warning : colors.border,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(
+                            color: modoNota ? colors.warning : colors.accent,
+                            width: 1.5,
+                          ),
                         ),
                       ),
                     ),
