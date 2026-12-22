@@ -642,6 +642,8 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
+            // Como no WhatsApp: Ctrl+V abre a prévia e Enter envia.
+            autofocus: true,
             onPressed: () => Navigator.of(dialogo).pop(true),
             child: const Text('Enviar'),
           ),
