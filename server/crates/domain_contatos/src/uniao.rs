@@ -214,7 +214,10 @@ mod tests {
     fn so_valor_preenchido_e_diferente_e_conflito() {
         let c = conflitos(&ana(), &ana_trabalho());
         assert_eq!(c.len(), 1);
-        assert_eq!((c[0].campo, c[0].do_unido.as_str()), ("nome", "Ana Trabalho"));
+        assert_eq!(
+            (c[0].campo, c[0].do_unido.as_str()),
+            ("nome", "Ana Trabalho")
+        );
         assert!(conflitos(&Ficha::default(), &ana()).is_empty());
     }
 
