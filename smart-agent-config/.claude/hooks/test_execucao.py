@@ -98,6 +98,12 @@ class Passos(ComDiretorio):
         e.aplicar_passo(estado, "push", tentativa_ci=True)
         self.assertEqual(estado["situacao"], "bloqueado")
 
+    def test_limpar_pendencias_mantem_a_nova(self):
+        estado = self.novo()
+        e.aplicar_passo(estado, "deploy_dev", pendencias=["antiga"])
+        e.aplicar_passo(estado, "relatorio", pendencias=["nova"], limpar_pendencias=True)
+        self.assertEqual(estado["pendencias"], ["nova"])
+
     def test_passo_e_situacao_invalidos(self):
         with self.assertRaises(ValueError):
             e.aplicar_passo(self.novo(), "deploy_prod")

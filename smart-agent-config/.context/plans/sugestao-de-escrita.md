@@ -59,7 +59,8 @@ lastUpdated: "2026-12-22T14:00:00.000Z"
 
 # Correção e sugestão de escrita no chat
 
-> **Estado (2026-12-22):** planejado, sem código. Workflow PREVC do dotcontext não iniciado, porque
+> **Estado (2026-12-22):** F1 a F7 na `dev`; da F8 falta só medir a IA, que depende de chave do Gemini
+> com cobrança. Detalhes no topo do plano completo. Workflow PREVC do dotcontext não iniciado, porque
 > `fix-cache-stampede-coalescencia` está ativo na fase V.
 
 - **Plano completo** (fonte da verdade): [plano_completo_sugestao-de-escrita.md](./sugestao-de-escrita/plano_completo_sugestao-de-escrita.md)
