@@ -2,7 +2,7 @@ import 'package:meta/meta.dart';
 
 /// F5 (plano 47) — um dos dois contatos de uma junção.
 @immutable
-class ContatoDaUniao {
+class PessoaDaUniao {
   final int id;
   final String nome;
   final String telefone;
@@ -18,7 +18,7 @@ class ContatoDaUniao {
   /// Algum número dele está na lista branca.
   final bool comNumeroIgnorado;
 
-  const ContatoDaUniao({
+  const PessoaDaUniao({
     required this.id,
     required this.nome,
     required this.telefone,
@@ -42,13 +42,13 @@ class ContatoDaUniao {
 
 /// Um campo preenchido nos dois contatos com valores diferentes.
 @immutable
-class ConflitoDaUniao {
+class CampoEmConflito {
   /// `nome`, `cargo`, `setor` ou `segmento`.
   final String campo;
   final String doPrincipal;
   final String doUnido;
 
-  const ConflitoDaUniao({
+  const CampoEmConflito({
     required this.campo,
     required this.doPrincipal,
     required this.doUnido,
@@ -59,11 +59,11 @@ class ConflitoDaUniao {
 @immutable
 class PreviaDaUniao {
   /// O que fica.
-  final ContatoDaUniao principal;
+  final PessoaDaUniao principal;
 
   /// O que sai; o que é dele passa ao principal.
-  final ContatoDaUniao unido;
-  final List<ConflitoDaUniao> conflitos;
+  final PessoaDaUniao unido;
+  final List<CampoEmConflito> conflitos;
 
   /// A IA depois de juntar (diferente nos dois = desligada).
   final bool iaAtiva;

@@ -656,7 +656,7 @@ final class ResponderPerguntaAgendaDatasource
 
 DateTime _data(Int64 ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt());
 
-ContatoDaUniao _contatoDaUniao(proto.ContatoDaUniao c) => ContatoDaUniao(
+PessoaDaUniao _contatoDaUniao(proto.ContatoDaUniao c) => PessoaDaUniao(
   id: c.id,
   nome: c.nome,
   telefone: c.telefone,
@@ -693,7 +693,7 @@ final class PreverUniaoDatasource
       unido: _contatoDaUniao(resp.unido),
       conflitos: [
         for (final c in resp.conflitos)
-          ConflitoDaUniao(
+          CampoEmConflito(
             campo: c.campo,
             doPrincipal: c.doPrincipal,
             doUnido: c.doUnido,

@@ -247,7 +247,7 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
 }
 
 class _Pessoa extends StatelessWidget {
-  final ContatoDaUniao contato;
+  final PessoaDaUniao contato;
 
   const _Pessoa({super.key, required this.contato});
 
