@@ -61,6 +61,9 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
   String? _erro;
   bool _ocupado = true;
 
+  /// Enviado ao servidor: fechar agora pareceria cancelar, e não cancela.
+  bool _gravando = false;
+
   /// Os conflitos em que vale o valor do contato que sai.
   final _doUnido = <String>{};
 
@@ -109,6 +112,7 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
   Future<void> _juntar(PreviaDaUniao p) async {
     setState(() {
       _ocupado = true;
+      _gravando = true;
       _erro = null;
     });
     final res = await widget.juncao.juntar(
@@ -120,6 +124,7 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
       ),
     );
     if (!mounted) return;
+    setState(() => _gravando = false);
     switch (res) {
       case Success(:final value):
         Navigator.of(context).pop(value);
@@ -135,7 +140,10 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_gravando, child: _janela(context));
+
+  Widget _janela(BuildContext context) {
     final p = _previa;
     return AlertDialog(
       title: const Text('Juntar contatos'),
@@ -163,7 +171,7 @@ class _DialogoJuntarState extends State<DialogoJuntar> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _gravando ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancelar'),
         ),
         if (p != null)
