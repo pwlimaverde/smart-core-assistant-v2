@@ -25,6 +25,7 @@ exatamente o defeito corrigido no `otel-collector-config.yml`.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 import traceback
@@ -52,10 +53,28 @@ def configurar_logs() -> None:
     `tenant_id` nem `trace_id`, e o log de uma tool não levava ao trace dela.
     `SMARTCORE_LOG_FORMAT=texto` volta ao formato legível para rodar local.
     """
+    logging.getLogger("uvicorn.access").addFilter(SemSondaDoContainer())
     if os.getenv("SMARTCORE_LOG_FORMAT", "").lower() == "texto":
         return
     logger.remove()
     logger.add(_escrever_json, level=os.getenv("LOG_LEVEL", "INFO").upper())
+
+
+class SemSondaDoContainer(logging.Filter):
+    """Tira do log de acesso o 401 que o healthcheck provoca a cada minuto.
+
+    A sonda chama sem token de propósito (ver `healthcheck`). Sem o filtro, ela
+    era mais de 99% do log do serviço, e um cliente recusado de verdade não
+    aparecia. O endereço de loopback só existe dentro do container: requisição
+    de fora chega com o IP da rede do Docker.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Argumentos do uvicorn: cliente, método, caminho, versão HTTP, status.
+        args = record.args
+        if not isinstance(args, tuple) or len(args) != 5:
+            return True
+        return not (str(args[0]).startswith("127.0.0.1:") and args[4] == 401)
 
 
 def _escrever_json(mensagem: Any) -> None:

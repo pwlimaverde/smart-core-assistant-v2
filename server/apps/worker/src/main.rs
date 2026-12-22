@@ -2842,7 +2842,7 @@ async fn processar_mensagem_recebida(
     tracing::info!(
         event_id = %envelope.event_id,
         tenant_id = %envelope.tenant_id,
-        sender = %msg_normalized.sender,
+        sender = %mascarar_telefone(&msg_normalized.sender),
         "Worker processando evento message.received."
     );
 
@@ -3444,17 +3444,28 @@ async fn processar_mensagem_recebida(
         buffer_mensagens::Enfileiramento::Agendador => {
             let state_janela = state.clone();
             let sender = msg_normalized.sender.clone();
+            let texto_da_abertura = texto_do_contato;
             tokio::spawn(async move {
                 tokio::time::sleep(janela).await;
 
-                let acumuladas = buffer_mensagens::drenar(
+                let drenagem = buffer_mensagens::drenar(
                     state_janela.redis_conn.as_ref(),
                     contexto_bot.tenant_uuid,
                     &sender,
                 )
                 .await;
+                // Redis caiu entre enfileirar e drenar: responde só à mensagem que
+                // abriu a janela. Tratar como rajada vazia calava o bot, e o
+                // cliente ficava sem resposta.
+                let texto = match &drenagem {
+                    Some(acumuladas) => {
+                        let compilado = buffer_mensagens::compilar(acumuladas);
+                        (!compilado.trim().is_empty()).then_some(compilado)
+                    }
+                    None => texto_da_abertura,
+                };
+                let acumuladas = drenagem.unwrap_or_default();
                 let quantidade = acumuladas.len();
-                let compilado = buffer_mensagens::compilar(&acumuladas);
                 // A análise da rajada vai para a última mensagem que a compôs.
                 if let Some(ultima) = buffer_mensagens::ultima_mensagem_id(&acumuladas) {
                     contexto_bot.mensagem_id = Some(ultima);
@@ -3478,14 +3489,20 @@ async fn processar_mensagem_recebida(
                     mensagens_agregadas = quantidade,
                     janela_ms = janela.as_millis() as u64,
                 );
-                let _guarda = span.enter();
-                // Só a contagem: o texto agregado é fala do cliente (PII).
-                tracing::info!("janela de agregação drenada");
+                // `instrument`, não `enter()`: a guarda atravessando o `.await` deixa o
+                // span ativo na thread enquanto outras tasks rodam nela, e o trace de
+                // uma conversa ganha trechos de outra.
+                use tracing::Instrument as _;
+                async {
+                    // Só a contagem: o texto agregado é fala do cliente (PII).
+                    tracing::info!("janela de agregação drenada");
 
-                let texto = (!compilado.trim().is_empty()).then_some(compilado);
-                if let Err(e) = acionar_bot(&state_janela, &contexto_bot, texto).await {
-                    tracing::warn!(erro = %e, "falha ao acionar o bot após a janela de agregação");
+                    if let Err(e) = acionar_bot(&state_janela, &contexto_bot, texto).await {
+                        tracing::warn!(erro = %e, "falha ao acionar o bot após a janela de agregação");
+                    }
                 }
+                .instrument(span)
+                .await;
             });
         }
         // Redis fora do ar (ou ausente, como nos testes): degrada para o

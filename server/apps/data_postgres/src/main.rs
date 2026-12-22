@@ -6716,6 +6716,17 @@ fn nome_foi_informado(payload: &serde_json::Value) -> bool {
         .is_some_and(|s| !s.trim().is_empty())
 }
 
+/// Login (e-mail ou nome de usuário) para log: só o começo e o domínio. O valor
+/// inteiro fica na trilha de auditoria, que tem acesso controlado.
+fn mascarar_login(login: &str) -> String {
+    let (nome, dominio) = match login.split_once('@') {
+        Some((nome, dominio)) => (nome, format!("@{dominio}")),
+        None => (login, String::new()),
+    };
+    let inicio: String = nome.chars().take(2).collect();
+    format!("{inicio}***{dominio}")
+}
+
 async fn handler_verify_credentials(
     store: &dyn ports::AuthStore,
     audit: &dyn ports::AuditPort,
@@ -6820,7 +6831,7 @@ async fn handler_verify_credentials(
     } else {
         // Credenciais inválidas: registra warning e publica evento de segurança.
         tracing::warn!(
-            email = %email,
+            login = %mascarar_login(email),
             traceparent = %env.traceparent,
             "Tentativa de login falhou: credenciais inválidas"
         );
@@ -7165,6 +7176,18 @@ fn mascarar_telefone(telefone: &str) -> String {
     }
     let visiveis: String = caracteres[caracteres.len() - 4..].iter().collect();
     format!("{}{}", "*".repeat(caracteres.len() - 4), visiveis)
+}
+
+#[cfg(test)]
+mod tests_mascarar_login {
+    use super::mascarar_login;
+
+    #[test]
+    fn guarda_o_comeco_e_o_dominio() {
+        assert_eq!(mascarar_login("maria@exemplo.com"), "ma***@exemplo.com");
+        assert_eq!(mascarar_login("maria"), "ma***");
+        assert_eq!(mascarar_login(""), "***");
+    }
 }
 
 #[cfg(test)]

@@ -308,11 +308,21 @@ async fn handler_validate_and_rotate(
             // Reuso de token rotacionado é falha de autenticação (possível roubo de sessão),
             // não um simples miss de cache. Mapeia para AppError::Auth com marcador estável
             // ("token_reuse_detected") para que a runtime_api audite o evento de segurança.
+            //
+            // Token inexistente é sessão vencida, e Redis com problema é falha
+            // passageira. Os dois saíam com o mesmo código (CACHE_KEY_NOT_FOUND), e no
+            // log uma sessão vencida parecia defeito do cache.
             let app_err = match e {
                 infrastructure_redis::RedisError::TokenReuse => {
                     error_core::AppError::Auth("token_reuse_detected".to_string())
                 }
-                outro => error_core::AppError::Cache(outro.to_string()),
+                infrastructure_redis::RedisError::NotFound => {
+                    error_core::AppError::Auth("refresh token expirado ou revogado".to_string())
+                }
+                infrastructure_redis::RedisError::Redis(e) => {
+                    error_core::AppError::Cache(format!("cache indisponível: {e}"))
+                }
+                outro => outro.into(),
             };
             erro(&env, "ValidateAndRotateReply", app_err)
         }
@@ -676,6 +686,47 @@ mod tests {
             err.message.contains("token_reuse_detected"),
             "esperava marcador de reuso, veio: {err:?}"
         );
+    }
+
+    /// Refresh vencido é falha de autenticação, não erro de cache.
+    #[tokio::test]
+    async fn validate_and_rotate_token_inexistente_vira_sessao_expirada() {
+        let mut store = MockRefreshTokenPort::new();
+        store
+            .expect_validate_and_rotate()
+            .times(1)
+            .returning(|_| Err(RedisError::NotFound));
+        let env = envelope_com_payload(
+            "ValidateAndRotate",
+            serde_json::json!({ "token_hash": "h" }),
+        );
+
+        let resp = handler_validate_and_rotate(&store, env).await;
+
+        let err = resp.error.expect("deveria ter erro");
+        assert_eq!(err.code, "AUTH_EXPIRED_TOKEN");
+    }
+
+    /// Redis com problema não pode parecer sessão vencida: o primeiro pede ação
+    /// na infraestrutura, a segunda é rotina.
+    #[tokio::test]
+    async fn validate_and_rotate_falha_do_redis_vira_cache_indisponivel() {
+        let mut store = MockRefreshTokenPort::new();
+        store.expect_validate_and_rotate().times(1).returning(|_| {
+            Err(RedisError::Redis(redis::RedisError::from((
+                redis::ErrorKind::BusyLoadingError,
+                "Redis is loading the dataset in memory",
+            ))))
+        });
+        let env = envelope_com_payload(
+            "ValidateAndRotate",
+            serde_json::json!({ "token_hash": "h" }),
+        );
+
+        let resp = handler_validate_and_rotate(&store, env).await;
+
+        let err = resp.error.expect("deveria ter erro");
+        assert_eq!(err.code, "CACHE_UNAVAILABLE");
     }
 
     /// HAPPY PATH: validate_and_rotate devolve o registro do token rotacionado.

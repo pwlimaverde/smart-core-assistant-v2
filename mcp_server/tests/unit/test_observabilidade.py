@@ -7,6 +7,7 @@ estar quebrada em produção sem nenhum teste perceber.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from mcp_server.grpc.runtime_client import (  # noqa: E402
     origem_da_chamada,
     traceparent_atual,
 )
-from mcp_server.telemetry import linha_json  # noqa: E402
+from mcp_server.telemetry import SemSondaDoContainer, linha_json  # noqa: E402
 from mcp_server.tools.registry import Categoria  # noqa: E402
 from tests.conftest import como  # noqa: E402
 from tests.unit.test_guards import montar_ambiente  # noqa: E402
@@ -138,3 +139,24 @@ def test_log_leva_o_trace_do_span_em_curso(monkeypatch: pytest.MonkeyPatch):
 def test_extra_nao_serializavel_nao_derruba_o_log():
     linha = json.loads(linha_json(_registro("x", objeto=object())))
     assert linha["objeto"].startswith("<object object")
+
+
+@pytest.mark.parametrize(
+    ("cliente", "status", "aparece"),
+    [
+        ("127.0.0.1:60090", 401, False),  # a sonda do container
+        ("127.0.0.1:60090", 500, True),  # sonda com problema continua no log
+        ("172.18.0.1:4000", 401, True),  # cliente de fora recusado
+    ],
+)
+def test_log_de_acesso_so_descarta_a_sonda(cliente: str, status: int, aparece: bool):
+    registro = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        (cliente, "POST", "/mcp", "1.1", status),
+        None,
+    )
+    assert SemSondaDoContainer().filter(registro) is aparece
