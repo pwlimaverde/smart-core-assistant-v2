@@ -340,10 +340,12 @@ void main() {
           async.elapse(const Duration(seconds: 74));
           expect(gateway.aberturasDoStream, 1);
 
-          async.elapse(const Duration(seconds: 2));
+          // O vigia derruba aos 75 s e o recuo da 1ª tentativa vai de 1,0 a
+          // 1,2 s: aos 76 s a reconexão já podia ter começado, conforme o
+          // sorteio. Aos 75,5 s ainda não.
+          async.elapse(const Duration(milliseconds: 1500));
           expect(statusDe(controller), ChatConnectionStatus.reconectando);
 
-          // Backoff da 1ª tentativa: até 1,2 s.
           async.elapse(const Duration(seconds: 2));
           expect(gateway.aberturasDoStream, 2);
           expect(statusDe(controller), ChatConnectionStatus.conectando);

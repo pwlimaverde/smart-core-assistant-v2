@@ -372,7 +372,7 @@ void main() {
           const ListarContatosParameters(),
         );
 
-        expect(contatos.single.iaAtiva, isTrue);
+        expect(contatos.contatos.single.iaAtiva, isTrue);
       });
     });
 
@@ -544,7 +544,7 @@ void main() {
           const ListarContatosParameters(),
         );
 
-        expect(contatos.single.naListaBranca, isFalse);
+        expect(contatos.contatos.single.naListaBranca, isFalse);
       });
     });
 
@@ -780,7 +780,7 @@ void main() {
         const ListarContatosParameters(),
       );
 
-      expect(contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
+      expect(contatos.contatos.single.miniaturaUrl, 'https://r2.exemplo/m.jpg');
     });
 
     test('a URL da foto vem do servidor para o modelo', () async {
@@ -790,7 +790,7 @@ void main() {
         const ListarContatosParameters(),
       );
 
-      expect(contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
+      expect(contatos.contatos.single.fotoUrl, 'https://r2.exemplo/a.jpg');
     });
 
     testWidgets('contato só com número é marcado como pendente', (
