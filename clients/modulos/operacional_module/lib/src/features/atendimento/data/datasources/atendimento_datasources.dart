@@ -21,6 +21,8 @@ import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
 import '../../domain/model/encaminhamento.dart';
 import '../../domain/parameters/encaminhamento_parameters.dart';
+import '../../domain/model/sugestao_escrita.dart';
+import '../../domain/parameters/sugestao_escrita_parameters.dart';
 
 /// Os quatro `Datasource` da feature: adaptadores finos entre o `Parameters` de
 /// uma operação e o [AtendimentoGateway] da plataforma ativa.
@@ -596,4 +598,47 @@ final class BuscarClientesDatasource
   @override
   Future<List<ClienteDaConversa>> call(BuscarClientesParameters parameters) =>
       _gateway.buscarClientes(busca: parameters.busca);
+}
+
+final class ObterSugestaoEscritaDatasource
+    implements
+        Datasource<PreferenciaDeSugestao, ObterSugestaoEscritaParameters> {
+  final AtendimentoGateway _gateway;
+
+  const ObterSugestaoEscritaDatasource({required this._gateway});
+
+  @override
+  Future<PreferenciaDeSugestao> call(
+    ObterSugestaoEscritaParameters parameters,
+  ) => _gateway.obterSugestaoEscrita(atendimentoId: parameters.atendimentoId);
+}
+
+final class DefinirSugestaoEscritaDatasource
+    implements Datasource<Unit, DefinirSugestaoEscritaParameters> {
+  final AtendimentoGateway _gateway;
+
+  const DefinirSugestaoEscritaDatasource({required this._gateway});
+
+  @override
+  Future<Unit> call(DefinirSugestaoEscritaParameters parameters) async {
+    await _gateway.definirSugestaoEscrita(
+      ligada: parameters.ligada,
+      atendimentoId: parameters.atendimentoId,
+    );
+    return unit;
+  }
+}
+
+final class SugerirEscritaDatasource
+    implements Datasource<SugestaoDeEscrita, SugerirEscritaParameters> {
+  final AtendimentoGateway _gateway;
+
+  const SugerirEscritaDatasource({required this._gateway});
+
+  @override
+  Future<SugestaoDeEscrita> call(SugerirEscritaParameters parameters) =>
+      _gateway.sugerirEscrita(
+        atendimentoId: parameters.atendimentoId,
+        texto: parameters.texto,
+      );
 }

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operacional_module/src/features/atendimento/data/gateways/atendimento_remote_gateway.dart';
+import 'package:operacional_module/src/features/atendimento/domain/model/sugestao_escrita.dart';
 
 class _MockAdminClient extends Mock implements proto.AdminServiceClient {}
 
@@ -44,6 +45,9 @@ void main() {
     registerFallbackValue(proto.ListarDestinosEncaminhamentoRequest());
     registerFallbackValue(proto.EncaminharMidiaRequest());
     registerFallbackValue(proto.EncaminharMensagensRequest());
+    registerFallbackValue(proto.ObterSugestaoEscritaRequest());
+    registerFallbackValue(proto.DefinirSugestaoEscritaRequest());
+    registerFallbackValue(proto.SugerirEscritaRequest());
   });
 
   setUp(() {
@@ -148,6 +152,77 @@ void main() {
       expect(req.atendimentoIds, [1]);
       expect(req.actionId, 'acao');
       verifyNever(() => client.encaminharMidia(any()));
+    });
+  });
+
+  group('sugestão de escrita', () {
+    test('converte a preferência', () async {
+      for (final (origem, esperada) in [
+        ('conversa', OrigemDaPreferencia.conversa),
+        ('usuario', OrigemDaPreferencia.usuario),
+        ('empresa', OrigemDaPreferencia.empresa),
+      ]) {
+        when(() => client.obterSugestaoEscrita(any())).thenAnswer(
+          (_) => respostaGrpc(
+            proto.ObterSugestaoEscritaResponse(
+              disponivel: true,
+              ligada: true,
+              origem: origem,
+              pausaMs: 1500,
+              minCaracteres: 15,
+              maxCaracteres: 900,
+            ),
+          ),
+        );
+        final p = await gateway.obterSugestaoEscrita(atendimentoId: 7);
+        expect((p.disponivel, p.ligada, p.origem), (true, true, esperada));
+        expect(p.pausa, const Duration(milliseconds: 1500));
+        expect((p.minCaracteres, p.maxCaracteres), (15, 900));
+      }
+    });
+
+    test('sem conversa, a escolha vale para todas (id 0)', () async {
+      when(() => client.definirSugestaoEscrita(any())).thenAnswer(
+        (_) => respostaGrpc(proto.DefinirSugestaoEscritaResponse()),
+      );
+      await gateway.definirSugestaoEscrita(ligada: true);
+      await gateway.definirSugestaoEscrita(ligada: false, atendimentoId: 7);
+      final reqs = verify(
+        () => client.definirSugestaoEscrita(captureAny()),
+      ).captured.cast<proto.DefinirSugestaoEscritaRequest>();
+      expect(
+        [for (final r in reqs) (r.atendimentoId, r.ligada)],
+        [(0, true), (7, false)],
+      );
+    });
+
+    test('pede com prazo curto e traduz cada situação', () async {
+      for (final (situacao, esperada) in [
+        ('sugerida', SituacaoDaSugestao.sugerida),
+        ('sem_mudanca', SituacaoDaSugestao.semMudanca),
+        ('desligada', SituacaoDaSugestao.desligada),
+        ('limite', SituacaoDaSugestao.limite),
+        ('descartada', SituacaoDaSugestao.descartada),
+        ('indisponivel', SituacaoDaSugestao.indisponivel),
+        ('situacao_nova', SituacaoDaSugestao.indisponivel),
+      ]) {
+        when(
+          () => client.sugerirEscrita(any(), options: any(named: 'options')),
+        ).thenAnswer(
+          (_) => respostaGrpc(
+            proto.SugerirEscritaResponse(situacao: situacao, sugestao: 'x'),
+          ),
+        );
+        final r = await gateway.sugerirEscrita(atendimentoId: 7, texto: 'oi');
+        expect((r.situacao, r.texto), (esperada, 'x'));
+      }
+      final opcoes = verify(
+        () => client.sugerirEscrita(
+          any(),
+          options: captureAny(named: 'options'),
+        ),
+      ).captured.first as proto.CallOptions;
+      expect(opcoes.timeout, const Duration(seconds: 5));
     });
   });
 

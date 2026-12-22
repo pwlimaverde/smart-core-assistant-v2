@@ -3,6 +3,7 @@ import 'package:domain_models/domain_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operacional_module/src/features/atendimento/domain/errors/atendimento_errors.dart';
 import 'package:operacional_module/src/features/atendimento/domain/gateways/atendimento_gateway.dart';
+import 'package:operacional_module/src/features/atendimento/domain/parameters/sugestao_escrita_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/get_thread_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/list_atendimentos_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/move_atendimento_etapa_parameters.dart';
@@ -96,6 +97,24 @@ void main() {
               as ListAtendimentosError;
 
       expect(erro.message, isNot(contains('handler.rs')));
+    });
+  });
+
+  group('sugestão de escrita', () {
+    test('rede fora e defeito viram erros distintos, sem ecoar o texto', () async {
+      const p = SugerirEscritaParameters(atendimentoId: 7, texto: 'segredo');
+      for (final (excecao, esperado) in <(Object, Matcher)>[
+        (GrpcError.unavailable('fora'), isA<SugestaoEscritaIndisponivel>()),
+        (GrpcError.unimplemented('?'), isA<SugestaoEscritaInesperado>()),
+        (falhaLocal, isA<SugestaoEscritaInesperado>()),
+      ]) {
+        final gateway = FakeAtendimentoGateway()
+          ..aoSugerir = (_) async => throw excecao;
+        final erro = ((await usecasesSobre(gateway).sugerirEscrita(p))
+            as Failure).error;
+        expect(erro, esperado);
+        expect((erro as SugestaoEscritaError).message, isNot(contains('segredo')));
+      }
     });
   });
 

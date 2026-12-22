@@ -18,6 +18,7 @@ import 'package:operacional_module/src/features/atendimento/domain/model/evento_
 import 'package:operacional_module/src/features/atendimento/domain/model/contato_da_conversa.dart';
 import 'package:operacional_module/src/features/atendimento/domain/model/encaminhamento.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/encaminhamento_parameters.dart';
+import 'package:operacional_module/src/features/atendimento/domain/model/sugestao_escrita.dart';
 
 /// Gateway falso: substitui a plataforma (gRPC-Web ou motor local) por dados em
 /// memória. Como é o **único** ponto trocado, os testes que o usam exercitam a
@@ -403,6 +404,50 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
     return presencaEntregue;
   }
 
+  /// Plano 46 — a preferência que a conversa recebe e o que a tela pediu.
+  PreferenciaDeSugestao preferenciaDeSugestao = const PreferenciaDeSugestao(
+    disponivel: true,
+    ligada: true,
+  );
+  Object? erroPreferenciaDeSugestao;
+  final List<(int?, bool)> preferenciasDefinidas = [];
+  final List<String> textosParaSugerir = [];
+  Future<SugestaoDeEscrita> Function(String texto) aoSugerir = (_) async =>
+      const SugestaoDeEscrita(SituacaoDaSugestao.semMudanca);
+
+  @override
+  Future<PreferenciaDeSugestao> obterSugestaoEscrita({
+    required int atendimentoId,
+  }) async {
+    if (erroPreferenciaDeSugestao != null) throw erroPreferenciaDeSugestao!;
+    return preferenciaDeSugestao;
+  }
+
+  @override
+  Future<void> definirSugestaoEscrita({
+    required bool ligada,
+    int? atendimentoId,
+  }) async {
+    if (erroPreferenciaDeSugestao != null) throw erroPreferenciaDeSugestao!;
+    preferenciasDefinidas.add((atendimentoId, ligada));
+    preferenciaDeSugestao = PreferenciaDeSugestao(
+      disponivel: true,
+      ligada: ligada,
+      origem: atendimentoId == null
+          ? OrigemDaPreferencia.usuario
+          : OrigemDaPreferencia.conversa,
+    );
+  }
+
+  @override
+  Future<SugestaoDeEscrita> sugerirEscrita({
+    required int atendimentoId,
+    required String texto,
+  }) {
+    textosParaSugerir.add(texto);
+    return aoSugerir(texto);
+  }
+
   @override
   Future<List<MidiaMensagem>> listarMidias({
     required int atendimentoId,
@@ -614,6 +659,9 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   DefinirBotDaConversaUsecase definirBot,
   MarcarAtendimentoLidoUsecase marcarLido,
   AtendimentoEventoStream eventos,
+  ObterSugestaoEscritaUsecase obterSugestao,
+  DefinirSugestaoEscritaUsecase definirSugestao,
+  SugerirEscritaUsecase sugerirEscrita,
 })
 usecasesSobre(FakeAtendimentoGateway gateway) => (
   definirValorCampo: DefinirValorCampoUsecase(
@@ -747,6 +795,21 @@ usecasesSobre(FakeAtendimentoGateway gateway) => (
     ),
   ),
   eventos: AtendimentoEventoStreamImpl(gateway: gateway),
+  obterSugestao: ObterSugestaoEscritaUsecase(
+    repository: ObterSugestaoEscritaRepository(
+      datasource: ObterSugestaoEscritaDatasource(gateway: gateway),
+    ),
+  ),
+  definirSugestao: DefinirSugestaoEscritaUsecase(
+    repository: DefinirSugestaoEscritaRepository(
+      datasource: DefinirSugestaoEscritaDatasource(gateway: gateway),
+    ),
+  ),
+  sugerirEscrita: SugerirEscritaUsecase(
+    repository: SugerirEscritaRepository(
+      datasource: SugerirEscritaDatasource(gateway: gateway),
+    ),
+  ),
 );
 
 /// Colunas de um quadro padrao (fila -> trabalho -> finalizacao).

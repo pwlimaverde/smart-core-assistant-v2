@@ -21,6 +21,7 @@ import 'pendentes_locais.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
 import '../../domain/model/encaminhamento.dart';
+import '../../domain/model/sugestao_escrita.dart';
 
 /// Debounce do gatilho de reconexão (N7.4): `connectivity_plus` reporta o tipo
 /// de interface (não garante alcance real à internet) e pode disparar eventos
@@ -511,6 +512,27 @@ final class LocalEngineGateway implements AtendimentoGateway {
       situacao: situacao,
     );
   }
+
+  // Plano 46 — a IA é chamada pelo servidor e nada disto fica no aparelho.
+  @override
+  Future<PreferenciaDeSugestao> obterSugestaoEscrita({
+    required int atendimentoId,
+  }) => _remoto.obterSugestaoEscrita(atendimentoId: atendimentoId);
+
+  @override
+  Future<void> definirSugestaoEscrita({
+    required bool ligada,
+    int? atendimentoId,
+  }) => _remoto.definirSugestaoEscrita(
+    ligada: ligada,
+    atendimentoId: atendimentoId,
+  );
+
+  @override
+  Future<SugestaoDeEscrita> sugerirEscrita({
+    required int atendimentoId,
+    required String texto,
+  }) => _remoto.sugerirEscrita(atendimentoId: atendimentoId, texto: texto);
 
   /// A galeria é leitura de URLs assinadas com TTL curto: cacheá-las no índice
   /// offline entregaria links vencidos na próxima abertura.

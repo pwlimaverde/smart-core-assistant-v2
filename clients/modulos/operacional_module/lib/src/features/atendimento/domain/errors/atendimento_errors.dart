@@ -611,3 +611,25 @@ final class QuadroOperacaoInesperado extends QuadroOperacaoError
   const QuadroOperacaoInesperado()
     : super('Não foi possível concluir a ação. Tente novamente.');
 }
+
+// ─── sugestão de escrita (plano 46) ───────────────────────────────────────────
+
+/// Erros da sugestão de escrita.
+///
+/// Só a troca da preferência mostra a mensagem: foi a pessoa quem pediu. O
+/// pedido de sugestão falha em silêncio.
+sealed class SugestaoEscritaError extends AppError {
+  const SugestaoEscritaError(super.message);
+}
+
+final class SugestaoEscritaIndisponivel extends SugestaoEscritaError
+    with NetworkFailure {
+  const SugestaoEscritaIndisponivel()
+    : super('Sem conexão com o servidor. Tente novamente.');
+}
+
+final class SugestaoEscritaInesperado extends SugestaoEscritaError
+    with UnexpectedFailure {
+  const SugestaoEscritaInesperado()
+    : super('Não foi possível mudar as sugestões. Tente novamente.');
+}

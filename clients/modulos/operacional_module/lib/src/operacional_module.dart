@@ -274,6 +274,33 @@ final class OperacionalModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<ObterSugestaoEscritaUsecase>(
+      () => ObterSugestaoEscritaUsecase(
+        repository: ObterSugestaoEscritaRepository(
+          datasource: ObterSugestaoEscritaDatasource(
+            gateway: inject<AtendimentoGateway>(),
+          ),
+        ),
+      ),
+    );
+    i.lazySingleton<DefinirSugestaoEscritaUsecase>(
+      () => DefinirSugestaoEscritaUsecase(
+        repository: DefinirSugestaoEscritaRepository(
+          datasource: DefinirSugestaoEscritaDatasource(
+            gateway: inject<AtendimentoGateway>(),
+          ),
+        ),
+      ),
+    );
+    i.lazySingleton<SugerirEscritaUsecase>(
+      () => SugerirEscritaUsecase(
+        repository: SugerirEscritaRepository(
+          datasource: SugerirEscritaDatasource(
+            gateway: inject<AtendimentoGateway>(),
+          ),
+        ),
+      ),
+    );
     i.lazySingleton<ListarMidiasUsecase>(
       () => ListarMidiasUsecase(
         repository: ListarMidiasRepository(

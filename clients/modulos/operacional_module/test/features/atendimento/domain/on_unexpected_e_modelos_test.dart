@@ -7,6 +7,7 @@ import 'package:operacional_module/src/features/atendimento/domain/model/mensage
 import 'package:operacional_module/src/features/atendimento/domain/parameters/list_atendimentos_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/move_atendimento_etapa_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/parameters/send_outbound_message_parameters.dart';
+import 'package:operacional_module/src/features/atendimento/domain/parameters/sugestao_escrita_parameters.dart';
 import 'package:operacional_module/src/features/atendimento/domain/usecases/atendimento_usecases.dart';
 import 'package:return_success_or_error/return_success_or_error.dart';
 
@@ -53,6 +54,23 @@ void main() {
           );
 
       expect((r as Failure).error, isA<MoveEtapaInesperado>());
+    });
+
+    test('sugestão de escrita converte bug do repositório', () async {
+      final respostas = [
+        await ObterSugestaoEscritaUsecase(repository: _RepoQueLanca())(
+          const ObterSugestaoEscritaParameters(atendimentoId: 7),
+        ),
+        await DefinirSugestaoEscritaUsecase(repository: _RepoQueLanca())(
+          const DefinirSugestaoEscritaParameters(ligada: true),
+        ),
+        await SugerirEscritaUsecase(repository: _RepoQueLanca())(
+          const SugerirEscritaParameters(atendimentoId: 7, texto: 'oi'),
+        ),
+      ];
+      for (final r in respostas) {
+        expect((r as Failure).error, isA<SugestaoEscritaInesperado>());
+      }
     });
 
     test('sendOutboundMessage converte bug do repositório', () async {
