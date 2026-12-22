@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine.domain.errors import MediaDownloadError, ProviderConfigError
 from ia_engine.features.transcribe.domain.errors import (
@@ -14,6 +14,7 @@ from ia_engine.features.transcribe.domain.parameters import (
     TranscribeParameters,
 )
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.falha_provedor import traduzir_falha
 from ia_engine.shared.media import MediaDownloadException
 
 
@@ -33,6 +34,4 @@ class TranscribeRepository(
             case NotImplementedError():
                 return TranscricaoIndisponivelError(message=str(exception))
             case _:
-                return ErrorGeneric(
-                    message=f"{type(exception).__name__}: {exception}"
-                )
+                return traduzir_falha(exception)

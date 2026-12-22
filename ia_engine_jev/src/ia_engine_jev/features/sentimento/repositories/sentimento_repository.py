@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from py_return_success_or_error import ErrorGeneric, RepositoryBase
+from py_return_success_or_error import RepositoryBase
 
 from ia_engine_jev.domain.errors import ProviderConfigError
 from ia_engine_jev.features.sentimento.domain.errors import SentimentoError
@@ -12,6 +12,7 @@ from ia_engine_jev.features.sentimento.domain.parameters import (
     SentimentoParameters,
 )
 from ia_engine_jev.llm.errors import ProviderConfigException
+from ia_engine_jev.llm.falha_provedor import traduzir_falha
 
 
 class SentimentoRepository(RepositoryBase[Any, SentimentoParameters, SentimentoError]):
@@ -24,4 +25,4 @@ class SentimentoRepository(RepositoryBase[Any, SentimentoParameters, SentimentoE
             case ProviderConfigException():
                 return ProviderConfigError(message=str(exception))
             case _:
-                return ErrorGeneric(message=f"{type(exception).__name__}: {exception}")
+                return traduzir_falha(exception)

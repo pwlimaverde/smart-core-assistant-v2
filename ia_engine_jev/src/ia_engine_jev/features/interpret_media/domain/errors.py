@@ -8,8 +8,13 @@ from ia_engine_jev.domain.errors import (
     LlmRespostaInvalidaError,
     MediaDownloadError,
     ProviderConfigError,
+    ProviderIndisponivelError,
 )
 
 type InterpretMediaError = (
-    ProviderConfigError | MediaDownloadError | LlmRespostaInvalidaError | ErrorGeneric
+    ProviderConfigError
+    | ProviderIndisponivelError
+    | MediaDownloadError
+    | LlmRespostaInvalidaError
+    | ErrorGeneric
 )
