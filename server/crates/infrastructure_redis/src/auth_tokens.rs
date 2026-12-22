@@ -91,16 +91,16 @@ impl RefreshTokenStore {
         Ok(familias.len())
     }
 
-    /// Valida e marca o token como rotacionado (uso único). Retorna o registro original
-    /// (com `rotacionado = false`) para que o caller emita um novo par mantendo a família.
+    /// Lê o registro do token **sem gastá-lo**, para o caller confirmar o usuário
+    /// antes de chamar [`Self::validar_e_rotacionar`].
+    ///
+    /// A detecção de reuso é a mesma da rotação: apresentar um token já gastado
+    /// revoga a família aqui também, sem esperar o segundo passo.
     ///
     /// - `NotFound`: token inexistente/expirado/revogado.
     /// - `TokenReuse`: token já rotacionado → a família inteira é revogada antes de retornar.
     #[tracing::instrument(skip(self, token_hash))]
-    pub async fn validar_e_rotacionar(
-        &mut self,
-        token_hash: &str,
-    ) -> Result<RegistroRefresh, RedisError> {
+    pub async fn inspecionar(&mut self, token_hash: &str) -> Result<RegistroRefresh, RedisError> {
         let chave = keys::chave_refresh(token_hash);
         let valor: Option<String> = self.con.get(&chave).await?;
         let Some(serializado) = valor else {
@@ -121,13 +121,28 @@ impl RefreshTokenStore {
             return Err(RedisError::TokenReuse);
         }
 
+        Ok(registro)
+    }
+
+    /// Valida e marca o token como rotacionado (uso único). Retorna o registro original
+    /// (com `rotacionado = false`) para que o caller emita um novo par mantendo a família.
+    ///
+    /// - `NotFound`: token inexistente/expirado/revogado.
+    /// - `TokenReuse`: token já rotacionado → a família inteira é revogada antes de retornar.
+    #[tracing::instrument(skip(self, token_hash))]
+    pub async fn validar_e_rotacionar(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<RegistroRefresh, RedisError> {
+        let registro = self.inspecionar(token_hash).await?;
+
         // Marca como rotacionado preservando o TTL restante (KEEPTTL, Redis 6+),
         // para que um reuso futuro seja detectável até a expiração natural.
         let mut atualizado = registro.clone();
         atualizado.rotacionado = true;
         let valor_atualizado = serde_json::to_string(&atualizado)?;
         let _: () = redis::cmd("SET")
-            .arg(&chave)
+            .arg(keys::chave_refresh(token_hash))
             .arg(valor_atualizado)
             .arg("KEEPTTL")
             .query_async(&mut self.con)

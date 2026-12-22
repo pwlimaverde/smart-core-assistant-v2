@@ -104,7 +104,7 @@ na etapa de login. Serve de inventário de partida para a §6.
 | Repositório `auth_user` (criar, buscar, desativar, último login) | `infrastructure_postgres/src/auth/users.rs` | tabela global sem RLS |
 | `RefreshTokenStore` — rotação por família + detecção de reuso (`KEEPTTL`) | `infrastructure_redis/src/auth_tokens.rs` | reuso revoga a família inteira |
 | `TokenBlocklist` por `jti` com TTL | `infrastructure_redis/src/auth_tokens.rs` | pronto para o logout |
-| Rotas RPC no `data_redis` | `StoreRefreshToken`, `ValidateAndRotate`, `RevokeFamily`, `BlockToken`, `IsTokenBlocked` | todas implementadas |
+| Rotas RPC no `data_redis` | `StoreRefreshToken`, `InspectRefreshToken`, `ValidateAndRotate`, `RevokeFamily`, `BlockToken`, `IsTokenBlocked` | todas implementadas |
 | Rota RPC `VerifyCredentials` no `data_postgres` | valida senha, checa `is_active`, mitiga timing-oracle com hash dummy, audita `login_failed` | corrigida em jun/2026 |
 | Cache de `flow_permissions` (TTL 60s) | `infrastructure_redis/src/cache.rs` + rotas `GetCache`/`SetCache` | para o interceptor |
 | Bootstrap de superusuário | `control_plane create-superuser`/`delete-superuser` via RPC | com auditoria |
@@ -165,11 +165,15 @@ associado a `user_id`, `tenant_id`, `family_id` e flag `rotacionado` (estrutura
    em background.
 
 **Refresh** (`runtime_api::Refresh` — **novo**):
-1. SHA-256 do refresh recebido → `ValidateAndRotate` no `data_redis`.
-2. `NotFound` → 401; `TokenReuse` → família já revogada pelo store → 401 + evento
-   de auditoria `token_reuse_detected` no `security:stream`.
-3. Sucesso → emite novo par (JWT + refresh) **mantendo o `family_id`**;
-   `StoreRefreshToken` do novo hash.
+1. SHA-256 do refresh recebido → `InspectRefreshToken` no `data_redis` (lê sem gastar).
+2. Reuso (aqui ou no passo 5) → família revogada, evento de segurança
+   `token_reuse_detected`, erro de autenticação.
+3. `GetUserIdentity`: usuário inativo, vínculo desativado/ausente ou de outro tenant
+   → recusa, como no login. Falha do banco → erro de indisponibilidade, token intacto.
+4. Emite novo par (JWT + refresh) **mantendo o `family_id`**; `StoreRefreshToken`
+   do novo hash.
+5. `ValidateAndRotate` gasta o token antigo — sempre por último, para que uma falha
+   passageira em 3 ou 4 não derrube a sessão (22/12/2026).
 
 **Logout** (`runtime_api::Logout` — **novo**):
 1. `BlockToken` do `jti` do access atual com TTL = tempo restante de expiração.

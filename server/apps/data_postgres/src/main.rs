@@ -11115,10 +11115,36 @@ async fn handler_get_user_identity(store: &dyn ports::AuthStore, env: Envelope) 
             let mut module_permissions = serde_json::Value::Null;
 
             if !user.is_superuser {
-                if let Ok(Some(tu)) = store.buscar_tenant_user(user.id).await {
-                    tenant_id_str = tu.tenant_id.to_string();
-                    role = serde_json::Value::String(tu.role);
-                    module_permissions = tu.module_permissions;
+                // Mesmas recusas do `VerifyCredentials`: quem renova a sessão não
+                // pode passar por onde o login barraria. Falha de leitura é erro
+                // de banco, e não "sem vínculo": tratá-la como ausência fazia a
+                // sessão receber as permissões padrão no lugar das gravadas.
+                match store.buscar_tenant_user(user.id).await {
+                    Ok(Some(tu)) if tu.is_active => {
+                        tenant_id_str = tu.tenant_id.to_string();
+                        role = serde_json::Value::String(tu.role);
+                        module_permissions = tu.module_permissions;
+                    }
+                    Ok(Some(_)) => {
+                        return erro(
+                            error_core::AppError::Auth("vínculo inativo com o tenant".to_string()),
+                            &env,
+                        )
+                    }
+                    Ok(None) => {
+                        return erro(
+                            error_core::AppError::Auth("usuário sem tenant associado".to_string()),
+                            &env,
+                        )
+                    }
+                    Err(err) => {
+                        return erro(
+                            error_core::AppError::Database(format!(
+                                "falha de conexão ao ler o vínculo do usuário: {err}"
+                            )),
+                            &env,
+                        )
+                    }
                 }
             }
 
@@ -14337,6 +14363,84 @@ mod tests_auth_unit {
         // Assert
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert!(resp.error.is_some(), "deveria ter envelope de erro");
+    }
+
+    fn usuario_comum() -> infrastructure_postgres::AuthUser {
+        infrastructure_postgres::AuthUser {
+            id: 7,
+            username: "maria".to_string(),
+            email: "maria@exemplo.com".to_string(),
+            password_hash: String::new(),
+            first_name: "Maria".to_string(),
+            last_name: String::new(),
+            is_active: true,
+            is_staff: false,
+            is_superuser: false,
+            last_login: None,
+            date_joined: chrono::Utc::now(),
+        }
+    }
+
+    async fn identidade_com_vinculo(
+        vinculo: Result<
+            Option<infrastructure_postgres::tenants::tenants::TenantUser>,
+            infrastructure_postgres::DbError,
+        >,
+    ) -> Envelope {
+        let mut store = MockAuthStore::new();
+        store
+            .expect_buscar_por_id()
+            .times(1)
+            .returning(|_| Ok(Some(usuario_comum())));
+        store
+            .expect_buscar_tenant_user()
+            .times(1)
+            .return_once(move |_| vinculo);
+        store
+            .expect_fallback_de_papel_habilitado()
+            .returning(|| Ok(true));
+        let env = envelope_com_payload("GetUserIdentity", serde_json::json!({ "id": 7 }));
+        handler_get_user_identity(&store, env).await
+    }
+
+    fn vinculo(ativo: bool) -> infrastructure_postgres::tenants::tenants::TenantUser {
+        infrastructure_postgres::tenants::tenants::TenantUser {
+            id: 1,
+            user_id: 7,
+            tenant_id: uuid::Uuid::nil(),
+            role: "agent".to_string(),
+            module_permissions: serde_json::json!(["atendimentos:read"]),
+            flow_permissions: serde_json::json!([]),
+            is_active: ativo,
+            created_at: chrono::Utc::now(),
+            created_by_id: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn get_user_identity_com_vinculo_ativo_devolve_as_permissoes() {
+        let resp = identidade_com_vinculo(Ok(Some(vinculo(true)))).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+        let corpo: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(corpo["module_permissions"][0], "atendimentos:read");
+    }
+
+    /// Vínculo desativado e ausência de vínculo barram aqui como barram no login.
+    #[tokio::test]
+    async fn get_user_identity_recusa_vinculo_inativo_ou_ausente() {
+        for caso in [Some(vinculo(false)), None] {
+            let resp = identidade_com_vinculo(Ok(caso)).await;
+            assert_eq!(resp.kind, MessageKind::Error as i32);
+            assert_eq!(resp.error.unwrap().code, "AUTH_INVALID_TOKEN");
+        }
+    }
+
+    /// Erro de leitura é indisponibilidade: nem permissão padrão, nem sessão inválida.
+    #[tokio::test]
+    async fn get_user_identity_com_vinculo_ilegivel_vira_erro_de_banco() {
+        let resp = identidade_com_vinculo(Err(infrastructure_postgres::DbError::NotFound)).await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.error.unwrap().code, "DB_CONNECTION_FAILED");
     }
 
     /// FAIL-CLOSED: identidade de usuário inexistente vira erro.

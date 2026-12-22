@@ -1307,7 +1307,7 @@ mod tests {
                         "email": "test@domain.com",
                         "is_active": true,
                         "is_superuser": false,
-                        "tenant_id": Uuid::new_v4().to_string(),
+                        "tenant_id": "0b6f3c1e-6a55-4f0e-9a57-3f0c8f3a2d11",
                         "module_permissions": []
                     });
                     Envelope {
@@ -1326,19 +1326,19 @@ mod tests {
         let contador = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let contador_clone = contador.clone();
         let redis_server = Server::new(redis_endpoint.clone(), "flatbuffers")
-            .route("ValidateAndRotate", move |env| {
+            .route("InspectRefreshToken", move |env| {
                 let cnt = contador_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 Box::pin(async move {
                     if cnt == 0 {
                         let reply = serde_json::json!({
                             "user_id": 42,
-                            "tenant_id": Uuid::new_v4().to_string(),
+                            "tenant_id": "0b6f3c1e-6a55-4f0e-9a57-3f0c8f3a2d11",
                             "family_id": "fam_123",
                             "rotacionado": false
                         });
                         Envelope {
                             kind: MessageKind::Reply as i32,
-                            method: "ValidateAndRotateReply".to_string(),
+                            method: "InspectRefreshTokenReply".to_string(),
                             payload: serde_json::to_vec(&reply).unwrap(),
                             ..env
                         }
@@ -1350,10 +1350,20 @@ mod tests {
                         };
                         Envelope {
                             kind: MessageKind::Error as i32,
-                            method: "ValidateAndRotateReply".to_string(),
+                            method: "InspectRefreshTokenReply".to_string(),
                             error: Some(error_env),
                             ..env
                         }
+                    }
+                })
+            })
+            .route("ValidateAndRotate", |env| {
+                Box::pin(async move {
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        method: "ValidateAndRotateReply".to_string(),
+                        payload: b"{}".to_vec(),
+                        ..env
                     }
                 })
             })
@@ -1438,7 +1448,7 @@ mod tests {
         assert!(res_payload.get("access_token").is_some());
         assert!(res_payload.get("refresh_token").is_some());
 
-        // 2. Testa refresh com reuso (o ValidateAndRotate agora retornará erro de reuso na segunda chamada)
+        // 2. Testa refresh com reuso (o InspectRefreshToken agora retornará erro de reuso na segunda chamada)
         let env_reuse = Envelope {
             method: "Refresh".to_string(),
             payload: serde_json::to_vec(&payload).unwrap(),

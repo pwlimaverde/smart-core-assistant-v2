@@ -726,6 +726,15 @@ pub struct TokenForm {
     pub resource: Option<String>,
 }
 
+/// Falha passageira do servidor: o cliente repete a chamada e a autorização vale.
+fn erro_token_indisponivel() -> Response {
+    erro_token(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+        "serviço indisponível no momento; tente novamente",
+    )
+}
+
 fn erro_token(status: StatusCode, erro: &str, descricao: &str) -> Response {
     // Toda recusa no endpoint de token fica registrada com o motivo. Sem isto
     // a renovação falhou em silêncio por semanas: o cliente só dizia que "o
@@ -969,8 +978,9 @@ async fn token_por_refresh(estado: OauthState, form: TokenForm) -> Response {
     // Reinterseção com os escopos ATUAIS: rebaixar alguém no painel encolhe o
     // agente na renovação seguinte, sem tocar no grant.
     let escopos_atuais = match escopos_atuais_do_usuario(&estado, tenant_id, user_id).await {
-        Some(e) => e,
-        None => {
+        Ok(Some(e)) => e,
+        Err(()) => return erro_token_indisponivel(),
+        Ok(None) => {
             return erro_token(
                 StatusCode::BAD_REQUEST,
                 "invalid_grant",
@@ -1171,9 +1181,10 @@ async fn token_exchange(
 
     // Reinterseção também aqui: entre a emissão do access token e esta chamada
     // podem ter passado 15 minutos, e o usuário pode ter sido rebaixado.
-    let escopos_atuais = escopos_atuais_do_usuario(&estado, tenant_id, user_id)
-        .await
-        .unwrap_or_default();
+    let escopos_atuais = match escopos_atuais_do_usuario(&estado, tenant_id, user_id).await {
+        Ok(escopos) => escopos.unwrap_or_default(),
+        Err(()) => return erro_token_indisponivel(),
+    };
     let efetivos = scopes::interseccionar(&claims.scopes, &escopos_atuais);
     if efetivos.is_empty() {
         auditar_recusa_da_troca(
@@ -1280,21 +1291,7 @@ async fn chamar_pg(
     escopos: &[String],
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let env = Envelope {
-        tenant_id: tenant_id.to_string(),
-        schema_version: 1,
-        message_id: Uuid::now_v7().to_string(),
-        causation_id: String::new(),
-        traceparent: novo_traceparent(),
-        occurred_at: chrono::Utc::now().timestamp_millis(),
-        kind: MessageKind::Request as i32,
-        method: metodo.to_string(),
-        payload: serde_json::to_vec(&payload).unwrap_or_default(),
-        auth_user_id: user_id,
-        auth_scopes: escopos.to_vec(),
-        auth_is_superuser: false,
-        ..Default::default()
-    };
+    let env = envelope_pg(metodo, tenant_id, user_id, escopos, &payload);
 
     let resp = pg
         .call(env, Duration::from_secs(5))
@@ -1311,6 +1308,30 @@ async fn chamar_pg(
     serde_json::from_slice(&resp.payload).map_err(|e| e.to_string())
 }
 
+fn envelope_pg(
+    metodo: &str,
+    tenant_id: Uuid,
+    user_id: i32,
+    escopos: &[String],
+    payload: &serde_json::Value,
+) -> Envelope {
+    Envelope {
+        tenant_id: tenant_id.to_string(),
+        schema_version: 1,
+        message_id: Uuid::now_v7().to_string(),
+        causation_id: String::new(),
+        traceparent: novo_traceparent(),
+        occurred_at: chrono::Utc::now().timestamp_millis(),
+        kind: MessageKind::Request as i32,
+        method: metodo.to_string(),
+        payload: serde_json::to_vec(payload).unwrap_or_default(),
+        auth_user_id: user_id,
+        auth_scopes: escopos.to_vec(),
+        auth_is_superuser: false,
+        ..Default::default()
+    }
+}
+
 /// Escopos que o usuário possui **agora**, relidos do banco.
 ///
 /// Não dá para confiar no que está no grant nem no token: é justamente essa
@@ -1321,21 +1342,42 @@ async fn chamar_pg(
 /// `module_permissions`) e `derivar_escopos` — a **mesma** função do login. Uma
 /// RPC nova aqui teria criado um segundo caminho de derivação de escopo, e dois
 /// caminhos divergem.
+///
+/// `Ok(None)` é recusa (usuário desativado, vínculo inativo, conta removida);
+/// `Err` é falha passageira. Confundir as duas fazia uma queda do banco sair como
+/// `invalid_grant`, e o agente descartava uma autorização que continuava válida.
 async fn escopos_atuais_do_usuario(
     estado: &OauthState,
     tenant_id: Uuid,
     user_id: i32,
-) -> Option<Vec<String>> {
-    let resposta = chamar_pg(
-        &estado.pg,
+) -> Result<Option<Vec<String>>, ()> {
+    let req = envelope_pg(
         "GetUserIdentity",
         tenant_id,
         user_id,
         &[],
-        serde_json::json!({ "id": user_id }),
-    )
-    .await
-    .ok()?;
+        &serde_json::json!({ "id": user_id }),
+    );
+    let resp = estado
+        .pg
+        .call(req, Duration::from_secs(5))
+        .await
+        .map_err(|e| tracing::error!(user_id, erro = %e, "não reli os escopos do usuário"))?;
+    if resp.kind == MessageKind::Error as i32 {
+        let erro = resp.error.unwrap_or_default();
+        return match error_core::AppError::from_envelope(&erro) {
+            error_core::AppError::Auth(motivo) => {
+                tracing::info!(user_id, motivo, "usuário recusado na emissão de token MCP");
+                Ok(None)
+            }
+            outro => {
+                tracing::error!(user_id, erro = %outro, "não reli os escopos do usuário");
+                Err(())
+            }
+        };
+    }
+    let resposta: serde_json::Value = serde_json::from_slice(&resp.payload)
+        .map_err(|e| tracing::error!(user_id, erro = %e, "identidade do usuário ilegível"))?;
 
     // Usuário desativado perde o acesso do agente junto: `is_active` false é
     // recusa, não lista de escopos vazia.
@@ -1344,7 +1386,7 @@ async fn escopos_atuais_do_usuario(
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
     {
-        return None;
+        return Ok(None);
     }
     // Superusuário não conecta agente (D4); se a conta virou superusuária
     // depois de conectar, o grant deixa de valer.
@@ -1353,7 +1395,7 @@ async fn escopos_atuais_do_usuario(
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
     {
-        return None;
+        return Ok(None);
     }
 
     // `derivar_escopos` devolve também a ORIGEM dos escopos, que é o instrumento
@@ -1368,7 +1410,7 @@ async fn escopos_atuais_do_usuario(
         user_id,
         "escopos atuais relidos para emissão de token MCP"
     );
-    Some(escopos)
+    Ok(Some(escopos))
 }
 
 #[cfg(test)]

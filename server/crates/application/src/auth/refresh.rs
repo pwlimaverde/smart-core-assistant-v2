@@ -14,8 +14,12 @@ use crate::tokens::{gerar_refresh_token, hash_refresh_token};
 pub const REUSE_MARKER: &str = "token_reuse_detected";
 
 /// Realiza a rotação do token de refresh (Refresh Token Rotation).
-/// Valida o token atual no Redis, invalida-o, gera um novo par (access + refresh)
-/// mantendo a mesma família de rotação e prevenindo ataques de replay.
+/// Lê o token atual, confirma o usuário, guarda o novo e só então invalida o
+/// antigo, mantendo a mesma família de rotação e prevenindo ataques de replay.
+///
+/// **O token só é gasto no último passo.** Rotacionar primeiro deixava uma falha
+/// passageira do banco com o token já consumido e sem substituto: a tentativa
+/// seguinte do cliente parecia reuso e revogava a família inteira.
 // O refresh token fica fora do span (credencial); correlação via traceparent.
 #[tracing::instrument(skip_all, fields(traceparent = %traceparent))]
 pub async fn refresh(
@@ -26,47 +30,9 @@ pub async fn refresh(
     // 1. Gerar hash do refresh token fornecido pelo cliente
     let refresh_hash = hash_refresh_token(refresh_token);
 
-    // 2. Chamar a RPC ValidateAndRotate no data_redis
-    let val_payload = serde_json::json!({
-        "token_hash": refresh_hash,
-    });
-
-    // Rotação de token é tratada no escopo global (Uuid::nil())
-    let val_req =
-        montar_envelope_request(Uuid::nil(), traceparent, "ValidateAndRotate", &val_payload);
-
-    let val_resp = deps
-        .redis
-        .call(val_req, Duration::from_secs(5))
-        .await
-        // "indisponível" é o que classifica como falha passageira (CACHE_UNAVAILABLE):
-        // sem a palavra, o log diz que faltou uma chave (CACHE_KEY_NOT_FOUND).
-        .map_err(|e| {
-            AppError::Cache(format!(
-                "cache indisponível: RPC ValidateAndRotate falhou: {e:?}"
-            ))
-        })?;
-
-    if val_resp.kind == MessageKind::Error as i32 {
-        // O data_redis sinaliza reuso de refresh rotacionado com o marcador estável
-        // "token_reuse_detected" (AppError::Auth). A runtime_api detecta esse marcador
-        // e publica o evento de segurança `token_reuse_detected` no security:stream.
-        if let Some(ref e) = val_resp.error {
-            if e.message.contains(REUSE_MARKER) {
-                return Err(AppError::Auth(REUSE_MARKER.to_string()));
-            }
-        }
-        let err = val_resp
-            .error
-            .map(|e| AppError::from_envelope(&e))
-            .unwrap_or_else(|| AppError::Auth("sessão expirada ou inválida".to_string()));
-        return Err(err);
-    }
-
-    let reg_refresh: serde_json::Value =
-        serde_json::from_slice(&val_resp.payload).map_err(|e| {
-            AppError::Internal(format!("erro ao desserializar registro do refresh: {e}"))
-        })?;
+    // 2. Ler o registro sem gastar o token (o reuso já é detectado aqui)
+    let reg_refresh =
+        chamar_refresh_store(deps, traceparent, "InspectRefreshToken", &refresh_hash).await?;
 
     let user_id = reg_refresh
         .get("user_id")
@@ -110,8 +76,13 @@ pub async fn refresh(
 
     // Falha fechada: sem identidade autoritativa (ex.: usuário removido) não se emite
     // token novo — jamais conceder escopos de fallback a uma sessão não confirmada.
+    // O tipo do erro é preservado: "banco indisponível" não pode chegar ao cliente
+    // como "sessão inválida", que o manda para a tela de login.
     if verify_resp.kind != MessageKind::Reply as i32 {
-        return Err(AppError::Auth("sessão inválida".to_string()));
+        return Err(verify_resp
+            .error
+            .map(|e| AppError::from_envelope(&e))
+            .unwrap_or_else(|| AppError::Auth("sessão inválida".to_string())));
     }
     let user_info: serde_json::Value = serde_json::from_slice(&verify_resp.payload)
         .map_err(|e| AppError::Internal(format!("erro ao desserializar identidade: {e}")))?;
@@ -136,6 +107,18 @@ pub async fn refresh(
         return Err(AppError::Auth("usuário sem tenant associado".to_string()));
     }
 
+    // As permissões vêm do vínculo ATUAL; se ele aponta para outro tenant, valeriam
+    // no tenant errado. O usuário entra de novo e recebe a sessão do tenant certo.
+    let tenant_do_vinculo = user_info
+        .get("tenant_id")
+        .and_then(|v| v.as_str())
+        .and_then(|t| Uuid::parse_str(t).ok());
+    if !is_superuser && tenant_do_vinculo != tenant_opt {
+        return Err(AppError::Auth(
+            "sessão de um tenant diferente do vínculo atual".to_string(),
+        ));
+    }
+
     let scopes = derivar_escopos_refresh(is_superuser, &user_info);
 
     // 3. Gerar novo par de tokens
@@ -156,7 +139,8 @@ pub async fn refresh(
     let new_refresh_token = gerar_refresh_token();
     let new_refresh_hash = hash_refresh_token(&new_refresh_token);
 
-    // 4. Salvar o novo refresh token na mesma família e com o mesmo TTL remanescente
+    // 4. Salvar o novo refresh token na mesma família, antes de gastar o atual. Se o
+    // passo 5 falhar, este registro fica órfão até o TTL: o token nunca saiu daqui.
     let store_payload = serde_json::json!({
         "token_hash": new_refresh_hash,
         "user_id": user_id,
@@ -186,6 +170,11 @@ pub async fn refresh(
             .unwrap_or_else(|| AppError::Cache("falha ao salvar novo refresh token".to_string())));
     }
 
+    // 5. Gastar o token atual. É esta marcação que garante o uso único: se outra
+    // renovação o gastou desde o passo 2, a família cai (com o token do passo 4) e
+    // o reuso é relatado; se a família foi revogada no meio, a sessão acabou.
+    chamar_refresh_store(deps, traceparent, "ValidateAndRotate", &refresh_hash).await?;
+
     tracing::info!(user_id, is_superuser, family_id = %family_id, "refresh rotacionado com sucesso");
 
     Ok(serde_json::json!({
@@ -193,6 +182,48 @@ pub async fn refresh(
         "refresh_token": new_refresh_token,
         "expires_in": deps.access_ttl_s,
     }))
+}
+
+/// Chama uma RPC do `data_redis` que recebe o hash do refresh e devolve o registro.
+///
+/// O data_redis sinaliza reuso de refresh rotacionado com o marcador estável
+/// "token_reuse_detected" (AppError::Auth). A runtime_api detecta esse marcador
+/// e publica o evento de segurança `token_reuse_detected` no security:stream.
+async fn chamar_refresh_store(
+    deps: &crate::auth::login::AuthDeps,
+    traceparent: &str,
+    metodo: &str,
+    refresh_hash: &str,
+) -> Result<serde_json::Value, AppError> {
+    // Refresh token é tratado no escopo global (Uuid::nil()).
+    let req = montar_envelope_request(
+        Uuid::nil(),
+        traceparent,
+        metodo,
+        &serde_json::json!({ "token_hash": refresh_hash }),
+    );
+    let resp = deps
+        .redis
+        .call(req, Duration::from_secs(5))
+        .await
+        // "indisponível" é o que classifica como falha passageira (CACHE_UNAVAILABLE):
+        // sem a palavra, o log diz que faltou uma chave (CACHE_KEY_NOT_FOUND).
+        .map_err(|e| AppError::Cache(format!("cache indisponível: RPC {metodo} falhou: {e:?}")))?;
+
+    if resp.kind == MessageKind::Error as i32 {
+        if let Some(ref e) = resp.error {
+            if e.message.contains(REUSE_MARKER) {
+                return Err(AppError::Auth(REUSE_MARKER.to_string()));
+            }
+        }
+        return Err(resp
+            .error
+            .map(|e| AppError::from_envelope(&e))
+            .unwrap_or_else(|| AppError::Auth("sessão expirada ou inválida".to_string())));
+    }
+
+    serde_json::from_slice(&resp.payload)
+        .map_err(|e| AppError::Internal(format!("erro ao desserializar registro do refresh: {e}")))
 }
 
 /// Helper local para derivar escopos no refresh.
