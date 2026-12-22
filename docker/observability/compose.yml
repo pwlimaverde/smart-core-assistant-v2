@@ -149,19 +149,16 @@ services:
     ports:
       - "${HOST_BRIDGE_IP:-172.17.0.1}:3000:3000"
     environment:
-      # Destino dos alertas. O provisionamento (`provisioning/alerting/
-      # contact-points.yml`) lê estas variáveis; elas precisam SEMPRE existir,
-      # senão o Grafana falha ao provisionar. Os defaults abaixo não entregam
-      # nada — são só para a stack subir. Aponte o webhook para um canal real
-      # (Discord/Slack/n8n) ou configure o SMTP; sem isso as regras disparam e
-      # ninguém fica sabendo.
-      SMARTCORE_ALERTA_WEBHOOK_URL: ${SMARTCORE_ALERTA_WEBHOOK_URL:-http://localhost:9/alerta-nao-configurado}
-      SMARTCORE_ALERTA_EMAIL: ${SMARTCORE_ALERTA_EMAIL:-ops@smartcore.local}
-      GF_SMTP_ENABLED: ${GF_SMTP_ENABLED:-false}
-      GF_SMTP_HOST: ${GF_SMTP_HOST:-}
-      GF_SMTP_USER: ${GF_SMTP_USER:-}
-      GF_SMTP_PASSWORD: ${GF_SMTP_PASSWORD:-}
-      GF_SMTP_FROM_ADDRESS: ${GF_SMTP_FROM_ADDRESS:-}
+      # Destino dos alertas: e-mail pela mesma conta SMTP dos convites, lido por
+      # `provisioning/alerting/contact-points.yml`. O ":?" é proposital: sem as
+      # variáveis a stack não sobe, em vez de subir com os alertas mudos (já
+      # aconteceu, com destino de exemplo no lugar do real).
+      SMARTCORE_ALERTA_EMAIL: ${SMARTCORE_ALERTA_EMAIL:?defina no .env}
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: ${GF_SMTP_HOST:?defina no .env (host:porta)}
+      GF_SMTP_USER: ${GF_SMTP_USER:?defina no .env}
+      GF_SMTP_PASSWORD: ${GF_SMTP_PASSWORD:?defina no .env}
+      GF_SMTP_FROM_ADDRESS: ${GF_SMTP_FROM_ADDRESS:?defina no .env}
       # Sem isto o usuario admin nasce com senha ninguem-definiu e, como o
       # Grafana fica exposto publicamente pelo Caddy, vira admin/admin de fato.
       # O ":?" e proposital: falta a variavel, a stack NAO sobe, em vez de

@@ -148,15 +148,11 @@ Regras em `docker/observability/provisioning/alerting/rules.yml`:
 | Lag do bus (PEL) alto | > 500 pendentes por 5 min |
 | Taxa de erro RPC alta | > 5% em 5 min |
 
-**Configure o destino, senão nada disso chega em ninguém.** O contact point
-apontava para `ops@smartcore.local` — endereço inexistente, sem SMTP. Agora:
-
-```bash
-cd docker/observability
-cp .env.example .env
-# preencha SMARTCORE_ALERTA_WEBHOOK_URL (Discord/Slack/n8n) ou o SMTP
-docker compose --env-file .env up -d
-```
+**Destino: e-mail, pela mesma conta SMTP dos convites.** Vem do ambiente
+(`SMARTCORE_ALERTA_EMAIL` e `GF_SMTP_*`, no secret da observabilidade) e o compose
+não sobe sem elas. Para conferir a entrega, veja no `/metrics` do Grafana
+`grafana_alerting_notifications_total` e `..._failed_total` com
+`integration="email"`.
 
 ## Rotação de log e limites de memória
 
