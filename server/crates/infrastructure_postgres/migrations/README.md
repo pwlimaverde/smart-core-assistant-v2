@@ -61,3 +61,16 @@ contagens e o SHA-256 do conteúdo.
 ocupar o worker, que trata um evento por vez. Voltar para uma imagem anterior a
 esta migration não é seguro: além de o sqlx recusar subir, o relay antigo
 publicaria os agendados de uma vez.
+
+### `0073_numeros_do_contato.sql` — números, espelho e LGPD
+
+`oraculo_contato.telefone` é espelho do número principal de
+`oraculo_contato_telefone`, mantido por gatilho nos dois sentidos. Código novo
+lê e grava pela tabela; a coluna continua valendo para quem só precisa do
+principal. O mesmo celular (com ou sem o nono dígito) em dois contatos vivos do
+mesmo tenant passa a ser recusado pelo banco.
+
+Eliminação de dados a pedido do titular precisa alcançar, além de
+`oraculo_contato`: `oraculo_contato_telefone`, `oraculo_contato_email`,
+`contato_nome_historico`, `oraculo_atendimento.telefone_conversa`,
+`whatsapp_contact` e `telefone_limpeza_log`.

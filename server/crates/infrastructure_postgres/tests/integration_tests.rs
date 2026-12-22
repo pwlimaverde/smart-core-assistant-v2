@@ -6,6 +6,7 @@ mod common;
 mod e2e;
 mod integracoes;
 mod mcp;
+mod migracoes;
 mod operacional;
 mod tenants;
 mod treinamento;

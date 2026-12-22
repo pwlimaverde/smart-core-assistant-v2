@@ -160,11 +160,14 @@ where
     Ok(result)
 }
 
+/// As migrations embutidas (`migrations/`, relativo ao Cargo.toml desta crate).
+/// Públicas para o teste de salto, que para no meio do caminho (`run_to`).
+pub static MIGRACOES: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
 /// Aplica as migrations embutidas na inicialização da aplicação.
-/// Migrations ficam em `migrations/` relativo ao Cargo.toml desta crate.
 #[tracing::instrument(skip(pool), err)]
 pub async fn inicializar_banco_dados(pool: &PgPool) -> Result<(), DbError> {
-    sqlx::migrate!("./migrations").run(pool).await?;
+    MIGRACOES.run(pool).await?;
     tracing::info!("migrations aplicadas com sucesso");
     Ok(())
 }
