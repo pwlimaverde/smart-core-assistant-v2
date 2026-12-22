@@ -534,7 +534,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('numero-9')), findsOneWidget);
-      expect(mudou(), isFalse);
+      expect(mudou(), isNull, reason: 'a janela continua aberta');
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(mudou(), isTrue);
