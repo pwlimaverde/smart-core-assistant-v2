@@ -5,8 +5,8 @@
 ## Libs
 | Lib | Fonte | O que o plano usa |
 |---|---|---|
-| sqlx 0.9 | `doc_dev/libs/rust/sqlx.md` (2026-10-01) e Context7 `/transact-rs/sqlx` | `Transaction` com `&mut *tx`; `Migrator::run_to(versao, conn)` aplica até uma versão e `run` completa depois (teste de salto). Migração de número menor ainda não aplicada é aplicada normalmente. Migração aplicada e ausente do binário é erro, salvo `set_ignore_missing` |
-| protobuf (Dart) 6.0.0 | fonte do pacote no pub.dev | `_writeToCodedBufferWriter` grava todo campo não nulo, inclusive texto vazio; campo não informado não vai. Por isso `optional` no servidor distingue os dois casos também para o app instalado |
+| sqlx 0.9.1 | `doc_dev/libs/rust/sqlx.md` (2026-10-01) e Context7 `/transact-rs/sqlx` | `Transaction` com `&mut *tx`; `Migrator::run_to(versao, conn)` aplica até uma versão e `run` completa depois (teste de salto). Migração de número menor ainda não aplicada é aplicada normalmente. Migração aplicada e ausente do binário é erro, salvo `set_ignore_missing` |
+| protobuf (Dart) 6.1.0 (`^6.0.0` no `api_client`) | fonte do pacote no pub-cache | `_writeToCodedBufferWriter` grava todo campo não nulo, inclusive texto vazio; campo não informado não vai. Por isso `optional` no servidor distingue os dois casos também para o app instalado |
 | prost / tonic | `doc_dev/libs/rust/{prost,tonic}.md` | `optional string` vira `Option<String>`; padrão já usado no `admin.proto` |
 | Flutter 3.47.9 (CI) | Context7 `/websites/api_flutter_dev` | `RadioGroup<T>(groupValue, onChanged, child)` para a escolha por campo; `groupValue` em `RadioListTile` está obsoleto desde a 3.32 |
 | Stubs Dart | `doc_dev/planejamento/39-plano-exclusao-definitiva.md` | `protoc_plugin` 25.0.0, com o SDK em `/opt/dart-sdk` |

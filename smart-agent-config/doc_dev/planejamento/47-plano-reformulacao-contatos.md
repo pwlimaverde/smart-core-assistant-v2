@@ -7,7 +7,7 @@
 
 # Plano completo — Reformulação dos contatos
 
-Slug: `contatos-reformulacao` · revisão 1 em 2026-12-22 · base: `dev` em `3ba8cdbe`.
+Slug: `contatos-reformulacao` · revisão 1 em 2026-12-22 · base: `dev` em `fb1ca04f`.
 Pesquisa: `.context/plans/contatos-reformulacao/pesquisa.md`. Referências: `info_aux_contatos-reformulacao.md`, na mesma pasta.
 
 > Etapa só de planejamento. Nenhum código ou ambiente foi alterado, nenhum banco foi consultado, nada foi compilado nem testado. O estado atual foi conferido lendo o código. As contagens de contatos vêm da pesquisa.
@@ -55,8 +55,8 @@ O contato passa a ser uma pessoa com cadastro completo, vários números e vínc
 | A6 | A importação do histórico também escolhe a conversa só por contato (`atendimento_do_contato_no_instante`) | Passa a usar o número (F3) |
 | A7 | Mesmo e-mail nem sempre é a mesma pessoa: e-mail geral de empresa é compartilhado | A regra de sugestão forte muda (D13) |
 | A8 | A imagem antiga **não sobe** num banco com migração que ela não conhece: não há `set_ignore_missing` e há incidente registrado em `migrations/README.md`. O `aceito_migracao: sim` do runbook não resolve isso | Voltar versão depois de migrar exige restaurar o dump; o caminho normal é corrigir para frente |
-| A9 | Dev e prod conectam com o usuário administrador do banco também em `DATABASE_URL`. Superusuário ignora RLS, então hoje o isolamento entre empresas depende só do `WHERE tenant_id` | Toda consulta deste plano filtra `tenant_id`; a troca da role é assunto à parte (§11) |
-| A10 | O app Dart envia campo preenchido com vazio de propósito e omite o que não foi informado (conferido no fonte de `protobuf` 6.0.0) | `optional` corrige também o app já instalado, sem impedir a ficha de limpar um campo |
+| A9 | Em dev e prod, o usuário de `DATABASE_URL` é o mesmo `POSTGRES_USER` do container, que o Postgres cria como superusuário (nomes comparados nos arquivos de ambiente, sem conectar no banco). Superusuário ignora RLS, então hoje o isolamento entre empresas depende só do `WHERE tenant_id` | Toda consulta deste plano filtra `tenant_id`; a troca da role é assunto à parte (§11) |
+| A10 | O app Dart envia campo preenchido com vazio de propósito e omite o que não foi informado (conferido no fonte de `protobuf` 6.1.0) | `optional` corrige também o app já instalado, sem impedir a ficha de limpar um campo |
 
 Por causa de A9, nenhuma consulta ao banco foi feita: a conta que a aplicação usa é a do administrador, que não podia ser usada.
 
@@ -79,7 +79,7 @@ Por causa de A9, nenhuma consulta ao banco foi feita: a conta que a aplicação 
 | D13 | Sugestão **forte**: mesmo nome e mesma empresa, mesmo e-mail com nomes compatíveis, ou mesmo número em formas diferentes. **Fraca**: só o mesmo nome, com duas palavras ou mais, ou mesmo e-mail com nomes diferentes | Nome comum e e-mail geral não provam identidade |
 | D14 | Desfazer por 30 dias; depois, as fotos de antes são apagadas | Mesmo prazo da importação e do Google; a foto tem dado pessoal |
 | D15 | Depois de desfeita, a dupla fica marcada como "não são a mesma pessoa" | Senão a sugestão volta na hora. Juntar à mão continua possível |
-| D16 | **Telefones de 14 ou 15 dígitos:** entram na tabela como `indefinido`, sem apagar nem converter | Não dá para saber o número real a partir deles. Continuam funcionando como hoje, não contam para sugestão, e a tela pede o número certo |
+| D16 | **Telefones de 14 ou 15 dígitos:** entram na tabela como `indefinido`, sem apagar nem converter | Podem ser LID ou, mais raramente, número estrangeiro válido. Não dá para saber o número real a partir deles. Continuam funcionando como hoje, não contam para sugestão, e a tela pede o número certo |
 | D17 | Importação: um cartão com números de dois contatos existentes não junta; gera sugestão | Juntar exige pessoa |
 | D18 | Do vCard, ler só nome, números e rótulos. E-mail, empresa, nota e aniversário seguem descartados | Mantém a minimização do plano 44; o pedido foi sobre números |
 | D19 | Só o número principal renomeia o contato e atualiza o nome de perfil e a foto | A agenda costuma ter "Ana" e "Ana Trabalho" |
@@ -146,13 +146,13 @@ Tabelas novas: RLS com `FORCE` e a política padrão de tenant, mais filtro expl
 
 Uma branch e um merge na `dev` por fatia, com CI verde e revisão. Cada fatia pode ficar na beta sem a seguinte.
 
-**Dependências com outras branches:** a F0 pode começar já. A F2 espera `feature/encaminhamento-multiplo`, que altera a consulta e a tela de destinos. O plano 46 toca `admin.proto`, `grpc_web.rs` e os stubs: quem entrar depois atualiza a branch e gera os stubs de novo.
+**Dependências com outras branches:** a F0 pode começar já. O encaminhamento de várias mensagens entrou na `dev` em `fb1ca04f`; F2 e F3 partem dessa versão da consulta e da tela de destinos. O plano 46 toca `admin.proto`, `grpc_web.rs` e os stubs: quem entrar depois atualiza a branch e gera os stubs de novo.
 
 **Todas as fatias:** domínio sem I/O em `domain_contatos`; orquestração em `crates/application`; banco só pelo `data_postgres`. Logs, traces e auditoria levam ids, contagens e nomes de campo, nunca telefone, e-mail, nome ou observação.
 
 ### F0 — A edição para de apagar campos (sem migração)
 
-- **Arquivos:** `contracts/schemas/queries/admin.proto`; `runtime_api/src/grpc_web.rs`; stubs em `clients/packages/api_client/lib/src/generated/`; `mcp_server/src/mcp_server/tools/cadastros.py`; testes dos quatro lados.
+- **Arquivos:** `server/crates/contracts/schemas/queries/admin.proto`; `runtime_api/src/grpc_web.rs`; stubs em `clients/packages/api_client/lib/src/generated/`; `mcp_server/src/mcp_server/tools/cadastros.py`; testes dos quatro lados.
 - **Trabalho:**
   1. `optional` em `nome_contato`, `email`, `cargo`, `segmento` e `observacoes` de `UpdateMyContatoRequest`. Os números dos campos não mudam.
   2. O `runtime_api` só repassa o que veio. O `data_postgres` já trata campo ausente como "não mexe".
@@ -406,6 +406,7 @@ Nenhum impede de começar.
 - Nada foi executado: o defeito da F0 foi confirmado por leitura, não reproduzido.
 - Contagens de contatos, inclusive os 4 com 14 ou 15 dígitos, vêm da pesquisa e não foram refeitas. A origem por LID é o caminho encontrado no código, não a prova de cada caso.
 - Quantos contatos existem na produção e quantos já perderam dados.
+- Os pontos do código citados na F3 foram localizados pelo nome da função; o comportamento de cada um deve ser relido no início da fatia, também porque a `dev` recebeu o encaminhamento de várias mensagens no dia do plano.
 - Se a Evolution aceita envio para LID; por isso ficou fora.
 - Tempo da busca nova com volume alto: medir na F1.
 

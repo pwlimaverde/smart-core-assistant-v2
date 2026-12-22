@@ -71,7 +71,7 @@ lastUpdated: "2026-12-22T16:00:00.000Z"
 |---|---|---|---|
 | F0 | Edição não apaga campos (app, servidor e MCP) | — | — |
 | F1 | Campos completos, e-mails, paginação e busca | F0 | M1 |
-| F2 | Vínculo nas três portas e empresa nos cards | F1 e merge de `feature/encaminhamento-multiplo` | M2 |
+| F2 | Vínculo nas três portas e empresa nos cards | F1 | M2 |
 | F3 | Tabela de números, conversa por número, LID | F2 | M3 |
 | F4 | Adicionar número e importar vários | F3 | — |
 | F5 | Juntar, desfazer e sugerir | F3 (F4 para o atalho do número repetido) | M4 |
