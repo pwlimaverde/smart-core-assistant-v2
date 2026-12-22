@@ -1,8 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-
 import 'package:velopack_flutter/velopack_flutter.dart' as velopack;
 
 import 'update_checker.dart';
@@ -19,8 +17,8 @@ const kFeedUrlEnv = 'SMARTCORE_UPDATE_FEED_URL';
 /// justificativa de [kFeedUrlEnv].
 const kIntervaloEnv = 'SMARTCORE_UPDATE_INTERVALO_S';
 
-/// `imediato` aplica a versão nova assim que o download termina, sem a faixa
-/// "Reiniciar agora / Depois". Usado pelo ensaio do CI, que não tem quem
+/// `imediato` aplica a versão nova assim que o download termina, sem o aviso
+/// "Atualizar agora / Depois". Usado pelo ensaio do CI, que não tem quem
 /// clique; mesma justificativa de [kFeedUrlEnv].
 const kPoliticaEnv = 'SMARTCORE_UPDATE_POLITICA';
 
@@ -113,22 +111,5 @@ Future<void> _janela(String metodo) async {
     // Runner sem o canal.
   } on PlatformException {
     // Falha do runner: não impede a atualização.
-  }
-}
-
-/// `true` só com a janela oculta na bandeja, não minimizada: o Flutter diz
-/// `hidden` para as duas, e só a primeira pode reiniciar sem aviso (com a
-/// janela minimizada, alguém pode estar no meio de um atendimento). Sem o
-/// runner (testes, outro embedder), vale o estado do Flutter.
-Future<bool> janelaNaBandeja() async {
-  if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden) {
-    return false;
-  }
-  try {
-    return await _canalDaJanela.invokeMethod<bool>('naBandeja') ?? true;
-  } on MissingPluginException {
-    return true;
-  } on PlatformException {
-    return true;
   }
 }

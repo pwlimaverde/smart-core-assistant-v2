@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
 
-import 'package:flutter/widgets.dart';
+import 'package:dependencies_module/dependencies_module.dart'
+    show OperacoesEmCurso;
+import 'package:flutter/foundation.dart';
 
 import 'update_checker.dart';
 
@@ -21,6 +23,9 @@ const kTiquesAteConsultarOFeed = 6;
 /// virar 45 MB a cada 5 min.
 const kTetoDaEspera = 12;
 
+/// Depois de "Depois", em quanto tempo o aviso volta.
+const kIntervaloDoLembrete = Duration(hours: 1);
+
 /// Prazo da pergunta ao servidor: um RPC pendurado não pode segurar o vigia.
 const _prazoDaConsulta = Duration(seconds: 10);
 
@@ -29,12 +34,14 @@ const _prazoDaConsulta = Duration(seconds: 10);
 class AjustesDoVigia {
   const AjustesDoVigia({
     this.intervalo = kIntervaloDoVigia,
+    this.lembrete = kIntervaloDoLembrete,
     this.aplicarSemPerguntar = false,
   });
 
   final Duration intervalo;
+  final Duration lembrete;
 
-  /// `true` aplica assim que baixa, sem a faixa. Ver `kPoliticaEnv`.
+  /// `true` aplica assim que baixa, sem o aviso. Ver `kPoliticaEnv`.
   final bool aplicarSemPerguntar;
 }
 
@@ -46,9 +53,11 @@ enum EstadoDaAtualizacao {
   /// Versão nova encontrada; o pacote está descendo em segundo plano.
   baixando,
 
-  /// Pacote baixado. Com a janela à vista, a faixa pergunta; oculta na
-  /// bandeja, aplica no próximo tique.
+  /// Pacote baixado, esperando a pessoa mandar atualizar.
   pronta,
+
+  /// "Atualizar agora" clicado com um envio em curso: aplica quando terminar.
+  aguardandoEnvios,
 
   /// Aplicando e reiniciando. Se der certo, o processo sai durante este
   /// estado.
@@ -72,12 +81,14 @@ typedef ConsultaDeVersao = Future<String?> Function();
 ///    pergunta direto ao feed (reserva para sem sessão ou servidor sem o
 ///    campo).
 ///
-/// Baixou: com a janela oculta na bandeja, aplica e reinicia (ninguém está
-/// olhando); com a janela à vista, a faixa global pergunta "Reiniciar agora /
-/// Depois" — reiniciar no meio de uma conversa perderia o que estava sendo
-/// digitado. "Depois" esconde a faixa; a versão entra quando a janela for para
-/// a bandeja ou, se o app for fechado pelo "Sair", na próxima abertura (o
-/// Velopack aplica o pacote pendente ao abrir).
+/// Baixou: mostra o aviso "Atualizar agora / Depois". O app nunca reinicia sem
+/// a pessoa pedir, nem oculto na bandeja. "Depois" troca o aviso por um botão
+/// fixo, e o aviso volta a cada [AjustesDoVigia.lembrete] enquanto a versão não
+/// for instalada. Se o app for fechado pelo "Sair", ela entra na próxima
+/// abertura (o Velopack aplica o pacote pendente ao abrir).
+///
+/// "Atualizar agora" com um envio em curso espera ele terminar: reiniciar no
+/// meio perderia o anexo.
 ///
 /// O timer é reagendado a cada tique, então a suspensão do Windows não
 /// acumula disparos: na retomada vem um tique só.
@@ -88,10 +99,10 @@ class VigiaDeVersao extends ChangeNotifier {
     required String versaoLocal,
     this._ajustes = const AjustesDoVigia(),
     this._tiquesAteConsultarOFeed = kTiquesAteConsultarOFeed,
-    Future<bool> Function()? naBandeja,
+    OperacoesEmCurso? operacoes,
     Random? sorteio,
   }) : _versaoLocal = versaoLocal.trim(),
-       _naBandeja = naBandeja ?? _ocultaPeloFlutter,
+       _operacoes = operacoes ?? OperacoesEmCurso.instancia,
        _sorteio = sorteio ?? Random();
 
   final UpdateChecker _checker;
@@ -99,22 +110,20 @@ class VigiaDeVersao extends ChangeNotifier {
   final String _versaoLocal;
   final AjustesDoVigia _ajustes;
   final int _tiquesAteConsultarOFeed;
-
-  /// `true` só com a janela oculta na bandeja. O padrão lê o Flutter, que não
-  /// distingue bandeja de minimizada; o app passa `janelaNaBandeja`, que
-  /// pergunta ao runner.
-  final Future<bool> Function() _naBandeja;
+  final OperacoesEmCurso _operacoes;
   final Random _sorteio;
-
-  static Future<bool> _ocultaPeloFlutter() async =>
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden;
 
   EstadoDaAtualizacao _estado = EstadoDaAtualizacao.ocioso;
   String? _versaoPronta;
   bool _adiada = false;
-  bool _rodando = false;
+  bool _falhouAoAplicar = false;
   bool _parado = false;
   Timer? _timer;
+  Timer? _lembrete;
+
+  /// A rodada em andamento. "Atualizar agora" espera por ela: as duas usam o
+  /// Velopack, que faz uma operação por vez.
+  Future<void>? _rodadaAtual;
 
   /// Última versão anunciada pelo servidor que já passou pelo Velopack: não
   /// pergunta de novo ao feed pela mesma versão.
@@ -129,10 +138,20 @@ class VigiaDeVersao extends ChangeNotifier {
   /// direta ao feed, a que o Velopack baixou).
   String? get versaoPronta => _versaoPronta;
 
-  /// A faixa aparece com o pacote pronto (salvo "Depois") e enquanto aplica.
-  bool get faixaVisivel =>
-      (_estado == EstadoDaAtualizacao.pronta && !_adiada) ||
-      _estado == EstadoDaAtualizacao.aplicando;
+  /// O aviso aparece com o pacote pronto (salvo depois de "Depois") e enquanto
+  /// a atualização pedida não termina.
+  bool get avisoVisivel => switch (_estado) {
+    EstadoDaAtualizacao.pronta => !_adiada,
+    EstadoDaAtualizacao.aguardandoEnvios ||
+    EstadoDaAtualizacao.aplicando => true,
+    EstadoDaAtualizacao.ocioso || EstadoDaAtualizacao.baixando => false,
+  };
+
+  /// Depois de "Depois", o botão fixo fica no lugar do aviso.
+  bool get botaoVisivel => _estado == EstadoDaAtualizacao.pronta && _adiada;
+
+  /// A última tentativa de instalar falhou; o aviso diz isso e deixa repetir.
+  bool get falhouAoAplicar => _falhouAoAplicar;
 
   /// Começa a vigiar. O primeiro tique vem depois de um intervalo: a checagem
   /// da abertura acabou de rodar.
@@ -154,30 +173,33 @@ class VigiaDeVersao extends ChangeNotifier {
   /// Uma rodada do vigia. Pública para os testes; o timer chama sozinho.
   @visibleForTesting
   Future<void> tique() async {
-    if (_rodando || _parado) return;
-    _rodando = true;
+    if (_rodadaAtual != null || _parado) return;
+    final rodada = _rodadaSegura();
+    _rodadaAtual = rodada;
+    await rodada;
+    _rodadaAtual = null;
+  }
+
+  Future<void> _rodadaSegura() async {
     try {
       await _rodada();
     } catch (e) {
       // Nada aqui pode derrubar o app: o próximo tique tenta de novo.
       _log('rodada do vigia falhou: $e');
-    } finally {
-      _rodando = false;
     }
   }
 
+  /// Com o pacote pronto o vigia segue procurando: se sair outra versão antes
+  /// de a pessoa atualizar, é ela que será instalada.
+  bool get _podeProcurar =>
+      _estado == EstadoDaAtualizacao.ocioso ||
+      _estado == EstadoDaAtualizacao.pronta;
+
   Future<void> _rodada() async {
-    switch (_estado) {
-      case EstadoDaAtualizacao.baixando:
-      case EstadoDaAtualizacao.aplicando:
-        return;
-      case EstadoDaAtualizacao.pronta:
-        if (_ajustes.aplicarSemPerguntar || await _naBandeja()) {
-          await _aplicar();
-        }
-        return;
-      case EstadoDaAtualizacao.ocioso:
-        break;
+    if (!_podeProcurar) return;
+    if (_estado == EstadoDaAtualizacao.pronta && _ajustes.aplicarSemPerguntar) {
+      await _aplicar();
+      return;
     }
 
     if (_tiquesDeEspera > 0) {
@@ -191,6 +213,8 @@ class VigiaDeVersao extends ChangeNotifier {
     } catch (_) {
       publicada = null;
     }
+    // A pessoa pode ter clicado em "Atualizar agora" durante a consulta.
+    if (_parado || !_podeProcurar) return;
     publicada = publicada?.trim();
     if (publicada != null && publicada.isEmpty) publicada = null;
 
@@ -205,63 +229,92 @@ class VigiaDeVersao extends ChangeNotifier {
       _log('servidor sem resposta de versão; consultando o feed direto');
     }
 
-    _mudar(EstadoDaAtualizacao.baixando);
+    // Já havendo uma versão pronta, o download novo é silencioso: o aviso (ou
+    // o botão) que está na tela continua valendo.
+    final jaHaviaPronta = _estado == EstadoDaAtualizacao.pronta;
+    if (!jaHaviaPronta) _mudar(EstadoDaAtualizacao.baixando);
     final resultado = await _checker.baixarSeHouver();
     switch (resultado) {
       case ResultadoAtualizacao.baixada:
         _falhasSeguidas = 0;
         _ultimaTratada = publicada;
-        _versaoPronta = publicada ?? _checker.versaoBaixada;
-        _adiada = false;
-        _mudar(EstadoDaAtualizacao.pronta);
-        if (_ajustes.aplicarSemPerguntar || await _naBandeja()) {
-          await _aplicar();
+        final versao = publicada ?? _checker.versaoBaixada;
+        final mudou = versao != _versaoPronta;
+        _versaoPronta = versao;
+        if (jaHaviaPronta) {
+          if (mudou) _notificar();
+          return;
         }
+        _adiada = false;
+        _falhouAoAplicar = false;
+        _mudar(EstadoDaAtualizacao.pronta);
+        if (_ajustes.aplicarSemPerguntar) await _aplicar();
+        return;
       case ResultadoAtualizacao.emDia:
         // O servidor anunciou algo que o Velopack não considera mais novo
         // (republicação, versão igual com outro nome): não insiste nela.
         _falhasSeguidas = 0;
         _ultimaTratada = publicada;
-        _mudar(EstadoDaAtualizacao.ocioso);
       case ResultadoAtualizacao.falhou:
         _esperarDepoisDeFalha();
-        _mudar(EstadoDaAtualizacao.ocioso);
       case ResultadoAtualizacao.ignorado:
       case ResultadoAtualizacao.naoInstalado:
       case ResultadoAtualizacao.atualizando:
       case ResultadoAtualizacao.emAndamento:
-        _mudar(EstadoDaAtualizacao.ocioso);
+        break;
     }
+    if (!jaHaviaPronta) _mudar(EstadoDaAtualizacao.ocioso);
   }
 
-  /// "Reiniciar agora" da faixa.
-  Future<void> reiniciarAgora() async {
+  /// "Atualizar agora", do aviso ou do botão fixo: instala e reinicia. Com um
+  /// envio em curso, espera terminar; até lá, [depois] desiste.
+  Future<void> atualizarAgora() async {
     if (_estado != EstadoDaAtualizacao.pronta) return;
+    _lembrete?.cancel();
+    _adiada = false;
+    _falhouAoAplicar = false;
+    if (!_operacoes.livre) {
+      _mudar(EstadoDaAtualizacao.aguardandoEnvios);
+      await _operacoes.aguardarLivre();
+      if (_parado || _estado != EstadoDaAtualizacao.aguardandoEnvios) return;
+    }
+    _mudar(EstadoDaAtualizacao.aplicando);
+    await _rodadaAtual;
     await _aplicar();
   }
 
-  /// "Depois" da faixa: some, e a versão entra quando a janela for para a
-  /// bandeja ou na próxima abertura.
+  /// "Depois": o aviso dá lugar ao botão fixo e volta em
+  /// [AjustesDoVigia.lembrete].
   void depois() {
-    if (_estado != EstadoDaAtualizacao.pronta || _adiada) return;
+    if (!avisoVisivel || _estado == EstadoDaAtualizacao.aplicando) return;
+    _estado = EstadoDaAtualizacao.pronta;
     _adiada = true;
-    notifyListeners();
+    _falhouAoAplicar = false;
+    _lembrete?.cancel();
+    _lembrete = Timer(_ajustes.lembrete, () {
+      if (!botaoVisivel) return;
+      _adiada = false;
+      _notificar();
+    });
+    _notificar();
   }
 
   Future<void> _aplicar() async {
     _mudar(EstadoDaAtualizacao.aplicando);
     final resultado = await _checker.aplicar();
     // Voltar daqui é sinal de que o processo não saiu.
-    if (resultado == ResultadoAtualizacao.emAndamento) {
-      // A checagem de outra origem está com a trava: tenta no próximo tique.
-      _mudar(EstadoDaAtualizacao.pronta);
+    _log('a versão nova não foi aplicada ($resultado); o app segue aberto');
+    if (resultado == ResultadoAtualizacao.atualizando) {
+      // O feed não tem mais a versão: não há o que oferecer. Recomeça.
+      _versaoPronta = null;
+      _ultimaTratada = null;
+      _esperarDepoisDeFalha();
+      _mudar(EstadoDaAtualizacao.ocioso);
       return;
     }
-    _log('a versão nova não foi aplicada ($resultado); o app segue aberto');
-    _versaoPronta = null;
-    _ultimaTratada = null;
-    _esperarDepoisDeFalha();
-    _mudar(EstadoDaAtualizacao.ocioso);
+    // Sem rede, por exemplo. O pacote segue baixado: a pessoa tenta de novo.
+    _falhouAoAplicar = true;
+    _mudar(EstadoDaAtualizacao.pronta);
   }
 
   void _esperarDepoisDeFalha() {
@@ -272,6 +325,10 @@ class VigiaDeVersao extends ChangeNotifier {
   void _mudar(EstadoDaAtualizacao novo) {
     if (_estado == novo) return;
     _estado = novo;
+    _notificar();
+  }
+
+  void _notificar() {
     if (!_parado) notifyListeners();
   }
 
@@ -279,6 +336,7 @@ class VigiaDeVersao extends ChangeNotifier {
   void dispose() {
     _parado = true;
     _timer?.cancel();
+    _lembrete?.cancel();
     super.dispose();
   }
 

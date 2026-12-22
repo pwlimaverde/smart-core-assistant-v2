@@ -10,9 +10,6 @@ UpdateChecker criarUpdateChecker(String feedUrlPadrao) =>
 /// Na Web o vigia nem é criado; os padrões bastam.
 AjustesDoVigia lerAjustesDoVigia() => const AjustesDoVigia();
 
-/// Na Web não há bandeja.
-Future<bool> janelaNaBandeja() async => false;
-
 class _SemVelopack implements VelopackGateway {
   const _SemVelopack();
 

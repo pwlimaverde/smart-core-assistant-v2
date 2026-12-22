@@ -83,8 +83,13 @@ O app chama o Velopack na subida (`lib/platform/auto_update*.dart` +
 
 - Feed: `https://releases.smartcoreassistant.com.br/feed/<canal>` (vem por
   `--dart-define=SMARTCORE_UPDATE_FEED_URL`; o canal é o da instalação).
-- Política: havendo versão nova, baixa, aplica e reinicia sem perguntar. Falha
-  de rede ou feed fica no log e a próxima subida tenta de novo.
+- Ao abrir: havendo versão nova, baixa, aplica e reinicia antes da primeira
+  tela. Falha de rede ou feed fica no log e a próxima subida tenta de novo.
+- Com o app aberto (`VigiaDeVersao`): checa a cada 5 min, baixa em segundo plano
+  e mostra o aviso "Atualizar agora / Depois". "Depois" deixa o botão fixo
+  "Atualização disponível" e o aviso volta a cada 1 h. Nunca reinicia sem a
+  pessoa pedir (nem oculto na bandeja) e, com um envio em curso
+  (`OperacoesEmCurso`), espera ele terminar.
 - Fora da instalação do Velopack (`flutter run`, zip do `build-windows.ps1`) a
   checagem é desligada; na Web o pacote nem entra no bundle.
 - `SMARTCORE_UPDATE_FEED_URL` como variável de ambiente troca o feed em tempo
