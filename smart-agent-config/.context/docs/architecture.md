@@ -102,7 +102,7 @@ serviços `data_*`** acessados via **RPC sobre Unix Domain Sockets com FlatBuffe
 | RPC por contrato | Alta | `apps/data_*` + `crates/transport`/`contracts` | Acesso a dados isolado em serviços via UDS/FlatBuffers (gRPC fallback) |
 | CQRS (leve) | Média | `runtime_api` | Comandos/consultas req/reply (FlatBuffers padrão, gRPC fallback); realtime via Server Streaming (contrato unificado — decisão D7) |
 | Repository | Alta | `crates/infrastructure_postgres` | Adaptadores isolados do domínio (consumidos só por `data_postgres`) |
-| Outbox + relay | Alta | `data_postgres` (migration 0011) | Escrita transacional + `LISTEN/NOTIFY` → publica no bus |
+| Outbox + relay | Alta | `data_postgres` (migration 0011) | Escrita transacional + `LISTEN/NOTIFY` → publica no bus. `disponivel_em` (0069) agenda a saída: um despertador de 1 s publica o que chegou na hora |
 | Circuit breaker como contrapressão | Alta | `crates/transport/src/disjuntor.rs` (worker → `data_postgres`) | O `MuxClient` alimenta o disjuntor; aberto, o `Consumer` do bus **para de ler** e o reprocessador da PEL é adiado — o cliente não rejeita chamadas (ver decisão abaixo) |
 | Domain-Driven Design | Planejado | `crates/domain_*` (não criados) | Bounded contexts; regras puras sem I/O — extraídas da `application` quando justificar |
 | Strategy | Planejado | `clients/packages/api_client` DataSource | `LocalEngineFFI` vs `RemoteOnly` trocáveis sem mudar lógica |
