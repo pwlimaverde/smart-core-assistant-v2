@@ -48,8 +48,8 @@ void main() {
 
   tearDown(() => getIt.reset());
 
-  Future<void> montar(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1400, 1200);
+  Future<void> montar(WidgetTester tester, {double largura = 1400}) async {
+    tester.view.physicalSize = Size(largura, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     final u = usecasesSobre(gateway);
@@ -270,6 +270,18 @@ void main() {
     await digitarNao();
     expect(campo(tester).text, 'Eu nao ');
     expect(gateway.textosParaSugerir, isEmpty);
+    await desmontar(tester);
+  });
+
+  testWidgets('em janela estreita o controle desce, sem estourar a linha', (
+    tester,
+  ) async {
+    await montar(tester, largura: 320);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.text('Sugestões')).dy,
+      greaterThan(tester.getBottomLeft(find.text('Mensagem')).dy),
+    );
     await desmontar(tester);
   });
 }
