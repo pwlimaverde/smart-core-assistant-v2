@@ -17,6 +17,7 @@ import 'features/contatos/data/datasources/contatos_datasources.dart';
 import 'features/contatos/data/repositories/contatos_repositories.dart';
 import 'features/contatos/domain/usecases/contatos_usecases.dart';
 import 'features/contatos/domain/services/agenda_do_celular.dart';
+import 'features/contatos/domain/services/juncao_de_contatos.dart';
 import 'features/contatos/domain/services/cadastro_de_contato.dart';
 import 'features/contatos/presentation/routes/contatos_routes.dart';
 import 'features/versao/data/versao_datasource.dart';
@@ -523,6 +524,31 @@ final class TenantModule extends AppModule {
       () => DesfazerImportacaoUsecase(
         repository: DesfazerImportacaoRepository(
           datasource: DesfazerImportacaoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
+    // F5 (plano 47) — juntar contatos da mesma pessoa.
+    i.lazySingleton<JuncaoDeContatos>(
+      () => JuncaoDeContatos(
+        prever: PreverUniaoUsecase(
+          repository: PreverUniaoRepository(
+            datasource: PreverUniaoDatasource(client: _adminClient()),
+          ),
+        ),
+        juntar: JuntarContatosUsecase(
+          repository: JuntarContatosRepository(
+            datasource: JuntarContatosDatasource(client: _adminClient()),
+          ),
+        ),
+        listar: ListarUnioesUsecase(
+          repository: ListarUnioesRepository(
+            datasource: ListarUnioesDatasource(client: _adminClient()),
+          ),
+        ),
+        desfazer: DesfazerUniaoUsecase(
+          repository: DesfazerUniaoRepository(
+            datasource: DesfazerUniaoDatasource(client: _adminClient()),
+          ),
         ),
       ),
     );

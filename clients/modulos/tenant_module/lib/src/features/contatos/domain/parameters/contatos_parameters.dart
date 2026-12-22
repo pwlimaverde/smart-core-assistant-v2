@@ -292,3 +292,46 @@ final class ResponderPerguntaAgendaParameters extends Parameters {
     required this.sincronizar,
   });
 }
+
+/// F5 (plano 47) — prévia da junção de dois contatos.
+final class PreverUniaoParameters extends Parameters {
+  /// O que fica.
+  final int principalId;
+
+  /// O que sai.
+  final int unidoId;
+
+  const PreverUniaoParameters({
+    required this.principalId,
+    required this.unidoId,
+  });
+}
+
+/// F5 — confirma a junção que a pessoa viu na prévia.
+final class JuntarContatosParameters extends Parameters {
+  final int principalId;
+  final int unidoId;
+
+  /// Os conflitos em que vale o valor do contato que sai.
+  final List<String> camposDoUnido;
+  final String resumo;
+
+  const JuntarContatosParameters({
+    required this.principalId,
+    required this.unidoId,
+    required this.resumo,
+    this.camposDoUnido = const [],
+  });
+}
+
+/// F5 — as junções recentes.
+final class ListarUnioesParameters extends Parameters {
+  const ListarUnioesParameters();
+}
+
+/// F5 — desfaz uma junção.
+final class DesfazerUniaoParameters extends Parameters {
+  final int uniaoId;
+
+  const DesfazerUniaoParameters({required this.uniaoId});
+}

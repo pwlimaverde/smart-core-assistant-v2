@@ -78,6 +78,7 @@ void main() {
     const aoAlterar = <String, String>{
       '/tenant/contatos': 'CreateContato',
       '/tenant/contatos/importar': 'ImportarContatosDeArquivo',
+      '/tenant/contatos/juntar': 'JuntarContatos',
       '/tenant/clientes': 'CreateCliente',
       '/tenant/equipe': 'CreateDepartamento',
       '/tenant/fluxos': 'CreateFluxo',
@@ -113,9 +114,8 @@ void main() {
 /// `rota → escopos` do `rbac.rs`. `SOMENTE_ADMIN` vira lista vazia.
 Map<String, List<String>> _lerMapaDoServidor() {
   // Os testes rodam com o diretório do pacote como corrente.
-  final fonte = File(
-    '../../../server/apps/runtime_api/src/rbac.rs',
-  ).readAsStringSync();
+  final fonte = File('../../../server/apps/runtime_api/src/rbac.rs')
+      .readAsStringSync();
   final entrada = RegExp(r'\("(\w+)",\s*(?:&\[([^\]]*)\]|SOMENTE_ADMIN)\)');
   return {
     for (final m in entrada.allMatches(fonte))

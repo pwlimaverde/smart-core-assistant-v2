@@ -6,6 +6,7 @@ import '../../domain/parameters/contatos_parameters.dart';
 import '../../domain/services/cadastro_de_contato.dart';
 import '../../../../shared/vincular_contato_a_cliente.dart';
 import '../controllers/contatos_controllers.dart';
+import 'dialogo_juntar.dart';
 
 /// Cadastra um contato antes de qualquer mensagem (C4). `true` = cadastrou.
 Future<bool> abrirCadastroDeContato(
@@ -98,6 +99,9 @@ class _DialogoContatoState extends State<DialogoContato> {
   bool _salvando = false;
   String? _erro;
 
+  /// F5 — o dono do número recusado: o contato a juntar com este.
+  int? _outroContato;
+
   bool get _editando => _existente != null;
   bool get _le => widget.somenteLeitura;
 
@@ -129,6 +133,7 @@ class _DialogoContatoState extends State<DialogoContato> {
     setState(() {
       _salvando = true;
       _erro = null;
+      _outroContato = null;
     });
     final falha = _editando
         ? await _gravarEdicao(numero)
@@ -222,6 +227,7 @@ class _DialogoContatoState extends State<DialogoContato> {
     setState(() {
       _salvando = true;
       _erro = null;
+      _outroContato = null;
     });
     final res = await acao();
     if (res case Success()) widget.aoMudar();
@@ -233,8 +239,27 @@ class _DialogoContatoState extends State<DialogoContato> {
           receber(value);
         case Failure(:final error):
           _erro = error.message;
+          if (error case NumeroDeOutroContato(:final contatoId)) {
+            _outroContato = contatoId;
+          }
       }
     });
+  }
+
+  /// F5 (plano 47) — o número é de outro contato da mesma pessoa. Depois de
+  /// juntar, o cadastro aberto está velho: a janela fecha.
+  Future<void> _juntarCom(int outro) async {
+    final juncao = juncaoDaSessao();
+    if (juncao == null) return;
+    final juntou = await abrirJuncao(
+      context,
+      juncao,
+      contatoA: _existente!.id,
+      contatoB: outro,
+    );
+    if (!juntou) return;
+    widget.aoMudar();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _editarEmail(EmailDeContato? atual) async {
@@ -289,6 +314,17 @@ class _DialogoContatoState extends State<DialogoContato> {
                     ),
                   ),
                 ),
+                if (_outroContato case final outro?
+                    when juncaoDaSessao() != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('juntar-com-o-dono'),
+                      icon: const Icon(Icons.merge),
+                      label: const Text('É a mesma pessoa: juntar'),
+                      onPressed: _salvando ? null : () => _juntarCom(outro),
+                    ),
+                  ),
                 const SizedBox(height: AppSpacing.md),
               ],
               _SecaoDoCadastro(

@@ -1,4 +1,5 @@
 import 'package:api_client/api_client.dart' as proto;
+import 'package:fixnum/fixnum.dart';
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato.dart';
@@ -6,6 +7,7 @@ import '../../domain/model/resultado_ia_em_lote.dart';
 import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
+import '../../domain/model/uniao.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 
 Contato _contato(proto.MyContato c) => Contato(
@@ -649,5 +651,137 @@ final class ResponderPerguntaAgendaDatasource
       ),
     );
     return resp.alterado;
+  }
+}
+
+DateTime _data(Int64 ms) => DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+
+PessoaDaUniao _contatoDaUniao(proto.ContatoDaUniao c) => PessoaDaUniao(
+  id: c.id,
+  nome: c.nome,
+  telefone: c.telefone,
+  empresa: c.empresa,
+  criadoEm: _data(c.criadoEm),
+  numeros: c.numeros,
+  emails: c.emails,
+  empresas: c.empresas,
+  conversas: c.conversas,
+  conversasAbertas: c.conversasAbertas,
+  iaAtiva: c.iaAtiva,
+  comNumeroIgnorado: c.comNumeroIgnorado,
+);
+
+/// F5 (plano 47).
+final class PreverUniaoDatasource
+    implements Datasource<PreviaDaUniao, PreverUniaoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const PreverUniaoDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<PreviaDaUniao> call(PreverUniaoParameters parameters) async {
+    final resp = await _client.preverUniaoDeContatos(
+      proto.PreverUniaoDeContatosRequest(
+        principalId: parameters.principalId,
+        unidoId: parameters.unidoId,
+      ),
+    );
+    return PreviaDaUniao(
+      principal: _contatoDaUniao(resp.principal),
+      unido: _contatoDaUniao(resp.unido),
+      conflitos: [
+        for (final c in resp.conflitos)
+          CampoEmConflito(
+            campo: c.campo,
+            doPrincipal: c.doPrincipal,
+            doUnido: c.doUnido,
+          ),
+      ],
+      iaAtiva: resp.iaAtiva,
+      resumo: resp.resumo,
+    );
+  }
+}
+
+/// F5 (plano 47).
+final class JuntarContatosDatasource
+    implements Datasource<ResultadoDaUniao, JuntarContatosParameters> {
+  final proto.AdminServiceClient _client;
+
+  const JuntarContatosDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<ResultadoDaUniao> call(JuntarContatosParameters parameters) async {
+    final resp = await _client.juntarContatos(
+      proto.JuntarContatosRequest(
+        principalId: parameters.principalId,
+        unidoId: parameters.unidoId,
+        camposDoUnido: parameters.camposDoUnido,
+        resumo: parameters.resumo,
+      ),
+    );
+    return ResultadoDaUniao(
+      uniaoId: resp.uniaoId,
+      conversas: resp.conversas,
+      numeros: resp.numeros,
+    );
+  }
+}
+
+/// F5 (plano 47).
+final class ListarUnioesDatasource
+    implements Datasource<List<UniaoFeita>, ListarUnioesParameters> {
+  final proto.AdminServiceClient _client;
+
+  const ListarUnioesDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<UniaoFeita>> call(ListarUnioesParameters parameters) async {
+    final resp = await _client.listarUnioesDeContatos(
+      proto.ListarUnioesDeContatosRequest(),
+    );
+    return [
+      for (final u in resp.itens)
+        UniaoFeita(
+          id: u.id,
+          principalNome: u.principalNome,
+          unidoNome: u.unidoNome,
+          conversas: u.conversas,
+          criadoEm: _data(u.criadoEm),
+          expiraEm: _data(u.expiraEm),
+          feitaPor: u.feitaPor,
+          desfeita: u.desfeita,
+          podeDesfazer: u.podeDesfazer,
+        ),
+    ];
+  }
+}
+
+/// F5 (plano 47).
+final class DesfazerUniaoDatasource
+    implements Datasource<ResultadoDesfazerUniao, DesfazerUniaoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const DesfazerUniaoDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<ResultadoDesfazerUniao> call(
+    DesfazerUniaoParameters parameters,
+  ) async {
+    final resp = await _client.desfazerUniaoDeContatos(
+      proto.DesfazerUniaoDeContatosRequest(uniaoId: parameters.uniaoId),
+    );
+    return ResultadoDesfazerUniao(
+      camposMantidos: resp.camposMantidos.toList(),
+      conversas: resp.conversas,
+    );
   }
 }

@@ -16,6 +16,7 @@ import 'package:tenant_module/src/features/contatos/data/repositories/contatos_r
 import 'package:tenant_module/src/features/contatos/domain/errors/contatos_errors.dart';
 import 'package:tenant_module/src/features/contatos/domain/model/contato.dart';
 import 'package:tenant_module/src/features/contatos/domain/parameters/contatos_parameters.dart';
+import 'package:tenant_module/src/features/contatos/domain/services/juncao_de_contatos.dart';
 import 'package:tenant_module/src/features/contatos/domain/usecases/contatos_usecases.dart';
 import 'package:tenant_module/src/features/contatos/presentation/controllers/contatos_controllers.dart';
 import 'package:tenant_module/src/features/contatos/presentation/pages/contatos_page.dart';
@@ -30,6 +31,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(proto.ListMyContatosRequest());
+    registerFallbackValue(proto.PreverUniaoDeContatosRequest());
     registerFallbackValue(proto.DefinirIaDoContatoRequest());
     registerFallbackValue(proto.DefinirIaDosContatosEmLoteRequest());
     registerFallbackValue(proto.DefinirListaBrancaDoContatoRequest());
@@ -207,6 +209,75 @@ void main() {
       await tester.pump();
     }
 
+    /// F5 (plano 47).
+    void registrarJuncao() => getIt.registerSingleton<JuncaoDeContatos>(
+      JuncaoDeContatos(
+        prever: PreverUniaoUsecase(
+          repository: PreverUniaoRepository(
+            datasource: PreverUniaoDatasource(client: client),
+          ),
+        ),
+        juntar: JuntarContatosUsecase(
+          repository: JuntarContatosRepository(
+            datasource: JuntarContatosDatasource(client: client),
+          ),
+        ),
+        listar: ListarUnioesUsecase(
+          repository: ListarUnioesRepository(
+            datasource: ListarUnioesDatasource(client: client),
+          ),
+        ),
+        desfazer: DesfazerUniaoUsecase(
+          repository: DesfazerUniaoRepository(
+            datasource: DesfazerUniaoDatasource(client: client),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('F5: marcar dois contatos abre a prévia da junção', (
+      tester,
+    ) async {
+      responde([
+        pb(nome: 'Ana', telefone: '5511999998888'),
+        pb(id: 2, nome: 'Ana Trabalho', telefone: '5511777776666'),
+      ]);
+      when(
+        () => client.preverUniaoDeContatos(any()),
+      ).thenAnswer((_) => respostaGrpc(proto.PreverUniaoDeContatosResponse()));
+      registrar(escopos: ['clientes:write', 'operacional:admin']);
+      registrarJuncao();
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('juntar-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('faixa-juntar')), findsOneWidget);
+      verifyNever(() => client.preverUniaoDeContatos(any()));
+
+      await tester.tap(find.byKey(const ValueKey('juntar-2')));
+      await tester.pumpAndSettle();
+      final pedido =
+          verify(() => client.preverUniaoDeContatos(captureAny()))
+                  .captured
+                  .first
+              as proto.PreverUniaoDeContatosRequest;
+      expect({pedido.principalId, pedido.unidoId}, {1, 2});
+    });
+
+    testWidgets('F5: sem operacional:admin a junção não aparece', (
+      tester,
+    ) async {
+      responde([pb(nome: 'Ana', telefone: '5511999998888')]);
+      registrar(escopos: ['clientes:write']);
+      registrarJuncao();
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('juntar-1')), findsNothing);
+      expect(find.byKey(const ValueKey('juncoes')), findsNothing);
+    });
+
     testWidgets('lista os contatos', (tester) async {
       responde([
         pb(nome: 'Maria Silva', telefone: '5511999998888'),
@@ -277,9 +348,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       // Uma na montagem e uma pela foto vencida; a segunda falha (URL nova
       // que também não abre) fica nas iniciais.
       expect(enviados, hasLength(2));
@@ -313,9 +384,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final enviado =
-            verify(
-                  () => client.definirIaDoContato(captureAny()),
-                ).captured.single
+            verify(() => client.definirIaDoContato(captureAny()))
+                    .captured
+                    .single
                 as proto.DefinirIaDoContatoRequest;
         expect(enviado.id, 1);
         expect(enviado.habilitado, isFalse);
@@ -731,9 +802,9 @@ void main() {
         await tester.pumpAndSettle();
 
         final pedido =
-            verify(
-                  () => client.definirIaDosContatosEmLote(captureAny()),
-                ).captured.first
+            verify(() => client.definirIaDosContatosEmLote(captureAny()))
+                    .captured
+                    .first
                 as proto.DefinirIaDosContatosEmLoteRequest;
         expect(pedido.busca, 'maria');
       });
@@ -847,9 +918,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       // Uma na montagem, uma da busca — o 'mar' intermediário foi descartado.
       expect(enviados, hasLength(2));
       expect(enviados.last.busca, 'maria');
@@ -992,9 +1063,9 @@ void main() {
       await tester.tap(find.byTooltip('Recarregar'));
       await tester.pumpAndSettle();
 
-      final enviados = verify(
-        () => client.listMyContatos(captureAny()),
-      ).captured.cast<proto.ListMyContatosRequest>();
+      final enviados = verify(() => client.listMyContatos(captureAny()))
+          .captured
+          .cast<proto.ListMyContatosRequest>();
       expect(enviados.last.busca, 'maria');
     });
 
