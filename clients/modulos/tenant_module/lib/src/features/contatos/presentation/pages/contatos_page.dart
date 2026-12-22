@@ -54,6 +54,9 @@ class _ContatosPageState extends State<ContatosPage> {
   /// F5 (plano 47) — a junção, para `operacional:admin`; `null` = não oferece.
   JuncaoDeContatos? _juncao;
 
+  /// O servidor devolve no máximo estes pares por vez.
+  static const _tetoDeDuplicados = 50;
+
   /// F5c — quantos pares parecem ser a mesma pessoa.
   int _duplicados = 0;
 
@@ -316,8 +319,9 @@ class _ContatosPageState extends State<ContatosPage> {
                 key: const ValueKey('faixa-duplicados'),
                 icone: Icons.people_outline,
                 texto:
-                    'Possíveis duplicados: $_duplicados. Confira se são a '
-                    'mesma pessoa antes de juntar.',
+                    'Possíveis duplicados: '
+                    '${_duplicados < _tetoDeDuplicados ? _duplicados : '$_tetoDeDuplicados ou mais'}. '
+                    'Confira se são a mesma pessoa antes de juntar.',
                 aoRevisar: () => _revisarDuplicados(juncao),
               ),
               const SizedBox(height: AppSpacing.md),

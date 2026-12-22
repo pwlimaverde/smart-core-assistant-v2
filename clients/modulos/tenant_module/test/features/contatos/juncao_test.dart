@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:api_client/api_client.dart' as proto;
 import 'package:api_client/testing.dart';
 import 'package:fixnum/fixnum.dart';
@@ -137,6 +139,27 @@ void main() {
     expect(enviado.resumo, 'r-2-1');
     expect(juntou(), isTrue);
     expect(find.byType(DialogoJuntar), findsNothing);
+  });
+
+  testWidgets('enquanto grava, a janela não fecha', (tester) async {
+    respondePrevia();
+    final lenta = Completer<proto.JuntarContatosResponse>();
+    when(
+      () => client.juntarContatos(any()),
+    ).thenAnswer((_) => FakeResponseFuture(lenta.future));
+    final juntou = await abrirPrevia(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmar-juncao')));
+    await tester.pump();
+    await tester.tap(find.text('Cancelar'));
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Juntar contatos'), findsOneWidget);
+
+    lenta.complete(proto.JuntarContatosResponse(uniaoId: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Juntar contatos'), findsNothing);
+    expect(juntou(), isTrue);
   });
 
   testWidgets('trocar quem fica refaz a prévia e zera as escolhas', (

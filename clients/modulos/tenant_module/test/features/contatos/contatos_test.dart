@@ -250,6 +250,20 @@ void main() {
       expect(find.byKey(const ValueKey('duplicado-1-2')), findsOneWidget);
     });
 
+    testWidgets('F5: no teto do servidor, a faixa diz "ou mais"', (
+      tester,
+    ) async {
+      responde([pb(nome: 'Ana', telefone: '5511999998888')]);
+      registrar(escopos: ['clientes:write', 'operacional:admin']);
+      registrarJuncao(
+        duplicados: List.filled(50, proto.SugestaoDeUniao()),
+      );
+      await montar(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('50 ou mais'), findsOneWidget);
+    });
+
     testWidgets('F5: marcar dois contatos abre a prévia da junção', (
       tester,
     ) async {
