@@ -139,7 +139,7 @@ class _Selo extends StatelessWidget {
         context.colors.success,
         Icons.check_circle_outline,
       ),
-      SituacaoVoucher.agendado => (Colors.blueGrey, Icons.schedule),
+      SituacaoVoucher.agendado => (context.colors.info, Icons.schedule),
       SituacaoVoucher.esgotado => (
         context.colors.warning,
         Icons.hourglass_disabled,

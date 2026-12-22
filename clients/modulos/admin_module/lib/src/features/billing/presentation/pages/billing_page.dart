@@ -194,21 +194,19 @@ class _BillingPageState extends State<BillingPage>
                                       ),
                                       decoration: BoxDecoration(
                                         color: plan.active
-                                            ? Colors.green.withValues(
+                                            ? context.colors.success.withValues(
                                                 alpha: isDark ? 0.2 : 0.1,
                                               )
-                                            : Colors.red.withValues(
+                                            : context.colors.danger.withValues(
                                                 alpha: isDark ? 0.2 : 0.1,
                                               ),
                                         borderRadius: BorderRadius.circular(4),
                                         border: Border.all(
                                           color: plan.active
-                                              ? Colors.green.withValues(
-                                                  alpha: 0.5,
-                                                )
-                                              : Colors.red.withValues(
-                                                  alpha: 0.5,
-                                                ),
+                                              ? context.colors.success
+                                                    .withValues(alpha: 0.5)
+                                              : context.colors.danger
+                                                    .withValues(alpha: 0.5),
                                         ),
                                       ),
                                       child: Text(
@@ -370,8 +368,12 @@ class _BillingPageState extends State<BillingPage>
                                     ),
                                     decoration: BoxDecoration(
                                       color: sub.status == 'active'
-                                          ? Colors.green.withValues(alpha: 0.1)
-                                          : Colors.amber.withValues(alpha: 0.1),
+                                          ? context.colors.success.withValues(
+                                              alpha: 0.1,
+                                            )
+                                          : context.colors.warning.withValues(
+                                              alpha: 0.1,
+                                            ),
                                       borderRadius: BorderRadius.circular(4),
                                       border: Border.all(
                                         color: sub.status == 'active'

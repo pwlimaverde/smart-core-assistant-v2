@@ -187,8 +187,8 @@ class _EvolutionPageState extends State<EvolutionPage> {
                         ),
                         decoration: BoxDecoration(
                           color: tenant.active
-                              ? Colors.green.withValues(alpha: 0.1)
-                              : Colors.red.withValues(alpha: 0.1),
+                              ? context.colors.success.withValues(alpha: 0.1)
+                              : context.colors.danger.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
@@ -210,13 +210,13 @@ class _EvolutionPageState extends State<EvolutionPage> {
                         children: [
                           ElevatedButton.icon(
                             icon: isLoading
-                                ? const SizedBox(
+                                ? SizedBox(
                                     width: 14,
                                     height: 14,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        Colors.white,
+                                        Theme.of(context).colorScheme.onPrimary,
                                       ),
                                     ),
                                   )
