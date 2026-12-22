@@ -117,6 +117,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.text, '😀 adesivo ok');
       expect(mudancas, 1, reason: 'conta como digitação');
+
+      // Verificação que não voltou: os trechos são do texto anterior.
+      await tester.enterText(find.byType(TextField), '😀 adezivo ok');
+      await tester.pumpAndSettle();
+      responder((_) => null);
+      await tester.enterText(find.byType(TextField), 'ok 😀 adezivo');
+      await tester.pumpAndSettle();
+      await clicarEm(7);
+      expect(find.text('adesivo'), findsNothing);
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );

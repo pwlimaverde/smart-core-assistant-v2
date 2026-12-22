@@ -68,12 +68,14 @@ final class OrtografiaDoCampo {
     final posicao = clique == null
         ? campo.textEditingValue.selection.extentOffset
         : campo.renderEditable.getPositionForPoint(clique).offset;
-    final erro = campo.findSuggestionSpanAtCursorIndex(posicao);
-    // A verificação chega depois da tecla: o trecho pode ser de um texto que já
-    // encolheu.
-    if (erro == null || erro.range.end > campo.textEditingValue.text.length) {
+    // A verificação chega depois da tecla: trecho de um texto anterior trocaria
+    // a palavra errada.
+    if (campo.spellCheckResults?.spellCheckedText !=
+        campo.textEditingValue.text) {
       return const [];
     }
+    final erro = campo.findSuggestionSpanAtCursorIndex(posicao);
+    if (erro == null) return const [];
     return [
       for (final correcao in erro.suggestions.take(maximoDeCorrecoes))
         ContextMenuButtonItem(
