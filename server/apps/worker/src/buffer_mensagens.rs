@@ -278,8 +278,9 @@ return itens
 /// Drena a janela do contato: devolve tudo que foi acumulado e libera a chave do
 /// timer para a próxima rajada.
 ///
-/// Devolve lista vazia quando não há Redis ou o drain falha — o chamador trata
-/// isso como "nada a agregar" e segue com o que tiver em mãos.
+/// `None` quando não há Redis ou o drain falha: o chamador responde só à mensagem
+/// que abriu a janela. Lista vazia é outra coisa — a leitura funcionou e outra
+/// drenagem já levou a rajada, então responder de novo duplicaria a resposta.
 ///
 /// P1.1-B — span `buffer.janela` (`qtd_eventos`, `motivo_flush = timer|vazio`)
 /// e contador `smartcore_buffer_flush_total{motivo}`. `skip_all`: o `sender` é
@@ -297,11 +298,11 @@ pub(crate) async fn drenar(
     conn: Option<&ConnectionManager>,
     tenant: Uuid,
     sender: &str,
-) -> Vec<MensagemBufferizada> {
+) -> Option<Vec<MensagemBufferizada>> {
     let span = tracing::Span::current();
     let Some(conn) = conn else {
         registrar_flush(&span, 0);
-        return Vec::new();
+        return None;
     };
     let mut conn = conn.clone();
 
@@ -315,7 +316,7 @@ pub(crate) async fn drenar(
         Err(e) => {
             tracing::warn!("falha ao drenar buffer de agregação: {e}");
             registrar_flush(&span, 0);
-            return Vec::new();
+            return None;
         }
     };
 
@@ -324,7 +325,7 @@ pub(crate) async fn drenar(
         .filter_map(|b| serde_json::from_str::<MensagemBufferizada>(b).ok())
         .collect();
     registrar_flush(&span, rajada.len());
-    rajada
+    Some(rajada)
 }
 
 /// P1.1-B — registra o desfecho da drenagem no span e na métrica.
@@ -437,9 +438,11 @@ mod tests {
         )
         .await;
         assert_eq!(r, Enfileiramento::Indisponivel);
+        // `None`, e não lista vazia: é o que faz o worker responder à mensagem
+        // que abriu a janela em vez de calar.
         assert!(drenar(None, Uuid::new_v4(), "5511999998888")
             .await
-            .is_empty());
+            .is_none());
     }
 
     #[test]

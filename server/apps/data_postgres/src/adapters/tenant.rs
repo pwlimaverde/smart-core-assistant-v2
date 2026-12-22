@@ -192,7 +192,7 @@ impl TenantStore for PgTenantStore {
         }))
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, email = %email))]
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id))]
     async fn criar_convite(
         &self,
         ctx: &RequestContext,

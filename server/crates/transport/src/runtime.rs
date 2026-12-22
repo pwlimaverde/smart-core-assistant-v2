@@ -602,6 +602,18 @@ fn span_do_rpc(env: &Envelope) -> tracing::Span {
     span
 }
 
+/// Quantas vezes o limiar do log de lentidão um método pode levar.
+///
+/// Estes passam pela internet (R2 e WhatsApp) e levam 0,6 a 1 s num dia normal. Com
+/// o limiar dos demais, eram 1.019 dos 1.637 avisos da dev em 30 dias, e
+/// escondiam os que pedem ação. A métrica de duração segue medindo todos.
+fn folga_do_metodo(metodo: &str) -> f64 {
+    match metodo {
+        "PutFile" | "DownloadWhatsappMedia" | "BaixarFotoDoContato" => 6.0,
+        _ => 1.0,
+    }
+}
+
 /// Carrier só com o `traceparent`, para o propagador W3C.
 struct TraceparentDoEnvelope<'a>(&'a str);
 
@@ -747,7 +759,8 @@ where
                     let limiar = std::env::var("SMARTCORE_SLOW_REQUEST_MS")
                         .ok()
                         .and_then(|s| s.parse().ok())
-                        .unwrap_or(500.0_f64);
+                        .unwrap_or(500.0_f64)
+                        * folga_do_metodo(&method);
                     if dur_ms > limiar {
                         tracing::warn!(
                             target: "slowlog",
@@ -883,6 +896,12 @@ pub async fn conectar_cliente(svc_name: &str) -> anyhow::Result<MuxClient> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn so_metodo_que_passa_pela_internet_tem_folga_no_log_de_lentidao() {
+        assert_eq!(folga_do_metodo("PutFile"), 6.0);
+        assert_eq!(folga_do_metodo("ListarMidiasExpiradas"), 1.0);
+    }
 
     #[test]
     fn parses_unix_domain_socket_endpoint_correctly() {

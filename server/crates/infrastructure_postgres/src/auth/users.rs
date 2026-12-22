@@ -120,12 +120,8 @@ pub struct PostgresAuthUserRepository;
 
 #[async_trait]
 impl AuthUserRepository for PostgresAuthUserRepository {
-    // `password_hash` é material de credencial: omitido do span.
-    #[tracing::instrument(
-        skip(self, pool, password_hash),
-        fields(username = %username, email = %email, is_superuser),
-        err
-    )]
+    // `password_hash` é credencial, e usuário e e-mail são dado pessoal: fora do span.
+    #[tracing::instrument(skip_all, fields(is_superuser), err)]
     async fn criar(
         &self,
         pool: &PgPool,
@@ -165,7 +161,7 @@ impl AuthUserRepository for PostgresAuthUserRepository {
         Ok(row)
     }
 
-    #[tracing::instrument(level = "debug", skip(self, pool), fields(username = %username), err)]
+    #[tracing::instrument(level = "debug", skip_all, err)]
     async fn buscar_por_username(
         &self,
         pool: &PgPool,
@@ -183,7 +179,7 @@ impl AuthUserRepository for PostgresAuthUserRepository {
         Ok(row)
     }
 
-    #[tracing::instrument(level = "debug", skip(self, pool), fields(email = %email), err)]
+    #[tracing::instrument(level = "debug", skip_all, err)]
     async fn buscar_por_email(
         &self,
         pool: &PgPool,
