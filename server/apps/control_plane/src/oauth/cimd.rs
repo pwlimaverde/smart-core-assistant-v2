@@ -178,7 +178,7 @@ pub async fn buscar(
 
     validar_destino(&url)?;
 
-    let resposta = cliente_http
+    let mut resposta = cliente_http
         .get(url.clone())
         .header(reqwest::header::ACCEPT, "application/json")
         .timeout(TIMEOUT)
@@ -190,15 +190,20 @@ pub async fn buscar(
         return Err(CimdErro::FalhaDeRede);
     }
 
-    // Lê com teto: `bytes()` sozinho aceitaria um corpo arbitrariamente grande.
+    // Lê com teto, pedaço a pedaço: sem `Content-Length` (resposta em pedaços),
+    // `bytes()` traria o corpo inteiro para a memória antes de medir, e esta
+    // busca parte de uma rota pública com URL escolhida por quem chama.
     if let Some(tamanho) = resposta.content_length() {
         if tamanho as usize > MAX_CORPO_BYTES {
             return Err(CimdErro::DocumentoInvalido);
         }
     }
-    let corpo = resposta.bytes().await.map_err(|_| CimdErro::FalhaDeRede)?;
-    if corpo.len() > MAX_CORPO_BYTES {
-        return Err(CimdErro::DocumentoInvalido);
+    let mut corpo: Vec<u8> = Vec::new();
+    while let Some(pedaco) = resposta.chunk().await.map_err(|_| CimdErro::FalhaDeRede)? {
+        if corpo.len() + pedaco.len() > MAX_CORPO_BYTES {
+            return Err(CimdErro::DocumentoInvalido);
+        }
+        corpo.extend_from_slice(&pedaco);
     }
 
     let mut metadata: ClientMetadata =
@@ -276,7 +281,7 @@ pub fn somente_localhost(metadata: &ClientMetadata) -> bool {
             .ok()
             .and_then(|u| {
                 u.host_str()
-                    .map(|h| matches!(h, "localhost" | "127.0.0.1" | "::1"))
+                    .map(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"))
             })
             .unwrap_or(false)
     })
@@ -568,6 +573,11 @@ mod tests {
         assert!(somente_localhost(&doc(
             "https://x/y",
             &["http://localhost:1/cb"]
+        )));
+        // O `url` devolve o IPv6 com colchetes; sem eles na lista, o aviso sumia.
+        assert!(somente_localhost(&doc(
+            "https://x/y",
+            &["http://[::1]:1/cb"]
         )));
         assert!(!somente_localhost(&doc(
             "https://x/y",
