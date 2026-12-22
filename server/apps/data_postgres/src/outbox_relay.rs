@@ -1,6 +1,10 @@
 //! Relay de Outbox: escuta notificações do banco via LISTEN/NOTIFY e publica
 //! os eventos pendentes no Redis Streams para replicação assíncrona.
 //!
+//! Evento com `disponivel_em` no futuro (encaminhamento de mídia) espera a hora:
+//! além do NOTIFY, um despertador drena a cada segundo. Ele também recupera
+//! notificação perdida numa queda do listener.
+//!
 //! A lógica de drenagem depende da port [`OutboxStore`] (DIP): os acessos ao
 //! datastore (busca de pendentes, marcação de publicados) e ao barramento ficam
 //! no adapter [`PgOutboxStore`], tornando `drenar` testável com mock, sem banco.
@@ -11,6 +15,12 @@ use redis::aio::ConnectionManager;
 use sqlx::{postgres::PgListener, PgPool};
 use std::time::Duration;
 use uuid::Uuid;
+
+/// Período do despertador que publica os eventos agendados.
+const PERIODO_DESPERTADOR: Duration = Duration::from_secs(1);
+/// Espera do despertador depois de uma falha, para não inundar o log com o
+/// mesmo erro a cada segundo enquanto o banco estiver fora.
+const ESPERA_APOS_FALHA: Duration = Duration::from_secs(10);
 
 /// Evento pendente lido da tabela `outbox`.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -27,7 +37,8 @@ pub struct OutboxEvent {
 #[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait OutboxStore: Send + Sync {
-    /// Busca até `limit` eventos ainda não publicados, mais antigos primeiro.
+    /// Busca até `limit` eventos ainda não publicados e já na hora de sair, mais
+    /// antigos primeiro.
     async fn fetch_pending(&self, limit: i64) -> anyhow::Result<Vec<OutboxEvent>>;
 
     /// Publica um envelope de evento no barramento (Redis Streams).
@@ -60,6 +71,7 @@ impl OutboxStore for PgOutboxStore {
             r#"SELECT id, tenant_id, event_type, payload, traceparent, occurred_at
                FROM outbox
                WHERE published_at IS NULL
+                 AND (disponivel_em IS NULL OR disponivel_em <= NOW())
                ORDER BY occurred_at ASC
                LIMIT $1"#,
         )
@@ -169,35 +181,75 @@ async fn drenar(store: &dyn OutboxStore) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Drena segurando a trava, para que duas drenagens nunca leiam os mesmos eventos.
+async fn drenar_exclusivo(
+    trava: &tokio::sync::Mutex<()>,
+    store: &dyn OutboxStore,
+) -> anyhow::Result<()> {
+    let _exclusiva = trava.lock().await;
+    drenar(store).await
+}
+
 /// Relay que consome a tabela `outbox` do Postgres e envia para o Redis Streams.
 pub struct OutboxRelay {
     pool: PgPool,
     store: PgOutboxStore,
+    /// Uma drenagem por vez: o NOTIFY e o despertador leem a mesma fila, e duas
+    /// leituras simultâneas publicariam o mesmo evento duas vezes.
+    drenagem: tokio::sync::Mutex<()>,
 }
 
 impl OutboxRelay {
     /// Cria uma nova instância do OutboxRelay.
     pub fn new(pool: PgPool, redis_conn: ConnectionManager) -> Self {
         let store = PgOutboxStore::new(pool.clone(), redis_conn);
-        Self { pool, store }
+        Self {
+            pool,
+            store,
+            drenagem: tokio::sync::Mutex::new(()),
+        }
     }
 
-    /// Loop principal de execução do relay.
+    async fn drenar_com_trava(&self) -> anyhow::Result<()> {
+        drenar_exclusivo(&self.drenagem, &self.store).await
+    }
+
+    /// Executa o listener e o despertador juntos; a falha de qualquer um encerra
+    /// o relay, e o supervisor sobe os dois de novo.
     pub async fn run(&self) -> anyhow::Result<()> {
+        tokio::try_join!(self.escutar(), self.despertar())?;
+        Ok(())
+    }
+
+    /// Publica os eventos agendados cuja hora chegou.
+    async fn despertar(&self) -> anyhow::Result<()> {
+        let mut relogio = tokio::time::interval(PERIODO_DESPERTADOR);
+        relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            relogio.tick().await;
+            if let Err(e) = self.drenar_com_trava().await {
+                tracing::error!("Erro ao drenar outbox pelo despertador: {:?}", e);
+                tokio::time::sleep(ESPERA_APOS_FALHA).await;
+            }
+        }
+    }
+
+    /// Drena a cada notificação do banco.
+    async fn escutar(&self) -> anyhow::Result<()> {
         let mut listener = PgListener::connect_with(&self.pool).await?;
         listener.listen("outbox_new").await?;
 
         tracing::info!("Outbox Relay iniciado e escutando canal 'outbox_new' no Postgres.");
 
         // Drenagem inicial ao subir para processar pendências anteriores
-        if let Err(e) = drenar(&self.store).await {
+        if let Err(e) = self.drenar_com_trava().await {
             tracing::error!("Erro na drenagem inicial do outbox: {:?}", e);
         }
 
         loop {
             match listener.recv().await {
                 Ok(_) => {
-                    if let Err(e) = drenar(&self.store).await {
+                    if let Err(e) = self.drenar_com_trava().await {
                         tracing::error!("Erro ao drenar outbox após notificação: {:?}", e);
                     }
                 }
@@ -327,5 +379,127 @@ mod tests {
 
         // Assert
         assert!(res.is_ok());
+    }
+
+    /// Fila em memória com a mesma semântica do banco: o evento sai de "pendente"
+    /// só ao ser marcado. A pausa na publicação abre a janela da corrida.
+    #[derive(Default)]
+    struct FilaLenta {
+        pendentes: std::sync::Mutex<Vec<OutboxEvent>>,
+        publicados: std::sync::Mutex<Vec<Uuid>>,
+    }
+
+    #[async_trait]
+    impl OutboxStore for FilaLenta {
+        async fn fetch_pending(&self, _limit: i64) -> anyhow::Result<Vec<OutboxEvent>> {
+            Ok(self.pendentes.lock().unwrap().clone())
+        }
+        async fn publish_event(
+            &self,
+            envelope: &contracts::TenantEnvelope<serde_json::Value>,
+        ) -> anyhow::Result<()> {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            self.publicados.lock().unwrap().push(envelope.event_id);
+            Ok(())
+        }
+        async fn mark_published(&self, ids: &[Uuid]) -> anyhow::Result<()> {
+            self.pendentes
+                .lock()
+                .unwrap()
+                .retain(|e| !ids.contains(&e.id));
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn duas_drenagens_simultaneas_nao_publicam_em_dobro() {
+        let id = Uuid::now_v7();
+        let fila = FilaLenta::default();
+        fila.pendentes.lock().unwrap().push(OutboxEvent {
+            id,
+            tenant_id: Uuid::nil(),
+            event_type: "message.persisted".to_string(),
+            payload: b"{}".to_vec(),
+            traceparent: String::new(),
+            occurred_at: Utc::now(),
+        });
+        let trava = tokio::sync::Mutex::new(());
+
+        let (a, b) = tokio::join!(
+            drenar_exclusivo(&trava, &fila),
+            drenar_exclusivo(&trava, &fila)
+        );
+
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(*fila.publicados.lock().unwrap(), vec![id]);
+    }
+
+    /// Contra o banco: o evento agendado para o futuro não aparece para o relay,
+    /// o que já chegou na hora e o sem agendamento aparecem.
+    #[tokio::test]
+    async fn evento_agendado_so_fica_pendente_na_hora() {
+        test_support::ensure_tunnel();
+        let pool = PgPool::connect(
+            &std::env::var("DATABASE_ADMIN_URL").expect("DATABASE_ADMIN_URL ausente"),
+        )
+        .await
+        .expect("banco de teste");
+        infrastructure_postgres::inicializar_banco_dados(&pool)
+            .await
+            .expect("migrations");
+        let bus_url = std::env::var("REDIS_BUS_URL")
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .expect("REDIS_BUS_URL ausente");
+        let redis = ConnectionManager::new(redis::Client::open(bus_url).expect("cliente redis"))
+            .await
+            .expect("redis de teste");
+
+        sqlx::query(
+            "INSERT INTO auth_user (id, username, email, is_active, is_staff, is_superuser) \
+             VALUES (1, 'test_admin', 'test@test.com', true, false, false) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .execute(&pool)
+        .await
+        .expect("dono do tenant");
+        let tenant_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO tenants_tenant (name, slug, api_key, owner_id) \
+             VALUES ('Relay', $1, $1, 1) RETURNING id",
+        )
+        .bind(format!("relay-{}", Uuid::new_v4()))
+        .fetch_one(&pool)
+        .await
+        .expect("tenant");
+        let mut ids = Vec::new();
+        for atraso in [None, Some(-1.0_f64), Some(60.0)] {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO outbox (tenant_id, event_type, payload, disponivel_em) \
+                 VALUES ($1, 'relay.teste', '{}'::bytea, NOW() + make_interval(secs => $2)) \
+                 RETURNING id",
+            )
+            .bind(tenant_id)
+            .bind(atraso)
+            .fetch_one(&pool)
+            .await
+            .expect("evento");
+            ids.push(id);
+        }
+
+        let pendentes: Vec<Uuid> = PgOutboxStore::new(pool.clone(), redis)
+            .fetch_pending(100_000)
+            .await
+            .expect("pendentes")
+            .into_iter()
+            .filter(|e| e.tenant_id == tenant_id)
+            .map(|e| e.id)
+            .collect();
+
+        sqlx::query("DELETE FROM tenants_tenant WHERE id = $1")
+            .bind(tenant_id)
+            .execute(&pool)
+            .await
+            .expect("limpeza");
+        assert_eq!(pendentes.len(), 2);
+        assert!(pendentes.contains(&ids[0]) && pendentes.contains(&ids[1]));
     }
 }
