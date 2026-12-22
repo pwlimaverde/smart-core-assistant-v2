@@ -1161,6 +1161,71 @@ fn intents_do_catalogo(v: &serde_json::Value) -> Vec<ia_client::client::IntentDe
         .unwrap_or_default()
 }
 
+/// F0 (plano 47) — o corpo do `UpdateContato`, só com o que veio na mensagem.
+///
+/// No `data_postgres` campo ausente é "não mexe" e campo vazio é "apaga". Por
+/// isso o que a tela não informou não viaja: repassar vazio apagava cargo,
+/// segmento e observações de quem só corrigiu o nome. Telefone é a exceção:
+/// vazio nunca apaga o número, também significa "não mexe".
+fn payload_da_edicao_do_contato(req: &UpdateMyContatoRequest) -> serde_json::Value {
+    let mut payload = serde_json::json!({ "id": req.id });
+    for (chave, valor) in [
+        ("nome_contato", &req.nome_contato),
+        ("email", &req.email),
+        ("cargo", &req.cargo),
+        ("segmento", &req.segmento),
+        ("observacoes", &req.observacoes),
+    ] {
+        if let Some(texto) = valor {
+            payload[chave] = serde_json::Value::String(texto.clone());
+        }
+    }
+    if !req.telefone.trim().is_empty() {
+        payload["telefone"] = serde_json::Value::String(req.telefone.clone());
+    }
+    payload
+}
+
+#[cfg(test)]
+mod tests_edicao_de_contato {
+    use super::{payload_da_edicao_do_contato, UpdateMyContatoRequest};
+
+    #[test]
+    fn campo_que_a_tela_nao_mandou_nao_viaja() {
+        // A mensagem do app já instalado: só nome e e-mail.
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            nome_contato: Some("Ana".into()),
+            email: Some(String::new()),
+            ..Default::default()
+        });
+        assert_eq!(
+            p,
+            serde_json::json!({ "id": 7, "nome_contato": "Ana", "email": "" })
+        );
+    }
+
+    #[test]
+    fn campo_em_branco_de_proposito_viaja_para_limpar() {
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            observacoes: Some(String::new()),
+            ..Default::default()
+        });
+        assert_eq!(p, serde_json::json!({ "id": 7, "observacoes": "" }));
+    }
+
+    #[test]
+    fn telefone_vazio_nunca_apaga_o_numero() {
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            telefone: "  ".into(),
+            ..Default::default()
+        });
+        assert_eq!(p, serde_json::json!({ "id": 7 }));
+    }
+}
+
 #[cfg(test)]
 mod tests_transferencia {
     use super::*;
@@ -6715,21 +6780,7 @@ impl AdminService for AdminFacade {
         &self,
         req: Request<UpdateMyContatoRequest>,
     ) -> Result<Response<SimpleOkResponse>, Status> {
-        let inner = req.get_ref().clone();
-        // Telefone vazio não viaja: no `data_postgres` campo ausente é "não
-        // mexe", e mandar string vazia pediria para apagar o número.
-        let mut payload = serde_json::json!({
-            "id": inner.id,
-            "nome_contato": inner.nome_contato,
-            "email": inner.email,
-            "cargo": inner.cargo,
-            "segmento": inner.segmento,
-            "observacoes": inner.observacoes,
-        });
-        if !inner.telefone.trim().is_empty() {
-            payload["telefone"] = serde_json::Value::String(inner.telefone.clone());
-        }
-
+        let payload = payload_da_edicao_do_contato(req.get_ref());
         self.encaminhar_tenant(&req, &self.deps.pg, "UpdateContato", payload)
             .await?;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))

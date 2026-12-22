@@ -2243,11 +2243,13 @@ message MyContatoResponse {
 
 message UpdateMyContatoRequest {
   int32 id = 1;
-  string nome_contato = 2;
-  string email = 3;
-  string cargo = 5;
-  string segmento = 6;
-  string observacoes = 7;
+  // `optional` (plano 47, F0): campo ausente e "nao mexe", vazio e "apaga".
+  // Sem isso, a tela que nao conhece um campo o apagava ao salvar.
+  optional string nome_contato = 2;
+  optional string email = 3;
+  optional string cargo = 5;
+  optional string segmento = 6;
+  optional string observacoes = 7;
   // Vazio = nao mexe. So e aceito enquanto o contato nao tem conversa: o
   // historico esta amarrado ao numero, e troca-lo passaria as mensagens de
   // uma pessoa para outra.

@@ -727,6 +727,34 @@ async def test_update_atendente_nao_zera_o_fluxo():
     assert req.nome == "Paulo"
 
 
+async def test_update_contato_so_manda_o_que_foi_informado():
+    servidor, cliente, _ = _montar()
+    with como(ADMIN):
+        await servidor.funcoes["update_contato"](contato_id=5, nome="Ana")
+    _, req, _ = cliente.chamadas[-1]
+    assert req.nome_contato == "Ana"
+    # Omitido não viaja (presença, não valor): no servidor, ausente = não mexe.
+    for campo in ("email", "cargo", "segmento", "observacoes"):
+        assert not req.HasField(campo)
+    assert req.telefone == ""
+
+
+async def test_update_contato_texto_vazio_apaga_o_campo():
+    servidor, cliente, _ = _montar()
+    with como(ADMIN):
+        await servidor.funcoes["update_contato"](contato_id=5, observacoes="")
+    _, req, _ = cliente.chamadas[-1]
+    assert req.HasField("observacoes")
+    assert req.observacoes == ""
+    assert not req.HasField("nome_contato")
+
+
+async def test_update_contato_sem_campo_e_recusado():
+    servidor, _, _ = _montar()
+    with como(ADMIN), pytest.raises(ToolError):
+        await servidor.funcoes["update_contato"](contato_id=5)
+
+
 def test_tipos_de_entidade_aceitam_objeto_texto_e_formato_da_v1():
     normalizar = configuracao_tenant.normalizar_tipos_de_entidade
     assert json.loads(normalizar({"cidade": "onde mora"})) == {"cidade": "onde mora"}

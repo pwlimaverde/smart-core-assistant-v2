@@ -78,23 +78,57 @@ def registrar(mcp, registro: Registro, executor: Executor, teto: int = 50) -> No
     )
     async def update_contato(
         contato_id: Annotated[int, Field(description="Id, de `list_contatos`.")],
-        nome: Annotated[str, Field(description="Nome (envie o atual para manter).")],
-        telefone: Annotated[str, Field(description="Telefone (envie o atual).")],
-        email: Annotated[str, Field(default="", description="E-mail.")] = "",
+        nome: Annotated[str | None, Field(default=None, description="Nome.")] = None,
+        telefone: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="Telefone com DDI e DDD. Contato com conversa não troca.",
+            ),
+        ] = None,
+        email: Annotated[
+            str | None, Field(default=None, description="E-mail; '' apaga.")
+        ] = None,
+        cargo: Annotated[
+            str | None, Field(default=None, description="Cargo; '' apaga.")
+        ] = None,
+        segmento: Annotated[
+            str | None, Field(default=None, description="Segmento; '' apaga.")
+        ] = None,
+        observacoes: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description=(
+                    "Observações; '' apaga. Não registre dado sensível (saúde,"
+                    " religião, opinião política)."
+                ),
+            ),
+        ] = None,
         dry_run: Annotated[bool, DRY_RUN] = False,
     ) -> str:
-        """Corrige nome, telefone ou e-mail de um contato. Todos os campos são
-        gravados: leia o contato antes e reenvie o que não muda."""
+        """Corrige o cadastro de um contato. Só os campos informados mudam: o que
+        você omitir fica como está, e texto vazio apaga o campo."""
         tool = registro.exigir("update_contato")
+        # Campo omitido não vai na mensagem: no contrato, ausente é "não mexe".
+        campos = {
+            "nome_contato": nome,
+            "telefone": telefone,
+            "email": email,
+            "cargo": cargo,
+            "segmento": segmento,
+            "observacoes": observacoes,
+        }
+        informados = {k: v for k, v in campos.items() if v is not None}
+        if not informados:
+            raise ToolError("Informe ao menos um campo para alterar.")
         if dry_run:
             executor.registrar_simulacao(tool)
             return resultado_dry_run(tool, "alterar o contato")
         await executor.executar(
             "update_contato",
             "UpdateMyContato",
-            pb.UpdateMyContatoRequest(
-                id=contato_id, nome_contato=nome, email=email, telefone=telefone
-            ),
+            pb.UpdateMyContatoRequest(id=contato_id, **informados),
         )
         return f"Contato {contato_id} atualizado."
 
