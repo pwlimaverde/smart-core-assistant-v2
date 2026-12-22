@@ -9,6 +9,7 @@ import '../../domain/model/resultado_ia_em_lote.dart';
 import '../../domain/model/agenda.dart';
 import '../../domain/model/importacao.dart';
 import '../../domain/model/resultado_lista_branca.dart';
+import '../../domain/model/uniao.dart';
 import '../../domain/parameters/contatos_parameters.dart';
 import '../datasources/contatos_datasources.dart' show NumeroJaCadastrado;
 
@@ -286,4 +287,56 @@ final class ResponderPerguntaAgendaRepository
     StackTrace s,
     ResponderPerguntaAgendaParameters p,
   ) => _traduzir(e, 'responder pergunta da agenda');
+}
+
+final class PreverUniaoRepository
+    extends
+        RepositoryBase<PreviaDaUniao, PreverUniaoParameters, ContatosError> {
+  const PreverUniaoRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, PreverUniaoParameters p) =>
+      _traduzir(e, 'prever junção de contatos');
+}
+
+final class JuntarContatosRepository
+    extends
+        RepositoryBase<
+          ResultadoDaUniao,
+          JuntarContatosParameters,
+          ContatosError
+        > {
+  const JuntarContatosRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, JuntarContatosParameters p) =>
+      _traduzir(e, 'juntar contatos');
+}
+
+final class ListarUnioesRepository
+    extends
+        RepositoryBase<
+          List<UniaoFeita>,
+          ListarUnioesParameters,
+          ContatosError
+        > {
+  const ListarUnioesRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, ListarUnioesParameters p) =>
+      _traduzir(e, 'listar junções de contatos');
+}
+
+final class DesfazerUniaoRepository
+    extends
+        RepositoryBase<
+          ResultadoDesfazerUniao,
+          DesfazerUniaoParameters,
+          ContatosError
+        > {
+  const DesfazerUniaoRepository({required super.datasource});
+
+  @override
+  ContatosError mapError(Object e, StackTrace s, DesfazerUniaoParameters p) =>
+      _traduzir(e, 'desfazer junção de contatos');
 }

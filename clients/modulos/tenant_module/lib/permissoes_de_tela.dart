@@ -61,6 +61,8 @@ const Map<String, List<String>> escoposParaAlterar = {
   // D2 (plano 44) — ImportarContatosDeArquivo: importar contatos de terceiros
   // em massa é do administrador da conexão.
   '/tenant/contatos/importar': ['operacional:admin'],
+  // F5 (plano 47) — juntar e desfazer mexem no histórico de duas pessoas.
+  '/tenant/contatos/juntar': ['operacional:admin'],
   '/tenant/clientes': ['clientes:write'],
   '/tenant/equipe': ['operacional:admin'],
   '/tenant/fluxos': ['kanban:admin'],

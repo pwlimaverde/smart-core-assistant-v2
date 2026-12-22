@@ -13,11 +13,14 @@ import '../../domain/model/agenda.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/services/agenda_do_celular.dart';
 import '../../domain/services/cadastro_de_contato.dart';
+import '../../domain/services/juncao_de_contatos.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
 import '../widgets/dialogo_importacoes.dart';
 import '../widgets/dialogo_importar_arquivo.dart';
+import '../widgets/dialogo_juncoes.dart';
+import '../widgets/dialogo_juntar.dart';
 import '../widgets/dialogo_lista_branca.dart';
 import '../widgets/dialogo_sincronizar_agenda.dart';
 
@@ -47,6 +50,12 @@ class _ContatosPageState extends State<ContatosPage> {
   AgendaDoCelular? _agenda;
   List<ConexaoComAgenda> _conexoes = const [];
 
+  /// F5 (plano 47) — a junção, para `operacional:admin`; `null` = não oferece.
+  JuncaoDeContatos? _juncao;
+
+  /// O primeiro contato marcado; a lista espera a escolha do segundo.
+  Contato? _marcado;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +64,7 @@ class _ContatosPageState extends State<ContatosPage> {
         sessaoPodeAlterar('/tenant/contatos/importar')) {
       _agenda = inject<AgendaDoCelular>();
     }
+    _juncao = juncaoDaSessao();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.carregar();
       unawaited(_carregarConexoes());
@@ -97,6 +107,26 @@ class _ContatosPageState extends State<ContatosPage> {
     );
     if (aplicou) await _controller.carregar();
     await _carregarConexoes();
+  }
+
+  /// F5 — primeiro toque marca o contato; o segundo, em outro, abre a prévia.
+  Future<void> _marcarParaJuntar(Contato contato) async {
+    final juncao = _juncao;
+    final marcado = _marcado;
+    if (juncao == null) return;
+    if (marcado == null || marcado.id == contato.id) {
+      setState(() => _marcado = marcado == null ? contato : null);
+      return;
+    }
+    final juntou = await abrirJuncao(
+      context,
+      juncao,
+      contatoA: marcado.id,
+      contatoB: contato.id,
+    );
+    if (!juntou || !mounted) return;
+    setState(() => _marcado = null);
+    await _controller.carregar();
   }
 
   /// B3 — a faixa "Sincronização pendente — revisar": faz a pergunta (se
@@ -181,6 +211,17 @@ class _ContatosPageState extends State<ContatosPage> {
             onPressed: () => abrirImportacoes(context, _controller),
           ),
         ],
+        if (_juncao case final juncao?)
+          IconButton(
+            key: const ValueKey('juncoes'),
+            icon: const Icon(Icons.call_merge),
+            tooltip: 'Junções',
+            onPressed: () async {
+              if (await abrirJuncoes(context, juncao)) {
+                await _controller.carregar();
+              }
+            },
+          ),
         IconButton(
           icon: const Icon(Icons.refresh),
           tooltip: 'Recarregar',
@@ -250,6 +291,27 @@ class _ContatosPageState extends State<ContatosPage> {
                 border: OutlineInputBorder(),
               ),
             ),
+            if (_marcado case final marcado?)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: Row(
+                  key: const ValueKey('faixa-juntar'),
+                  children: [
+                    const Icon(Icons.merge),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Escolha na lista o outro contato para juntar com '
+                        '${marcado.exibicao}. Pode buscar à vontade.',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _marcado = null),
+                      child: const Text('Cancelar'),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: AppSpacing.lg),
             Expanded(
               child: ViewStateBuilder<ContatosController, List<Contato>>(
@@ -305,6 +367,10 @@ class _ContatosPageState extends State<ContatosPage> {
                               : _LinhaContato(
                                   item: contatos[i],
                                   controller: _controller,
+                                  marcado: _marcado,
+                                  aoJuntar: _juncao == null
+                                      ? null
+                                      : _marcarParaJuntar,
                                 ),
                         ),
                       ),
@@ -371,7 +437,18 @@ class _LinhaContato extends StatelessWidget {
   final Contato item;
   final ContatosController controller;
 
-  const _LinhaContato({required this.item, required this.controller});
+  /// F5 — o contato já marcado para juntar.
+  final Contato? marcado;
+
+  /// `null` = a sessão não pode juntar.
+  final ValueChanged<Contato>? aoJuntar;
+
+  const _LinhaContato({
+    required this.item,
+    required this.controller,
+    this.marcado,
+    this.aoJuntar,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -510,6 +587,20 @@ class _LinhaContato extends StatelessWidget {
                   ? 'Retirar da lista branca'
                   : 'Adicionar à lista branca',
               onPressed: () => abrirListaBranca(context, item, controller),
+            ),
+          if (aoJuntar case final juntar?)
+            IconButton(
+              key: ValueKey('juntar-${item.id}'),
+              icon: Icon(
+                marcado?.id == item.id ? Icons.close : Icons.merge,
+                color: marcado == null ? null : context.colors.accent,
+              ),
+              tooltip: marcado == null
+                  ? 'Juntar com outro contato'
+                  : marcado!.id == item.id
+                  ? 'Desmarcar'
+                  : 'Juntar com este',
+              onPressed: () => juntar(item),
             ),
           if (!sessaoPodeAlterar('/tenant/contatos'))
             IconButton(

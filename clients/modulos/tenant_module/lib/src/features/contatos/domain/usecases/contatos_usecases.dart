@@ -8,6 +8,7 @@ import '../model/resultado_ia_em_lote.dart';
 import '../model/agenda.dart';
 import '../model/importacao.dart';
 import '../model/resultado_lista_branca.dart';
+import '../model/uniao.dart';
 import '../parameters/contatos_parameters.dart';
 
 ContatosError _inesperado(String operacao, Object e, StackTrace s) {
@@ -454,4 +455,108 @@ final class ResponderPerguntaAgendaUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('responder pergunta da agenda', e, s);
+}
+
+/// F5 (plano 47) — prévia da junção.
+final class PreverUniaoUsecase
+    extends
+        UsecaseBaseCallData<
+          PreviaDaUniao,
+          PreviaDaUniao,
+          PreverUniaoParameters,
+          ContatosError
+        > {
+  const PreverUniaoUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    PreviaDaUniao,
+    PreviaDaUniao,
+    PreverUniaoParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('prever junção de contatos', e, s);
+}
+
+/// F5 (plano 47) — juntar dois contatos.
+final class JuntarContatosUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoDaUniao,
+          ResultadoDaUniao,
+          JuntarContatosParameters,
+          ContatosError
+        > {
+  const JuntarContatosUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoDaUniao,
+    ResultadoDaUniao,
+    JuntarContatosParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('juntar contatos', e, s);
+}
+
+/// F5 (plano 47) — as junções recentes.
+final class ListarUnioesUsecase
+    extends
+        UsecaseBaseCallData<
+          List<UniaoFeita>,
+          List<UniaoFeita>,
+          ListarUnioesParameters,
+          ContatosError
+        > {
+  const ListarUnioesUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<UniaoFeita>,
+    List<UniaoFeita>,
+    ListarUnioesParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('listar junções de contatos', e, s);
+}
+
+/// F5 (plano 47) — desfazer uma junção.
+final class DesfazerUniaoUsecase
+    extends
+        UsecaseBaseCallData<
+          ResultadoDesfazerUniao,
+          ResultadoDesfazerUniao,
+          DesfazerUniaoParameters,
+          ContatosError
+        > {
+  const DesfazerUniaoUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    ResultadoDesfazerUniao,
+    ResultadoDesfazerUniao,
+    DesfazerUniaoParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('desfazer junção de contatos', e, s);
 }
