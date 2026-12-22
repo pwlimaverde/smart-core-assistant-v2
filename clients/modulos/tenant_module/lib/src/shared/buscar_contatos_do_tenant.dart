@@ -22,8 +22,8 @@ Future<List<ContatoParaAtendimento>> buscarContatosDoTenant(
   );
 
   return switch (resultado) {
-    Success<List<Contato>, ContatosError>(:final value) =>
-      value
+    Success<PaginaDeContatos, ContatosError>(:final value) =>
+      value.contatos
           .where((c) => c.ativo)
           .map(
             (c) => ContatoParaAtendimento(

@@ -26,10 +26,41 @@ Contato _contato(proto.MyContato c) => Contato(
   // A2 — servidor anterior ao campo não o manda: fora da lista.
   naListaBranca: c.hasNaListaBranca() && c.naListaBranca,
   origem: c.origem,
+  cargo: c.cargo,
+  setor: c.setor,
+  segmento: c.segmento,
+  observacoes: c.observacoes,
+  // Servidor anterior às listas: vale o e-mail e o telefone do cadastro.
+  emails: c.emails.isEmpty && c.email.isNotEmpty
+      ? [EmailDeContato(id: 0, email: c.email, principal: true)]
+      : _emails(c.emails),
+  numeros: c.numeros.isEmpty && c.telefone.isNotEmpty
+      ? [NumeroDeContato(id: 0, telefone: c.telefone, principal: true)]
+      : [
+          for (final n in c.numeros)
+            NumeroDeContato(
+              id: n.id,
+              telefone: n.telefone,
+              rotulo: n.rotulo,
+              principal: n.principal,
+              tipo: n.tipo,
+            ),
+        ],
 );
 
+List<EmailDeContato> _emails(Iterable<proto.EmailDoContato> emails) => [
+  for (final e in emails)
+    EmailDeContato(
+      id: e.id,
+      email: e.email,
+      rotulo: e.rotulo,
+      principal: e.principal,
+      pelaIa: e.pelaIa,
+    ),
+];
+
 final class ListarContatosDatasource
-    implements Datasource<List<Contato>, ListarContatosParameters> {
+    implements Datasource<PaginaDeContatos, ListarContatosParameters> {
   final proto.AdminServiceClient _client;
 
   const ListarContatosDatasource({required proto.AdminServiceClient client})
@@ -37,13 +68,21 @@ final class ListarContatosDatasource
     : _client = client;
 
   @override
-  Future<List<Contato>> call(ListarContatosParameters parameters) async {
+  Future<PaginaDeContatos> call(ListarContatosParameters parameters) async {
     // `limite` vai zerado de propósito: o servidor aplica o padrão dele, e
     // fixar um número aqui faria o cliente e o servidor discordarem do teto.
     final resp = await _client.listMyContatos(
-      proto.ListMyContatosRequest(busca: parameters.busca),
+      proto.ListMyContatosRequest(
+        busca: parameters.busca,
+        cursor: parameters.cursor,
+        contatoId: parameters.contatoId,
+      ),
     );
-    return resp.contatos.map(_contato).toList();
+    return PaginaDeContatos(
+      contatos: resp.contatos.map(_contato).toList(),
+      proximoCursor: resp.proximoCursor,
+      total: resp.total.toInt(),
+    );
   }
 }
 
@@ -62,6 +101,10 @@ final class CriarContatoDatasource
         telefone: parameters.telefone,
         nomeContato: parameters.nomeContato,
         email: parameters.email,
+        cargo: parameters.cargo,
+        setor: parameters.setor,
+        segmento: parameters.segmento,
+        observacoes: parameters.observacoes,
       ),
     );
     // O contato volta com o telefone já normalizado — é ele que a tela mostra
@@ -83,12 +126,69 @@ final class AtualizarContatoDatasource
     await _client.updateMyContato(
       proto.UpdateMyContatoRequest(
         id: parameters.id,
+        // `null` não viaja: no servidor, ausente é "não mexe".
         nomeContato: parameters.nomeContato,
-        email: parameters.email,
+        cargo: parameters.cargo,
+        setor: parameters.setor,
+        segmento: parameters.segmento,
+        observacoes: parameters.observacoes,
         telefone: parameters.telefone,
       ),
     );
     return unit;
+  }
+}
+
+/// F1 (plano 47) — acrescenta ou altera um e-mail; devolve a lista como ficou.
+final class SalvarEmailDatasource
+    implements Datasource<List<EmailDeContato>, SalvarEmailParameters> {
+  final proto.AdminServiceClient _client;
+
+  const SalvarEmailDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<EmailDeContato>> call(SalvarEmailParameters parameters) async {
+    final resp = parameters.emailId == 0
+        ? await _client.adicionarEmailDoContato(
+            proto.AdicionarEmailDoContatoRequest(
+              contatoId: parameters.contatoId,
+              email: parameters.email,
+              rotulo: parameters.rotulo,
+              principal: parameters.principal,
+            ),
+          )
+        : await _client.atualizarEmailDoContato(
+            proto.AtualizarEmailDoContatoRequest(
+              contatoId: parameters.contatoId,
+              emailId: parameters.emailId,
+              email: parameters.email,
+              rotulo: parameters.rotulo,
+              principal: parameters.principal,
+            ),
+          );
+    return _emails(resp.emails);
+  }
+}
+
+final class RemoverEmailDatasource
+    implements Datasource<List<EmailDeContato>, RemoverEmailParameters> {
+  final proto.AdminServiceClient _client;
+
+  const RemoverEmailDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<List<EmailDeContato>> call(RemoverEmailParameters parameters) async {
+    final resp = await _client.removerEmailDoContato(
+      proto.RemoverEmailDoContatoRequest(
+        contatoId: parameters.contatoId,
+        emailId: parameters.emailId,
+      ),
+    );
+    return _emails(resp.emails);
   }
 }
 

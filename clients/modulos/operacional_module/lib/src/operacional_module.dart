@@ -10,6 +10,7 @@ import 'features/atendimento/data/streams/atendimento_evento_stream_impl.dart';
 import 'features/atendimento/domain/gateways/atendimento_gateway.dart';
 import 'features/atendimento/domain/streams/atendimento_evento_stream.dart';
 import 'features/atendimento/domain/usecases/atendimento_usecases.dart';
+import 'features/atendimento/presentation/cadastro_do_contato.dart';
 import 'features/atendimento/presentation/completar_pelo_cnpj.dart';
 import 'features/atendimento/presentation/routes/kanban_route.dart';
 import 'features/atendimento/presentation/escrita_no_quadro.dart';
@@ -56,6 +57,10 @@ final class OperacionalModule extends AppModule {
   /// a ficha não oferece "Completar pelo CNPJ".
   final AbrirCadastroPeloCnpj? completarPeloCnpj;
 
+  /// F1 (plano 47) — o cadastro completo do contato. Sem ele, a ficha mostra os
+  /// dados e não oferece a edição.
+  final CadastroDoContato? cadastroDoContato;
+
   OperacionalModule({
     this.drawerBuilder,
     this.avisoBuilder,
@@ -63,6 +68,7 @@ final class OperacionalModule extends AppModule {
     this.usuarioAtual,
     this.podeEscrever,
     this.completarPeloCnpj,
+    this.cadastroDoContato,
   });
 
   @override
@@ -74,6 +80,10 @@ final class OperacionalModule extends AppModule {
     final completar = completarPeloCnpj;
     if (completar != null) {
       i.lazySingleton<CompletarPeloCnpj>(() => CompletarPeloCnpj(completar));
+    }
+    final cadastro = cadastroDoContato;
+    if (cadastro != null) {
+      i.lazySingleton<CadastroDoContato>(() => cadastro);
     }
     // Fronteira de infraestrutura, uma por plataforma. O `AdminServiceClient`
     // (do GrpcTransport global) serve o Web hoje e o transporte de sync do
@@ -338,15 +348,6 @@ final class OperacionalModule extends AppModule {
       () => CriarNotaUsecase(
         repository: CriarNotaRepository(
           datasource: CriarNotaDatasource(
-            gateway: inject<AtendimentoGateway>(),
-          ),
-        ),
-      ),
-    );
-    i.lazySingleton<EditarContatoUsecase>(
-      () => EditarContatoUsecase(
-        repository: EditarContatoRepository(
-          datasource: EditarContatoDatasource(
             gateway: inject<AtendimentoGateway>(),
           ),
         ),

@@ -19,6 +19,9 @@ export 'src/shared/buscar_contatos_do_tenant.dart' show buscarContatosDoTenant;
 // deste módulo. Mesma direção de dependência da busca acima.
 export 'src/shared/completar_cliente_pelo_cnpj.dart'
     show completarClientePeloCnpj;
+// F1 (plano 47): a ficha do atendimento abre o cadastro completo do contato.
+export 'src/shared/abrir_cadastro_do_contato.dart'
+    show abrirCadastroDoContatoPorId, podeAlterarContatos;
 // B2: o treinamento mora noutro módulo, que não conhece a sessão; o app lhe
 // entrega esta pergunta pronta.
 export 'src/shared/permissoes.dart'

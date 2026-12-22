@@ -16,6 +16,11 @@ final class ContatoDaConversa {
   final String segmento;
   final String observacoes;
 
+  /// F1 (plano 47) — o setor da pessoa na empresa dela, e os e-mails além do
+  /// principal.
+  final String setor;
+  final List<String> outrosEmails;
+
   /// Campos que a IA preencheu a partir da conversa (ex.: `email`).
   final List<String> camposPelaIa;
 
@@ -38,6 +43,8 @@ final class ContatoDaConversa {
     this.cargo = '',
     this.segmento = '',
     this.observacoes = '',
+    this.setor = '',
+    this.outrosEmails = const [],
     this.camposPelaIa = const [],
     this.clienteId = 0,
     this.clienteNome = '',

@@ -18,6 +18,7 @@ import '../../domain/model/midia_mensagem.dart';
 import '../../domain/parameters/ficha_parameters.dart';
 import '../../domain/parameters/presenca_parameters.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
+import '../cadastro_do_contato.dart';
 import '../completar_pelo_cnpj.dart';
 import '../controllers/ficha_controller.dart';
 import '../escrita_no_quadro.dart';
@@ -133,9 +134,8 @@ class _Conteudo extends StatelessWidget {
   Widget build(BuildContext context) {
     final muted = context.colors.fgMuted;
     final noQuadro = painel.noQuadro;
-    final estilo = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: muted, fontSize: 12);
+    final estilo = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: muted, fontSize: 12);
 
     return ListView(
       padding: EdgeInsets.zero,
@@ -200,9 +200,8 @@ class _Conteudo extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   'Colar nesta conversa',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: muted),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: muted),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1827,9 +1826,8 @@ final class _SugestaoDeClienteState extends State<_SugestaoDeCliente> {
     );
     if (!mounted) return;
     if (erro != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(erro.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(erro.message)));
       return;
     }
     widget.aoMudar?.call();
@@ -1901,9 +1899,8 @@ final class _SugestaoDeClienteState extends State<_SugestaoDeCliente> {
     );
     if (!mounted) return;
     if (erroVincular != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(erroVincular.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(erroVincular.message)));
       return;
     }
     _criadoPendente = null;
@@ -2078,29 +2075,39 @@ final class _SecaoContatoECliente extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = contato;
     if (c == null) return const SizedBox.shrink();
+    final cadastro = CadastroDoContato.registrado;
     final muted = context.colors.fgMuted;
-    final estilo = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: muted, fontSize: 12);
-    final tituloCliente = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600);
+    final estilo = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: muted, fontSize: 12);
+    final tituloCliente = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(fontWeight: FontWeight.w600);
     return _Secao(
       titulo: 'Contato e cliente',
-      acao: IconButton(
-        icon: const Icon(Icons.edit_outlined, size: 16),
-        tooltip: 'Editar contato',
-        visualDensity: VisualDensity.compact,
-        onPressed: () => _editarContato(context, c),
-      ),
+      acao: cadastro == null
+          ? null
+          : IconButton(
+              icon: Icon(
+                cadastro.podeAlterar()
+                    ? Icons.edit_outlined
+                    : Icons.visibility_outlined,
+                size: 16,
+              ),
+              tooltip: cadastro.podeAlterar()
+                  ? 'Editar contato'
+                  : 'Ver cadastro do contato',
+              visualDensity: VisualDensity.compact,
+              onPressed: () async {
+                final mudou = await cadastro.abrir(context, c.contatoId);
+                if (mudou) aoMudar?.call();
+              },
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             c.nomeParaExibir,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
           if (c.telefone.isNotEmpty) Text(c.telefone, style: estilo),
           // V1 — o nome que a pessoa pôs no próprio WhatsApp, só leitura. Some
@@ -2115,7 +2122,9 @@ final class _SecaoContatoECliente extends StatelessWidget {
                   : c.email,
               style: estilo,
             ),
+          for (final e in c.outrosEmails) Text(e, style: estilo),
           if (c.cargo.isNotEmpty) Text('Cargo: ${c.cargo}', style: estilo),
+          if (c.setor.isNotEmpty) Text('Setor: ${c.setor}', style: estilo),
           if (c.segmento.isNotEmpty)
             Text('Segmento: ${c.segmento}', style: estilo),
           if (c.observacoes.isNotEmpty)
@@ -2220,9 +2229,9 @@ final class _SecaoContatoECliente extends StatelessWidget {
     _avisar(context, erro?.message ?? 'Número marcado como não atendido.');
   }
 
-  void _avisar(BuildContext context, String mensagem) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(mensagem)));
+  void _avisar(BuildContext context, String mensagem) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(mensagem)));
 
   Widget _campo(
     TextEditingController c,
@@ -2242,64 +2251,6 @@ final class _SecaoContatoECliente extends StatelessWidget {
       ),
     ),
   );
-
-  Future<void> _editarContato(BuildContext context, ContatoDaConversa c) async {
-    final nome = TextEditingController(text: c.nome);
-    final email = TextEditingController(text: c.email);
-    final cargo = TextEditingController(text: c.cargo);
-    final segmento = TextEditingController(text: c.segmento);
-    final observacoes = TextEditingController(text: c.observacoes);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => DialogoComCampos(
-        campos: [nome, email, cargo, segmento, observacoes],
-        builder: (_) => AlertDialog(
-          title: const Text('Editar contato'),
-          content: SizedBox(
-            width: 360,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _campo(nome, 'Nome'),
-                  _campo(email, 'E-mail'),
-                  _campo(cargo, 'Cargo'),
-                  _campo(segmento, 'Segmento'),
-                  _campo(observacoes, 'Observações', linhas: 3),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final erro = await controller.editarContato(
-                  contatoId: c.contatoId,
-                  nome: nome.text.trim(),
-                  email: email.text.trim(),
-                  cargo: cargo.text.trim(),
-                  segmento: segmento.text.trim(),
-                  observacoes: observacoes.text.trim(),
-                );
-                if (!dialogContext.mounted) return;
-                if (erro != null) {
-                  _avisar(context, erro.message);
-                  return;
-                }
-                Navigator.of(dialogContext).pop();
-                aoMudar?.call();
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _editarCliente(BuildContext context, ContatoDaConversa c) async {
     final (atual, erro) = await controller.obterCliente(c.clienteId);

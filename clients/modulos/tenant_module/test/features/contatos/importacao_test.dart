@@ -47,16 +47,6 @@ void main() {
         datasource: ListarContatosDatasource(client: client),
       ),
     ),
-    criar: CriarContatoUsecase(
-      repository: CriarContatoRepository(
-        datasource: CriarContatoDatasource(client: client),
-      ),
-    ),
-    atualizar: AtualizarContatoUsecase(
-      repository: AtualizarContatoRepository(
-        datasource: AtualizarContatoDatasource(client: client),
-      ),
-    ),
     definirAtivo: DefinirContatoAtivoUsecase(
       repository: DefinirContatoAtivoRepository(
         datasource: DefinirContatoAtivoDatasource(client: client),

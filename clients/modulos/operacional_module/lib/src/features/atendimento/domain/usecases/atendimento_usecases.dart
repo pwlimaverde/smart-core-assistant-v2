@@ -866,22 +866,6 @@ final class MarcarRevisadoUsecase
   }
 }
 
-final class EditarContatoUsecase
-    extends
-        UsecaseBaseCallData<Unit, Unit, EditarContatoParameters, FichaError> {
-  const EditarContatoUsecase({required super.repository});
-
-  @override
-  ProcessData<Unit, Unit, EditarContatoParameters, FichaError> get process =>
-      (data, _) => Success(data);
-
-  @override
-  FichaError onUnexpected(Object exception, StackTrace stackTrace) {
-    _logBug('editarContato', exception, stackTrace);
-    return const FichaInesperado();
-  }
-}
-
 final class IgnorarNumeroUsecase
     extends
         UsecaseBaseCallData<Unit, Unit, IgnorarNumeroParameters, FichaError> {

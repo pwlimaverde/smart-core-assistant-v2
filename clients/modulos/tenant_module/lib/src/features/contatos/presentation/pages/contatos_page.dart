@@ -11,6 +11,7 @@ import '../../domain/errors/contatos_errors.dart';
 import '../../domain/model/agenda.dart';
 import '../../domain/model/contato.dart';
 import '../../domain/services/agenda_do_celular.dart';
+import '../../domain/services/cadastro_de_contato.dart';
 import '../controllers/contatos_controllers.dart';
 import '../widgets/dialogo_contato.dart';
 import '../widgets/dialogo_ia_em_lote.dart';
@@ -112,9 +113,8 @@ class _ContatosPageState extends State<ContatosPage> {
       );
       if (!mounted) return;
       if (res case Failure(:final error)) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
         return;
       }
       sincronizar = resposta;
@@ -215,7 +215,13 @@ class _ContatosPageState extends State<ContatosPage> {
           ? FloatingActionButton.extended(
               icon: const Icon(Icons.person_add_alt),
               label: const Text('Novo contato'),
-              onPressed: () => abrirCadastroDeContato(context, _controller),
+              onPressed: () async {
+                final cadastrou = await abrirCadastroDeContato(
+                  context,
+                  inject<CadastroDeContato>(),
+                );
+                if (cadastrou) await _controller.carregar();
+              },
             )
           : null,
       body: Padding(
@@ -239,7 +245,7 @@ class _ContatosPageState extends State<ContatosPage> {
               onChanged: _aoDigitar,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
-                labelText: 'Buscar por nome ou telefone',
+                labelText: 'Buscar por nome, empresa, e-mail ou telefone',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -269,13 +275,39 @@ class _ContatosPageState extends State<ContatosPage> {
                     );
                   }
 
-                  return ListView.separated(
-                    itemCount: contatos.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) => _LinhaContato(
-                      item: contatos[i],
-                      controller: _controller,
-                    ),
+                  final temMais = _controller.temMais;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_controller.total > 0) ...[
+                        Text(
+                          _controller.total == 1
+                              ? '1 contato'
+                              : '${_controller.total} contatos',
+                          key: const ValueKey('total-de-contatos'),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: context.colors.fgMuted),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: contatos.length + (temMais ? 1 : 0),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) => i == contatos.length
+                              // A chave muda a cada página: o rodapé novo pede
+                              // a seguinte assim que aparece.
+                              ? _RodapeDaLista(
+                                  key: ValueKey('rodape-${contatos.length}'),
+                                  controller: _controller,
+                                )
+                              : _LinhaContato(
+                                  item: contatos[i],
+                                  controller: _controller,
+                                ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -285,6 +317,53 @@ class _ContatosPageState extends State<ContatosPage> {
       ),
     );
   }
+}
+
+/// F1 (plano 47) — o fim da lista: ao aparecer, pede a página seguinte.
+class _RodapeDaLista extends StatefulWidget {
+  final ContatosController controller;
+
+  const _RodapeDaLista({super.key, required this.controller});
+
+  @override
+  State<_RodapeDaLista> createState() => _RodapeDaListaState();
+}
+
+class _RodapeDaListaState extends State<_RodapeDaLista> {
+  ContatosError? _erro;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_pedir());
+  }
+
+  Future<void> _pedir() async {
+    final erro = await widget.controller.carregarMais();
+    if (mounted && erro != null) setState(() => _erro = erro);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(AppSpacing.md),
+    child: Center(
+      child: _erro == null
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : TextButton.icon(
+              icon: const Icon(Icons.refresh),
+              label: const Text(
+                'Não foi possível carregar mais. Tentar de novo',
+              ),
+              onPressed: () {
+                setState(() => _erro = null);
+                unawaited(_pedir());
+              },
+            ),
+    ),
+  );
 }
 
 class _LinhaContato extends StatelessWidget {
@@ -358,18 +437,39 @@ class _LinhaContato extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xs),
+                if (item.cargo.isNotEmpty)
+                  Text(
+                    item.cargo,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 Text(
                   [
-                    if (item.telefone.isNotEmpty) item.telefone,
+                    if (item.telefone.isNotEmpty)
+                      item.numeros.length > 1
+                          ? '${item.telefone} +${item.numeros.length - 1}'
+                          : item.telefone,
                     if (item.email.isNotEmpty) item.email,
                   ].join(' · '),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: muted),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: muted),
                 ),
               ],
             ),
           ),
+          // F1 (plano 47) — só diz que há observação; o texto fica no cadastro.
+          if (item.observacoes.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.sm),
+            Tooltip(
+              message: 'Tem observações',
+              child: Icon(
+                Icons.sticky_note_2_outlined,
+                key: ValueKey('tem-observacao-${item.id}'),
+                size: 18,
+                color: muted,
+              ),
+            ),
+          ],
           // F4 — a última imagem que o contato mandou, quando há e quem lista
           // pode ver a conversa. Sem imagem (ou URL que não abre), nada.
           if (item.miniaturaUrl.isNotEmpty) ...[
@@ -382,9 +482,8 @@ class _LinhaContato extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Text(
             _quando(item.ultimaInteracao),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: muted),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: muted),
           ),
           const SizedBox(width: AppSpacing.sm),
           _InterruptorDeIa(item: item, controller: controller),
@@ -403,11 +502,30 @@ class _LinhaContato extends StatelessWidget {
                   : 'Adicionar à lista branca',
               onPressed: () => abrirListaBranca(context, item, controller),
             ),
-          if (sessaoPodeAlterar('/tenant/contatos')) ...[
+          if (!sessaoPodeAlterar('/tenant/contatos'))
+            IconButton(
+              key: ValueKey('ver-contato-${item.id}'),
+              icon: const Icon(Icons.visibility_outlined),
+              tooltip: 'Ver cadastro',
+              onPressed: () => abrirEdicaoDeContato(
+                context,
+                item,
+                inject<CadastroDeContato>(),
+                somenteLeitura: true,
+              ),
+            )
+          else ...[
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Editar',
-              onPressed: () => abrirEdicaoDeContato(context, item, controller),
+              onPressed: () async {
+                final mudou = await abrirEdicaoDeContato(
+                  context,
+                  item,
+                  inject<CadastroDeContato>(),
+                );
+                if (mudou) await controller.carregar();
+              },
             ),
             if (item.ativo)
               IconButton(

@@ -39,9 +39,8 @@ void main() {
   });
   setUp(() {
     client = _MockAdminClient();
-    when(
-      () => client.listMyContatos(any()),
-    ).thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
+    when(() => client.listMyContatos(any()))
+        .thenAnswer((_) => respostaGrpc(proto.ListMyContatosResponse()));
     when(() => client.responderPerguntaDaAgenda(any())).thenAnswer(
       (_) => respostaGrpc(proto.ResponderPerguntaDaAgendaResponse()),
     );
@@ -102,9 +101,9 @@ void main() {
     });
   }
 
-  List<proto.SincronizarContatosDaAgendaRequest> pedidos() => verify(
-    () => client.sincronizarContatosDaAgenda(captureAny()),
-  ).captured.cast<proto.SincronizarContatosDaAgendaRequest>();
+  List<proto.SincronizarContatosDaAgendaRequest> pedidos() =>
+      verify(() => client.sincronizarContatosDaAgenda(captureAny())).captured
+          .cast<proto.SincronizarContatosDaAgendaRequest>();
 
   void servidorConta(List<int> contagens) {
     var i = 0;
@@ -341,16 +340,6 @@ void main() {
               datasource: ListarContatosDatasource(client: client),
             ),
           ),
-          criar: CriarContatoUsecase(
-            repository: CriarContatoRepository(
-              datasource: CriarContatoDatasource(client: client),
-            ),
-          ),
-          atualizar: AtualizarContatoUsecase(
-            repository: AtualizarContatoRepository(
-              datasource: AtualizarContatoDatasource(client: client),
-            ),
-          ),
           definirAtivo: DefinirContatoAtivoUsecase(
             repository: DefinirContatoAtivoRepository(
               datasource: DefinirContatoAtivoDatasource(client: client),
@@ -462,9 +451,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final resposta =
-          verify(
-                () => client.responderPerguntaDaAgenda(captureAny()),
-              ).captured.single
+          verify(() => client.responderPerguntaDaAgenda(captureAny()))
+                  .captured
+                  .single
               as proto.ResponderPerguntaDaAgendaRequest;
       expect(resposta.instanceId, 7);
       expect(resposta.sincronizar, isFalse);
@@ -475,9 +464,8 @@ void main() {
       tester,
     ) async {
       conexaoDoServidor(pergunta: true);
-      when(
-        () => client.responderPerguntaDaAgenda(any()),
-      ).thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable()));
+      when(() => client.responderPerguntaDaAgenda(any()))
+          .thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable()));
       registrar(const ['operacional:admin', 'clientes:read']);
       await montarPagina(tester, const ContatosPage());
 
@@ -606,9 +594,9 @@ void main() {
       expect(pergunta, findsNothing);
       expect(find.text('Fechar'), findsOneWidget);
       final resposta =
-          verify(
-                () => client.responderPerguntaDaAgenda(captureAny()),
-              ).captured.single
+          verify(() => client.responderPerguntaDaAgenda(captureAny()))
+                  .captured
+                  .single
               as proto.ResponderPerguntaDaAgendaRequest;
       expect(resposta.sincronizar, isFalse);
     });
@@ -632,9 +620,8 @@ void main() {
     testWidgets('falha ao gravar mantém a pergunta com o motivo', (
       tester,
     ) async {
-      when(
-        () => client.responderPerguntaDaAgenda(any()),
-      ).thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable()));
+      when(() => client.responderPerguntaDaAgenda(any()))
+          .thenAnswer((_) => falhaGrpc(proto.GrpcError.unavailable()));
       await abrir(tester, pergunta: true);
 
       await tester.tap(find.byKey(const ValueKey('pareamento-agenda-sim')));

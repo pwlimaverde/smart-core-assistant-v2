@@ -28,7 +28,6 @@ final class FichaController extends BaseController<FichaAtendimento> {
   final RemoverNotaUsecase? _removerNota;
   final AtualizarEtiquetaUsecase? _atualizarEtiqueta;
   final DesativarEtiquetaUsecase? _desativarEtiqueta;
-  final EditarContatoUsecase? _editarContato;
   final ObterClienteUsecase? _obterCliente;
   final SalvarClienteUsecase? _salvarCliente;
   final VincularClienteUsecase? _vincularCliente;
@@ -47,7 +46,6 @@ final class FichaController extends BaseController<FichaAtendimento> {
     RemoverNotaUsecase? removerNota,
     AtualizarEtiquetaUsecase? atualizarEtiqueta,
     DesativarEtiquetaUsecase? desativarEtiqueta,
-    EditarContatoUsecase? editarContato,
     ObterClienteUsecase? obterCliente,
     SalvarClienteUsecase? salvarCliente,
     VincularClienteUsecase? vincularCliente,
@@ -62,7 +60,6 @@ final class FichaController extends BaseController<FichaAtendimento> {
        _criarNota = criarNota,
        _definirBot = definirBot,
        _definirValorCampo = definirValorCampo,
-       _editarContato = editarContato,
        _obterCliente = obterCliente,
        _salvarCliente = salvarCliente,
        _vincularCliente = vincularCliente,
@@ -191,31 +188,6 @@ final class FichaController extends BaseController<FichaAtendimento> {
     );
     if (res case Failure(:final error)) return error;
     await abrir(_atendimentoId);
-    return null;
-  }
-
-  /// Edita o contato sem sair da conversa. O telefone não muda aqui.
-  Future<FichaError?> editarContato({
-    required int contatoId,
-    required String nome,
-    required String email,
-    required String cargo,
-    required String segmento,
-    required String observacoes,
-  }) async {
-    final uc = _editarContato;
-    if (uc == null) return const FichaInesperado();
-    final res = await uc(
-      EditarContatoParameters(
-        contatoId: contatoId,
-        nome: nome,
-        email: email,
-        cargo: cargo,
-        segmento: segmento,
-        observacoes: observacoes,
-      ),
-    );
-    if (res case Failure(:final error)) return error;
     return null;
   }
 

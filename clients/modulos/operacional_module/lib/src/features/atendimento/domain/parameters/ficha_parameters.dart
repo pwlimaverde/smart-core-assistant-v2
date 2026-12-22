@@ -119,24 +119,6 @@ final class ObterContatoParameters extends Parameters {
   });
 }
 
-final class EditarContatoParameters extends Parameters {
-  final int contatoId;
-  final String nome;
-  final String email;
-  final String cargo;
-  final String segmento;
-  final String observacoes;
-
-  const EditarContatoParameters({
-    required this.contatoId,
-    required this.nome,
-    required this.email,
-    required this.cargo,
-    required this.segmento,
-    required this.observacoes,
-  });
-}
-
 /// Põe o número na lista de não atendidos. O bot deixa de responder e o
 /// atendimento não é aberto.
 final class IgnorarNumeroParameters extends Parameters {

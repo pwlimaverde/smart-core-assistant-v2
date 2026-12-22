@@ -23,8 +23,8 @@ ContatosError _inesperado(String operacao, Object e, StackTrace s) {
 final class ListarContatosUsecase
     extends
         UsecaseBaseCallData<
-          List<Contato>,
-          List<Contato>,
+          PaginaDeContatos,
+          PaginaDeContatos,
           ListarContatosParameters,
           ContatosError
         > {
@@ -32,8 +32,8 @@ final class ListarContatosUsecase
 
   @override
   ProcessData<
-    List<Contato>,
-    List<Contato>,
+    PaginaDeContatos,
+    PaginaDeContatos,
     ListarContatosParameters,
     ContatosError
   >
@@ -83,6 +83,56 @@ final class AtualizarContatoUsecase
   @override
   ContatosError onUnexpected(Object e, StackTrace s) =>
       _inesperado('atualizar contato', e, s);
+}
+
+final class SalvarEmailUsecase
+    extends
+        UsecaseBaseCallData<
+          List<EmailDeContato>,
+          List<EmailDeContato>,
+          SalvarEmailParameters,
+          ContatosError
+        > {
+  const SalvarEmailUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<EmailDeContato>,
+    List<EmailDeContato>,
+    SalvarEmailParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('salvar e-mail do contato', e, s);
+}
+
+final class RemoverEmailUsecase
+    extends
+        UsecaseBaseCallData<
+          List<EmailDeContato>,
+          List<EmailDeContato>,
+          RemoverEmailParameters,
+          ContatosError
+        > {
+  const RemoverEmailUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<EmailDeContato>,
+    List<EmailDeContato>,
+    RemoverEmailParameters,
+    ContatosError
+  >
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ContatosError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('remover e-mail do contato', e, s);
 }
 
 final class DefinirContatoAtivoUsecase

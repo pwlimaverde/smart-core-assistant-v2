@@ -107,6 +107,11 @@ Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
         podeEscrever: sessaoPodeAtender,
         // C4: a ficha completa o cliente com o formulário da tela Clientes.
         completarPeloCnpj: completarClientePeloCnpj,
+        // F1 (plano 47): a ficha abre o cadastro completo do contato.
+        cadastroDoContato: const CadastroDoContato(
+          abrir: abrirCadastroDoContatoPorId,
+          podeAlterar: podeAlterarContatos,
+        ),
       ),
       TenantModule(),
       TreinamentoModule(

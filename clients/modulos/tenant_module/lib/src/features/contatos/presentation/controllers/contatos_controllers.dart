@@ -14,8 +14,6 @@ import '../../domain/usecases/contatos_usecases.dart';
 /// Contatos do tenant.
 final class ContatosController extends BaseController<List<Contato>> {
   final ListarContatosUsecase _listar;
-  final CriarContatoUsecase _criar;
-  final AtualizarContatoUsecase _atualizar;
   final DefinirContatoAtivoUsecase _definirAtivo;
   final DefinirIaDoContatoUsecase _definirIa;
   final DefinirIaEmLoteUsecase _iaEmLote;
@@ -30,8 +28,6 @@ final class ContatosController extends BaseController<List<Contato>> {
 
   ContatosController({
     required ListarContatosUsecase listar,
-    required CriarContatoUsecase criar,
-    required AtualizarContatoUsecase atualizar,
     required DefinirContatoAtivoUsecase definirAtivo,
     required DefinirIaDoContatoUsecase definirIa,
     required DefinirIaEmLoteUsecase iaEmLote,
@@ -40,8 +36,6 @@ final class ContatosController extends BaseController<List<Contato>> {
     required ListarImportacoesUsecase listarImportacoes,
     required DesfazerImportacaoUsecase desfazerImportacao,
   }) : _listar = listar,
-       _criar = criar,
-       _atualizar = atualizar,
        _definirAtivo = definirAtivo,
        _definirIa = definirIa,
        _iaEmLote = iaEmLote,
@@ -77,31 +71,67 @@ final class ContatosController extends BaseController<List<Contato>> {
     carregar();
   }
 
-  /// A busca é do servidor, não da lista já carregada: existe teto de linhas,
-  /// e filtrar no cliente esconderia quem ficou além dele.
-  Future<void> carregar({String? busca}) {
+  /// F1 (plano 47) — onde a página atual parou; vazio = não há mais.
+  String _cursor = '';
+
+  /// Quantos contatos casam com a busca. 0 = o servidor não informou.
+  int get total => _total;
+  int _total = 0;
+
+  bool get temMais => _cursor.isNotEmpty;
+
+  /// Identifica a leitura em curso: resposta de uma busca que já foi trocada
+  /// não entra na lista.
+  int _leitura = 0;
+
+  /// A busca é do servidor, não da lista já carregada: a lista vem por
+  /// páginas, e filtrar no cliente esconderia quem ainda não chegou.
+  Future<void> carregar({String? busca}) async {
     if (busca != null) _busca = busca;
-    return execute<ContatosError>(
-      () => _listar(ListarContatosParameters(busca: _busca)),
+    final leitura = ++_leitura;
+    _cursor = '';
+    emit(const LoadingState<List<Contato>>());
+    final res = await _listar(ListarContatosParameters(busca: _busca));
+    if (leitura != _leitura || isClosed) return;
+    switch (res) {
+      case Success(:final value):
+        _cursor = value.proximoCursor;
+        _total = value.total;
+        emit(SuccessState(value.contatos));
+      case Failure(:final error):
+        emit(ErrorState(error));
+    }
+  }
+
+  /// F1 — a página seguinte, somada à lista. Devolve o erro para o rodapé
+  /// oferecer nova tentativa, sem derrubar o que já está na tela.
+  Future<ContatosError?> carregarMais() async {
+    final cursor = _cursor;
+    if (cursor.isEmpty || state is! SuccessState<List<Contato>>) return null;
+    final leitura = _leitura;
+    final res = await _listar(
+      ListarContatosParameters(busca: _busca, cursor: cursor),
     );
-  }
-
-  /// Devolve o erro, ou `null` em caso de sucesso.
-  ///
-  /// A janela precisa do erro para mostrá-lo **dentro dela** — fechar e piscar
-  /// um aviso atrás faria a pessoa perder o que digitou.
-  Future<ContatosError?> criar(CriarContatoParameters p) async {
-    final res = await _criar(p);
-    if (res case Failure(:final error)) return error;
-    await carregar();
-    return null;
-  }
-
-  Future<ContatosError?> atualizar(AtualizarContatoParameters p) async {
-    final res = await _atualizar(p);
-    if (res case Failure(:final error)) return error;
-    await carregar();
-    return null;
+    if (leitura != _leitura || cursor != _cursor || isClosed) return null;
+    switch (res) {
+      case Failure(:final error):
+        return error;
+      case Success(:final value):
+        _cursor = value.proximoCursor;
+        _total = value.total;
+        if (state case SuccessState(:final data)) {
+          // A última página repete quem recebeu mensagem durante a rolagem:
+          // a linha já mostrada é atualizada no lugar.
+          final novos = {for (final c in value.contatos) c.id: c};
+          emit(
+            SuccessState([
+              for (final c in data) novos.remove(c.id) ?? c,
+              ...novos.values,
+            ]),
+          );
+        }
+        return null;
+    }
   }
 
   Future<ContatosError?> definirAtivo({
@@ -201,7 +231,8 @@ final class ContatosController extends BaseController<List<Contato>> {
 
   /// D2 — os lotes de importação (arquivo e agenda).
   Future<ReturnSuccessOrError<List<LoteDeImportacao>, ContatosError>>
-  listarImportacoes() => _listarImportacoes(const ListarImportacoesParameters());
+  listarImportacoes() =>
+      _listarImportacoes(const ListarImportacoesParameters());
 
   /// D2 — desfaz um lote e recarrega a lista.
   Future<ReturnSuccessOrError<ResultadoDesfazer, ContatosError>>

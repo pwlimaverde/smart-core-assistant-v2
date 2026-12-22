@@ -42,13 +42,6 @@ FichaController _controller(
       datasource: DefinirValorCampoDatasource(gateway: gateway),
     ),
   ),
-  editarContato: completo
-      ? EditarContatoUsecase(
-          repository: EditarContatoRepository(
-            datasource: EditarContatoDatasource(gateway: gateway),
-          ),
-        )
-      : null,
   obterCliente: completo
       ? ObterClienteUsecase(
           repository: ObterClienteRepository(
@@ -88,29 +81,6 @@ FichaController _controller(
 
 void main() {
   group('cadastro de contato e cliente na ficha', () {
-    test('editar contato envia todos os campos ao servidor', () async {
-      final gateway = FakeAtendimentoGateway();
-      final controller = _controller(gateway);
-
-      final erro = await controller.editarContato(
-        contatoId: 4,
-        nome: 'Ana',
-        email: 'ana@exemplo.com',
-        cargo: 'Gerente',
-        segmento: 'Varejo',
-        observacoes: 'Prefere e-mail',
-      );
-
-      expect(erro, isNull);
-      expect(
-        gateway.acoesDoCadastro,
-        contains(
-          'editarContato:4:Ana:ana@exemplo.com:Gerente:Varejo:Prefere e-mail',
-        ),
-      );
-      await controller.close();
-    });
-
     test('salvar cliente novo (id 0) devolve o id gravado', () async {
       final gateway = FakeAtendimentoGateway();
       final controller = _controller(gateway);
@@ -217,17 +187,6 @@ void main() {
         final gateway = FakeAtendimentoGateway();
         final controller = _controller(gateway, completo: false);
 
-        expect(
-          await controller.editarContato(
-            contatoId: 4,
-            nome: '',
-            email: '',
-            cargo: '',
-            segmento: '',
-            observacoes: '',
-          ),
-          isA<FichaInesperado>(),
-        );
         expect((await controller.obterCliente(1)).$2, isA<FichaInesperado>());
         expect(
           (await controller.salvarCliente(const ClienteDaConversa(id: 0))).$2,

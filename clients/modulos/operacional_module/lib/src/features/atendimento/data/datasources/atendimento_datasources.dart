@@ -531,26 +531,6 @@ final class MarcarRevisadoDatasource
   }
 }
 
-final class EditarContatoDatasource
-    implements Datasource<Unit, EditarContatoParameters> {
-  final AtendimentoGateway _gateway;
-
-  const EditarContatoDatasource({required this._gateway});
-
-  @override
-  Future<Unit> call(EditarContatoParameters parameters) async {
-    await _gateway.editarContato(
-      contatoId: parameters.contatoId,
-      nome: parameters.nome,
-      email: parameters.email,
-      cargo: parameters.cargo,
-      segmento: parameters.segmento,
-      observacoes: parameters.observacoes,
-    );
-    return unit;
-  }
-}
-
 final class IgnorarNumeroDatasource
     implements Datasource<Unit, IgnorarNumeroParameters> {
   final AtendimentoGateway _gateway;
