@@ -1021,7 +1021,7 @@ async fn travar_contato_vivo(
 /// Deixa o contato com uma empresa principal viva, se tiver alguma: mantém a
 /// atual; sem ela (nunca houve, foi desligada ou excluída), vale a mais antiga
 /// das que restam.
-async fn garantir_empresa_principal(
+pub(super) async fn garantir_empresa_principal(
     tx: &mut Transaction<'_, Postgres>,
     ctx: &RequestContext,
     contato_id: i32,

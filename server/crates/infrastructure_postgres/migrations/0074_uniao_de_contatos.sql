@@ -49,7 +49,7 @@ CREATE TABLE contato_uniao_item (
     uniao_id  INT NOT NULL,
     tabela    VARCHAR(40) NOT NULL,
     linha_id  INT NOT NULL,
-    acao      VARCHAR(12) NOT NULL CHECK (acao IN ('ficha', 'movido', 'marcado')),
+    acao      VARCHAR(12) NOT NULL CHECK (acao IN ('ficha', 'movido')),
     antes     JSONB NULL,
     depois    JSONB NULL,
     FOREIGN KEY (tenant_id, uniao_id)

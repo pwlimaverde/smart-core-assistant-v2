@@ -304,6 +304,10 @@ pub async fn excluir(
         return Ok(ResultadoExclusao::NaoEncontrado);
     }
 
+    if let (TipoExcluivel::Contato, Ok(contato)) = (tipo, i32::try_from(id)) {
+        crate::clientes::uniao::apagar_fotos_do_contato(tx, ctx, contato).await?;
+    }
+
     let cascata = match tipo {
         // Contato excluído com conversa visível no quadro seria meia exclusão.
         TipoExcluivel::Contato => {
@@ -453,11 +457,16 @@ pub async fn listar_excluidos(
                     COALESCE(NULLIF(u.email, ''), u.username, '') \
                FROM {tabela} t \
                LEFT JOIN auth_user u ON u.id = t.excluido_por_id \
-              WHERE t.tenant_id = $1 AND t.excluido_em IS NOT NULL \
+              WHERE t.tenant_id = $1 AND t.excluido_em IS NOT NULL{filtro} \
               ORDER BY t.excluido_em DESC \
               LIMIT $2",
             rotulo = t.rotulo_sql(),
             tabela = t.tabela(),
+            // Quem saiu numa junção não foi excluído: está em "Junções".
+            filtro = match t {
+                TipoExcluivel::Contato => " AND NOT (t.metadados ? 'unido_a')",
+                _ => "",
+            },
         );
         let linhas: Vec<(i64, Option<String>, DateTime<Utc>, String)> =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))

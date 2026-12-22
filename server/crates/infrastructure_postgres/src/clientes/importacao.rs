@@ -132,7 +132,7 @@ pub enum DesfechoDesfazer {
 
 /// Contato criado por um lote que o desfazer pode apagar: nunca conversou,
 /// não está ligado a cliente, não tem número ignorado (B-D8) e não ganhou
-/// número depois do lote (plano 47). Para
+/// número nem recebeu outro contato depois do lote (plano 47). Para
 /// consultas sobre `oraculo_contato c`, com `$1` = tenant e `$lote` = a
 /// expressão SQL do id do lote.
 macro_rules! removivel_do_lote {
@@ -151,6 +151,9 @@ macro_rules! removivel_do_lote {
                                 WHERE nd.tenant_id = c.tenant_id AND nd.contato_id = c.id
                                   AND nd.excluido_em IS NULL AND NOT nd.principal
                                   AND nd.importacao_id IS DISTINCT FROM c.importacao_id)
+               AND NOT EXISTS (SELECT 1 FROM contato_uniao un
+                                WHERE un.tenant_id = c.tenant_id AND un.desfeita_em IS NULL
+                                  AND un.principal_id = c.id)
                AND NOT ",
             crate::contato_com_numero_ignorado!()
         )
