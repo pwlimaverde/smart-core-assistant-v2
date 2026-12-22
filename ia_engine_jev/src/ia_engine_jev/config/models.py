@@ -119,6 +119,9 @@ class RuntimeConfig(BaseModel):
     openai_api_key: str = ""
     groq_api_key: str = ""
     google_api_key: str = ""
+    # Reserva da transcrição (CoreSetting `TRANSCRICAO_OPENAI_RESERVA_API_KEY`).
+    # Vazia = sem reserva: usá-la gera cobrança, então só vale se cadastrada.
+    openai_fallback_api_key: str = Field(default="", repr=False)
 
     # Overrides de prompt (chave ausente => default do código, ver `prompt()`)
     prompts: dict[str, str] = Field(default_factory=dict)
@@ -185,12 +188,20 @@ class RuntimeConfig(BaseModel):
         )
 
     def spec_transcription(self) -> LlmProviderSpec:
-        """Provedor de transcrição (tipicamente Groq/Whisper)."""
+        """Provedor de transcrição (tipicamente Groq/Whisper).
+
+        A chave de reserva viaja em `extra_params`; quem decide se a usa é o
+        `build_transcriber`, que a ignora quando o provedor já é a OpenAI.
+        """
         provider = _slug_provedor(self.transcription_provider)
+        reserva = self.openai_fallback_api_key.strip()
         return LlmProviderSpec(
             provider=provider,
             model=self.transcription_model,
             api_key=self._api_key_de(provider),
+            extra_params=(
+                (("openai_fallback_api_key", reserva),) if reserva else ()
+            ),
         )
 
     def _api_key_de(self, provider: str) -> str:

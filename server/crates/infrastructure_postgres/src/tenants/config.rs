@@ -305,6 +305,11 @@ pub async fn resolve_runtime_config(
         openai_api_key: resolve_api_key("openai_api_key", "OPENAI_API_KEY")?,
         groq_api_key: resolve_api_key("groq_api_key", "GROQ_API_KEY")?,
         google_api_key: resolve_api_key("google_api_key", "GOOGLE_API_KEY")?,
+        openai_fallback_api_key: SecretString::from(
+            core.get("TRANSCRICAO_OPENAI_RESERVA_API_KEY")
+                .map(|v| v.trim().to_string())
+                .unwrap_or_default(),
+        ),
         prompts,
         // Só o global: a chave do Jev é da plataforma. Ler o JSONB do tenant
         // aqui deixaria um tenant usar outra conta TypeSafe.

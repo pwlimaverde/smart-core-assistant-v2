@@ -6,7 +6,7 @@ internos das features, convertidos para proto pelo `servicer`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
@@ -22,9 +22,10 @@ class LlmProviderSpec:
 
     provider: str
     model: str
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     temperature: float = 0.0
-    extra_params: tuple[tuple[str, str], ...] = ()
+    # Fora do `repr`: pode levar a chave de reserva da transcrição.
+    extra_params: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 class CampoExtraidoItem(BaseModel):

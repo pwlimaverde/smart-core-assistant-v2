@@ -165,6 +165,7 @@ async fn prewarm_publica_config_do_tenant_ativo() {
         "llm_class",
         "model",
         "openai_api_key",
+        "openai_fallback_api_key",
         "prompts",
     ] {
         assert!(

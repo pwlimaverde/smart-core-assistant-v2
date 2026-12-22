@@ -74,6 +74,9 @@ pub struct RuntimeConfig {
     pub openai_api_key: SecretString,
     pub groq_api_key: SecretString,
     pub google_api_key: SecretString,
+    /// Reserva da transcrição (CoreSetting `TRANSCRICAO_OPENAI_RESERVA_API_KEY`).
+    /// Só global e vazia por padrão: usá-la gera cobrança na OpenAI.
+    pub openai_fallback_api_key: SecretString,
     /// Overrides de prompt de sistema resolvidos pela mesma cascata
     /// (`tenants_tenantconfig.prompts` > CoreSetting `PROMPT_*`).
     ///
@@ -326,6 +329,7 @@ mod tests {
             groq_api_key: SecretString::from(String::new()),
             google_api_key: SecretString::from(String::new()),
             prompts: std::collections::HashMap::new(),
+            openai_fallback_api_key: SecretString::from(String::new()),
             typesafe_api_key: SecretString::from(String::new()),
             jev_modelo: "jev-1.13.0".to_string(),
             motor_analise: "llm".to_string(),
@@ -538,12 +542,14 @@ mod tests {
     /// Plano ia-engine-jev (J0.1, c): a chave da plataforma na TypeSafe nunca
     /// aparece no `Debug` da config — um `?cfg` num log não pode vazá-la.
     #[test]
-    fn debug_da_config_nao_mostra_a_chave_typesafe() {
+    fn debug_da_config_nao_mostra_as_chaves_da_plataforma() {
         let chave = "ts-chave-sentinela-da-plataforma";
         let mut cfg = config_teste(Uuid::nil(), "");
         cfg.typesafe_api_key = SecretString::from(chave.to_string());
+        cfg.openai_fallback_api_key = SecretString::from(chave.to_string());
         let depurado = format!("{cfg:?}");
         assert!(depurado.contains("typesafe_api_key"));
+        assert!(depurado.contains("openai_fallback_api_key"));
         assert!(!depurado.contains(chave));
     }
 }
