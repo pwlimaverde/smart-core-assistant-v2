@@ -142,6 +142,9 @@ struct FotoDoPrincipal {
     telefone: Option<String>,
     email: Option<String>,
     ultima_interacao: DateTime<Utc>,
+    /// O que a IA leu das conversas (`metadados.entidades`).
+    #[serde(default)]
+    entidades: Option<serde_json::Value>,
 }
 
 async fn foto(
@@ -149,28 +152,35 @@ async fn foto(
     ctx: &RequestContext,
     contato_id: i32,
 ) -> Result<Option<FotoDoPrincipal>, DbError> {
-    let linha: Option<(Json<Ficha>, Option<String>, Option<String>, DateTime<Utc>)> =
-        sqlx::query_as(
-            "SELECT jsonb_build_object(
+    type Linha = (
+        Json<Ficha>,
+        Option<String>,
+        Option<String>,
+        DateTime<Utc>,
+        Option<serde_json::Value>,
+    );
+    let linha: Option<Linha> = sqlx::query_as(
+        "SELECT jsonb_build_object(
                     'nome', nome_contato, 'nome_perfil', nome_perfil_whatsapp,
                     'cargo', cargo, 'setor', setor, 'segmento', segmento,
                     'observacoes', observacoes, 'ia_ativa', ia_ativa, 'ativo', ativo,
                     'foto', foto_perfil, 'foto_origem', foto_perfil_url_origem,
                     'campos_pela_ia', campos_pela_ia),
-                telefone, email, ultima_interacao
+                telefone, email, ultima_interacao, metadados->'entidades'
            FROM oraculo_contato
           WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL",
-        )
-        .bind(ctx.tenant_id)
-        .bind(contato_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_optional(&mut **tx)
+    .await?;
     Ok(linha.map(
-        |(Json(ficha), telefone, email, ultima_interacao)| FotoDoPrincipal {
+        |(Json(ficha), telefone, email, ultima_interacao, entidades)| FotoDoPrincipal {
             ficha,
             telefone,
             email,
             ultima_interacao,
+            entidades,
         },
     ))
 }
@@ -204,6 +214,59 @@ async fn gravar_ficha(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+async fn gravar_entidades(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    entidades: Option<&serde_json::Value>,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE oraculo_contato
+            SET metadados = CASE WHEN $3::jsonb IS NULL THEN metadados - 'entidades'
+                                 ELSE jsonb_set(COALESCE(metadados, '{}'::jsonb),
+                                                '{entidades}', $3::jsonb) END
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(entidades)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// O que a IA leu dos dois; onde os dois têm, vale o do principal.
+fn unir_entidades(
+    principal: Option<&serde_json::Value>,
+    unido: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let (Some(p), Some(u)) = (
+        principal.and_then(|v| v.as_object()),
+        unido.and_then(|v| v.as_object()),
+    ) else {
+        return principal.or(unido).cloned();
+    };
+    let mut r = u.clone();
+    r.extend(p.clone());
+    Some(serde_json::Value::Object(r))
+}
+
+/// A junção vigente mais nova em que o contato é o que ficou.
+pub(crate) async fn ultima_recebida(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+) -> Result<Option<i32>, DbError> {
+    Ok(sqlx::query_scalar(
+        "SELECT MAX(id) FROM contato_uniao
+          WHERE tenant_id = $1 AND principal_id = $2 AND desfeita_em IS NULL",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// O resumo do estado dos dois contatos. A última interação fica de fora: uma
@@ -352,7 +415,7 @@ macro_rules! mover {
 const MOVER_NUMEROS: &str = mover!(
     "oraculo_contato_telefone",
     "contato_id",
-    "jsonb_build_object('principal', x.principal)",
+    "jsonb_build_object('principal', x.principal, 'chave', telefone_chave(x.telefone))",
     ", principal = FALSE",
     " AND x.excluido_em IS NULL"
 );
@@ -500,6 +563,10 @@ pub async fn juntar(
 
     let depois = regra::unir(&antes.ficha, &outro.ficha, escolhas, &data);
     gravar_ficha(tx, ctx, principal, &depois).await?;
+    if outro.entidades.is_some() {
+        let entidades = unir_entidades(antes.entidades.as_ref(), outro.entidades.as_ref());
+        gravar_entidades(tx, ctx, principal, entidades.as_ref()).await?;
+    }
     promover_telefone_do_unido(tx, ctx, principal, uniao_id, antes.telefone.as_deref()).await?;
     acertar_principais(
         tx,
@@ -616,7 +683,8 @@ async fn acertar_principais(
     for (sql, preferido) in [
         (
             "UPDATE oraculo_contato_telefone SET principal = TRUE
-              WHERE id = (SELECT t.id FROM oraculo_contato_telefone t
+              WHERE tenant_id = $1
+                AND id = (SELECT t.id FROM oraculo_contato_telefone t
                            WHERE t.tenant_id = $1 AND t.contato_id = $2 AND t.excluido_em IS NULL
                            ORDER BY (telefone_chave(t.telefone) = telefone_chave($3)) IS TRUE DESC,
                                     (t.tipo = 'telefone') DESC, t.id
@@ -628,7 +696,8 @@ async fn acertar_principais(
         ),
         (
             "UPDATE oraculo_contato_email SET principal = TRUE
-              WHERE id = (SELECT e.id FROM oraculo_contato_email e
+              WHERE tenant_id = $1
+                AND id = (SELECT e.id FROM oraculo_contato_email e
                            WHERE e.tenant_id = $1 AND e.contato_id = $2
                            ORDER BY (lower(e.email) = lower($3)) IS TRUE DESC, e.id
                            LIMIT 1)
@@ -730,11 +799,14 @@ const DEVOLVER: [&str; 7] = [
 
 /// O que nasceu depois da junção em um número que volta ao unido: a conversa, a
 /// conexão e a entrada da lista branca acompanham o número. `$4` = a junção.
+///
+/// A folga cobre a mensagem cuja transação começou antes da junção e esperou
+/// por ela: a hora gravada é a do começo da transação.
 const DEVOLVER_NOVOS: [&str; 3] = [
     "UPDATE oraculo_atendimento a SET contato_id = $3
        FROM contato_uniao u
       WHERE u.tenant_id = $1 AND u.id = $4 AND a.tenant_id = $1 AND a.contato_id = $2
-        AND a.data_inicio >= u.criado_em
+        AND a.data_inicio >= u.criado_em - INTERVAL '5 minutes'
         AND telefone_chave(a.telefone_conversa) IN (
             SELECT telefone_chave(t.telefone) FROM oraculo_contato_telefone t
              WHERE t.tenant_id = $1 AND t.contato_id = $3 AND t.excluido_em IS NULL)",
@@ -798,7 +870,9 @@ pub async fn desfazer(
                            AND NOT EXISTS (SELECT 1 FROM oraculo_contato_telefone t
                                             WHERE t.tenant_id = u.tenant_id AND t.id = i.linha_id
                                               AND t.contato_id = u.principal_id
-                                              AND t.excluido_em IS NULL))
+                                              AND t.excluido_em IS NULL
+                                              AND telefone_chave(t.telefone)
+                                                  = i.antes->>'chave'))
                 OR EXISTS (SELECT 1 FROM oraculo_contato s
                              JOIN oraculo_contato o
                                ON o.tenant_id = s.tenant_id AND o.telefone = s.telefone
@@ -860,6 +934,10 @@ pub async fn desfazer(
     }
     let (ficha, campos_mantidos) = regra::reverter(&antes.ficha, &depois.ficha, &atual.ficha);
     gravar_ficha(tx, ctx, principal, &ficha).await?;
+    // Se a IA leu algo novo depois da junção, fica como está.
+    if atual.entidades == depois.entidades && depois.entidades != antes.entidades {
+        gravar_entidades(tx, ctx, principal, antes.entidades.as_ref()).await?;
+    }
     // Primeiro o principal solta o telefone do unido; só então o unido volta.
     acertar_principais(
         tx,
@@ -1000,6 +1078,9 @@ pub async fn listar(
                 u.desfeita_em IS NOT NULL AS desfeita,
                 u.desfeita_em IS NULL AND p.excluido_em IS NULL
                     AND u.criado_em > NOW() - make_interval(days => $2)
+                    AND EXISTS (SELECT 1 FROM contato_uniao_item i
+                                 WHERE i.tenant_id = u.tenant_id AND i.uniao_id = u.id
+                                   AND i.acao = 'ficha' AND i.antes IS NOT NULL)
                     AND NOT EXISTS (SELECT 1 FROM contato_uniao n
                                      WHERE n.tenant_id = u.tenant_id AND n.id > u.id
                                        AND n.desfeita_em IS NULL
@@ -1128,11 +1209,11 @@ pub(crate) async fn apagar_fotos_do_contato(
     sqlx::query(
         "WITH RECURSIVE cadeia AS (
              SELECT u.id, u.unido_id FROM contato_uniao u
-              WHERE u.tenant_id = $1 AND u.principal_id = $2
+              WHERE u.tenant_id = $1 AND u.principal_id = $2 AND u.desfeita_em IS NULL
              UNION
              SELECT u.id, u.unido_id FROM contato_uniao u
                JOIN cadeia c ON c.unido_id = u.principal_id
-              WHERE u.tenant_id = $1)
+              WHERE u.tenant_id = $1 AND u.desfeita_em IS NULL)
          UPDATE contato_uniao_item i SET antes = NULL, depois = NULL
            FROM cadeia c
           WHERE i.tenant_id = $1 AND i.uniao_id = c.id

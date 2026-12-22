@@ -592,3 +592,160 @@ async fn test_mensagem_durante_a_juncao_e_prazo() {
     assert!(apagadas >= 1);
     assert_eq!(com_foto, 0);
 }
+
+/// Achados da auditoria da F5: junção desfeita não liga dois contatos, o lote
+/// de importação não leva o número que chegou por junção, número trocado depois
+/// não volta, e o que a IA leu acompanha.
+#[tokio::test]
+async fn test_uniao_com_exclusao_importacao_e_ia() {
+    use domain_contatos::{ItemDeAgenda, NumeroDeAgenda};
+    use infrastructure_postgres::clientes::importacao::{
+        self, DesfechoImportacao, FonteDoLote, PedidoDeImportacao,
+    };
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F5a Auditoria").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+
+    // Dois saiu de Um e recebeu Três; excluir Um não mexe na junção de Dois.
+    let um = contato(&mut tx, &ctx, "5511988880001", "Um").await;
+    let dois = contato(&mut tx, &ctx, "5511977770002", "Dois").await;
+    let tres = contato(&mut tx, &ctx, "5511966660003", "Três").await;
+    let desfeita = juntar(&mut tx, &ctx, um, dois).await;
+    uniao::desfazer(&mut tx, &ctx, desfeita).await.unwrap();
+    let vigente = juntar(&mut tx, &ctx, dois, tres).await;
+    exclusao::excluir(&mut tx, &ctx, TipoExcluivel::Contato, um as i64, None)
+        .await
+        .unwrap();
+    let pode =
+        |l: Vec<uniao::UniaoResumo>, id: i32| l.iter().any(|u| u.id == id && u.pode_desfazer);
+    let lista = uniao::listar(&mut tx, &ctx, 10).await.unwrap();
+    assert!(pode(lista, vigente));
+
+    // Só quem saiu por junção vigente fica fora de "Excluídos"; a marca antiga
+    // da migração 0066 não esconde ninguém.
+    let antigo = contato(&mut tx, &ctx, "5511922220009", "Antigo").await;
+    sqlx::query(
+        "UPDATE oraculo_contato
+            SET excluido_em = NOW(), metadados = jsonb_build_object('unido_a', $3::int)
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.id)
+    .bind(antigo)
+    .bind(dois)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let excluidos: Vec<i64> =
+        exclusao::listar_excluidos(&mut tx, &ctx, Some(TipoExcluivel::Contato), 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+    assert!(excluidos.contains(&(um as i64)) && excluidos.contains(&(antigo as i64)));
+    assert!(!excluidos.contains(&(tres as i64)));
+
+    // O número que veio de Três foi trocado na própria linha: não volta.
+    let veio = contato_numeros::listar(&mut tx, &ctx, dois).await.unwrap()[1].id;
+    sqlx::query("UPDATE oraculo_contato_telefone SET telefone = '5511966660033' WHERE id = $1")
+        .bind(veio)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        uniao::desfazer(&mut tx, &ctx, vigente).await.unwrap(),
+        DesfechoReversao::NumeroSaiu
+    );
+
+    // Lote que cria um contato com dois números; ele é juntado a outro, e
+    // desfazer o lote não pode levar o número que a junção trouxe.
+    let quatro = contato(&mut tx, &ctx, "5511955550004", "Quatro").await;
+    let itens = vec![ItemDeAgenda {
+        nome: "Cinco".into(),
+        numeros: [("5511944440005", true), ("5511944440006", false)]
+            .into_iter()
+            .map(|(t, preferido)| NumeroDeAgenda {
+                telefone: t.to_string(),
+                rotulo: "celular",
+                preferido,
+            })
+            .collect(),
+    }];
+    let fonte = FonteDoLote::Arquivo {
+        formato: "vcf".into(),
+        conteudo_sha256: "d".repeat(64),
+    };
+    let feito = importacao::aplicar_itens(
+        &mut tx,
+        &ctx,
+        &fonte,
+        &itens,
+        PedidoDeImportacao {
+            simulacao: false,
+            esperado: Some(1),
+            teto: 100,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let DesfechoImportacao::Aplicado { importacao_id, .. } = feito else {
+        panic!("devia aplicar: {feito:?}");
+    };
+    let cinco: i32 = sqlx::query_scalar(
+        "SELECT id FROM oraculo_contato WHERE tenant_id = $1 AND telefone = '5511944440005'",
+    )
+    .bind(tenant.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for (quem, entidades) in [
+        (quatro, serde_json::json!({"cidade": "Goiânia"})),
+        (
+            cinco,
+            serde_json::json!({"cidade": "Anápolis", "time": "Vila"}),
+        ),
+    ] {
+        sqlx::query(
+            "UPDATE oraculo_contato SET metadados = jsonb_build_object('entidades', $2::jsonb)
+              WHERE id = $1",
+        )
+        .bind(quem)
+        .bind(entidades)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let antes = estado(&mut tx, &ctx).await;
+    let uniao_id = juntar(&mut tx, &ctx, quatro, cinco).await;
+    let entidades: serde_json::Value =
+        sqlx::query_scalar("SELECT metadados->'entidades' FROM oraculo_contato WHERE id = $1")
+            .bind(quatro)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        entidades,
+        serde_json::json!({"cidade": "Goiânia", "time": "Vila"})
+    );
+    importacao::desfazer(&mut tx, &ctx, importacao_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        contato_numeros::listar(&mut tx, &ctx, quatro)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(matches!(
+        uniao::desfazer(&mut tx, &ctx, uniao_id).await.unwrap(),
+        DesfechoReversao::Desfeita { .. }
+    ));
+    assert_eq!(estado(&mut tx, &ctx).await, antes);
+
+    tx.rollback().await.unwrap();
+}

@@ -107,8 +107,10 @@ impl UniaoStore for PgUniaoStore {
     #[tracing::instrument(skip_all)]
     async fn apagar_fotos_vencidas(&self) -> Result<u64, DbError> {
         let Some(pool) = self.admin_pool.as_ref() else {
-            tracing::warn!("limpeza das junções de contatos sem DATABASE_ADMIN_URL: nada apagado");
-            return Ok(0);
+            // Erro, e não aviso: o prazo de 30 dias do dado pessoal depende disto.
+            return Err(DbError::ConfigError(
+                "limpeza das junções de contatos sem DATABASE_ADMIN_URL".into(),
+            ));
         };
         uniao::apagar_fotos_vencidas(pool).await
     }

@@ -189,7 +189,13 @@ async fn executar_tick(state: &AppState, clock: &dyn Clock) {
                 }
                 Ok(_) => {}
                 Err(e) => {
-                    tracing::error!("scheduler: falha na limpeza das junções: {:?}", e)
+                    tracing::error!("scheduler: falha na limpeza das junções: {:?}", e);
+                    // Uma falha passageira não pode adiar a limpeza por um dia.
+                    let _: Result<(), _> = redis::cmd("PEXPIRE")
+                        .arg("scheduler:lock:fotos_de_uniao")
+                        .arg(3_600_000)
+                        .query_async(&mut conn)
+                        .await;
                 }
             }
         }
