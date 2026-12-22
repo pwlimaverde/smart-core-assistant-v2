@@ -493,6 +493,8 @@ async fn main() -> anyhow::Result<()> {
     let s_cliente_ativo = state_clone.clone();
     let s_cliente_contatos = state_clone.clone();
     let s_cliente_vincular = state_clone.clone();
+    let s_contato_empresas = state_clone.clone();
+    let s_contato_empresa_principal = state_clone.clone();
     let s_fluxo_listar = state_clone.clone();
     let s_campo_listar = state_clone.clone();
     let s_campo_criar = state_clone.clone();
@@ -1604,6 +1606,17 @@ async fn main() -> anyhow::Result<()> {
                     .await
             })
         })
+        .route("ListarClientesDoContato", move |env| {
+            let state = s_contato_empresas.clone();
+            Box::pin(async move { handler_empresas_do_contato(state.cliente.as_ref(), env).await })
+        })
+        .route("DefinirEmpresaPrincipal", move |env| {
+            let state = s_contato_empresa_principal.clone();
+            Box::pin(async move {
+                handler_definir_empresa_principal(state.cliente.as_ref(), state.audit.as_ref(), env)
+                    .await
+            })
+        })
         .route("GetPainelTenant", move |env| {
             let state = s_painel.clone();
             Box::pin(async move { handler_painel_tenant(state.operacional.as_ref(), env).await })
@@ -2439,6 +2452,7 @@ async fn handler_list_atendimentos(store: &dyn ports::AtendimentoStore, env: Env
                         if let Some(c) = contatos.get(&a.id) {
                             obj.insert("contato_nome".into(), serde_json::json!(c.nome));
                             obj.insert("contato_telefone".into(), serde_json::json!(c.telefone));
+                            obj.insert("contato_empresa".into(), serde_json::json!(c.empresa));
                             // P6 — a chave do avatar no R2; o `runtime_api`
                             // assina em lote e devolve `contato_foto_url`.
                             obj.insert(
@@ -7974,6 +7988,70 @@ async fn handler_list_contatos_do_cliente(
             "ListContatosDoClienteReply",
             serde_json::json!({ "contatos": itens }),
         ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// F2 (plano 47) — as empresas do contato, a principal primeiro.
+#[tracing::instrument(skip_all, fields(rpc = "ListarClientesDoContato", tenant_id = %env.tenant_id))]
+async fn handler_empresas_do_contato(store: &dyn ports::ClienteStore, env: Envelope) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let Some(contato_id) = id_do_payload(&payload, "contato_id") else {
+        return erro(
+            error_core::AppError::Validation("contato não informado".into()),
+            &env,
+        );
+    };
+    let ctx = contexto_do_envelope(&env);
+    match store.empresas_do_contato(&ctx, contato_id).await {
+        Ok(itens) => ok_reply(
+            &env,
+            "EmpresasDoContatoReply",
+            serde_json::json!({ "empresas": itens }),
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
+/// F2 — troca a empresa que aparece no cartão. Auditado
+/// (`contato.empresa_principal_alterada`) só com os dois ids.
+#[tracing::instrument(skip_all, fields(rpc = "DefinirEmpresaPrincipal", tenant_id = %env.tenant_id))]
+async fn handler_definir_empresa_principal(
+    store: &dyn ports::ClienteStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let recusa = |msg: &str| erro(error_core::AppError::Validation(msg.into()), &env);
+    let (Some(contato_id), Some(cliente_id)) = (
+        id_do_payload(&payload, "contato_id"),
+        id_do_payload(&payload, "cliente_id"),
+    ) else {
+        return recusa("informe o contato e a empresa");
+    };
+    let ctx = contexto_do_envelope(&env);
+    match store
+        .definir_empresa_principal(&ctx, contato_id, cliente_id)
+        .await
+    {
+        Ok(Some(itens)) => {
+            audit
+                .publish(
+                    &env,
+                    "contato.empresa_principal_alterada",
+                    format!(
+                        "Contato {contato_id}: empresa principal agora é o cliente {cliente_id}"
+                    ),
+                    serde_json::json!({ "contato_id": contato_id, "cliente_id": cliente_id }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "EmpresasDoContatoReply",
+                serde_json::json!({ "empresas": itens }),
+            )
+        }
+        Ok(None) => recusa("esta empresa não está ligada ao contato"),
         Err(e) => erro(e.into(), &env),
     }
 }
@@ -15724,6 +15802,7 @@ mod tests_atendimento_cliente_unit {
                         ultima_mensagem_tipo: "conversation".into(),
                         ultima_mensagem_remetente: "contato".into(),
                         atendente_nome: "Ana".into(),
+                        empresa: "Empresa Exemplo".into(),
                     },
                 )]))
             });
@@ -15735,6 +15814,10 @@ mod tests_atendimento_cliente_unit {
         assert_eq!(body["atendimentos"][0]["nao_lidas"], 3);
         // P13 — o cartão deixa de ser `Contato #id`.
         assert_eq!(body["atendimentos"][0]["contato_nome"], "Maria");
+        assert_eq!(
+            body["atendimentos"][0]["contato_empresa"],
+            "Empresa Exemplo"
+        );
         // P6 — sai a chave do R2 (o runtime_api assina); a URL do CDN não sai mais.
         assert_eq!(
             body["atendimentos"][0]["contato_foto_chave"],
@@ -16525,6 +16608,50 @@ mod tests_atendimento_cliente_unit {
 
         let resp = handler_vincular_contato_cliente(&store, &audit, env).await;
 
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    /// F2 (plano 47): trocar a principal audita só ids e devolve a lista; o
+    /// vínculo que não existe é recusado sem auditoria.
+    #[tokio::test]
+    async fn definir_empresa_principal_audita_so_ids() {
+        use infrastructure_postgres::clientes::clientes::EmpresaDoContato;
+        let mut store = MockClienteStore::new();
+        store
+            .expect_definir_empresa_principal()
+            .times(2)
+            .returning(|_, _, cliente_id| {
+                Ok((cliente_id == 5).then(|| {
+                    vec![EmpresaDoContato {
+                        cliente_id: 5,
+                        nome: "Empresa Exemplo".into(),
+                        principal: true,
+                    }]
+                }))
+            });
+        let mut audit = crate::ports::MockAuditPort::new();
+        audit
+            .expect_publish()
+            .times(1)
+            .withf(|_, evento, descricao, contexto| {
+                evento == "contato.empresa_principal_alterada"
+                    && contexto["cliente_id"] == 5
+                    && !contexto.to_string().contains("Exemplo")
+                    && !descricao.contains("Exemplo")
+            })
+            .returning(|_, _, _, _| ());
+        let pedido = |cliente_id: i32| {
+            envelope_com_payload(
+                "DefinirEmpresaPrincipal",
+                serde_json::json!({ "contato_id": 7, "cliente_id": cliente_id }),
+            )
+        };
+
+        let resp = handler_definir_empresa_principal(&store, &audit, pedido(5)).await;
+        let body: serde_json::Value = serde_json::from_slice(&resp.payload).unwrap();
+        assert_eq!(body["empresas"][0]["principal"], true);
+
+        let resp = handler_definir_empresa_principal(&store, &audit, pedido(6)).await;
         assert_eq!(resp.kind, MessageKind::Error as i32);
     }
 

@@ -548,6 +548,8 @@ message AtendimentoResumo {
   string ultima_mensagem_tipo = 20;
   string ultima_mensagem_remetente = 21; // contato, bot ou atendente
   string atendente_nome = 22;            // vazio quando ninguém assumiu
+  // F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
+  string contato_empresa = 23;
 }
 
 // P16 — conclui a revisão de uma resposta da IA.
@@ -583,6 +585,9 @@ message ObterContatoDoAtendimentoResponse {
   string setor = 14;
   repeated EmailDoContato emails = 15;
   repeated NumeroDoContato numeros = 16;
+  // F2 (plano 47) — todas as empresas, a principal primeiro. `cliente_id` e
+  // `cliente_nome` são os da principal.
+  repeated EmpresaDoContato empresas = 17;
 }
 
 message ListAtendimentosRequest {
@@ -806,6 +811,7 @@ message DestinoDeEncaminhamento {
   string status = 5;
   string atendente_nome = 6;
   int64 data_ultima_mensagem = 7;  // epoch ms
+  string contato_empresa = 8;      // F2 (plano 47); vazia sem vínculo
 }
 
 message ListarDestinosEncaminhamentoResponse {
@@ -1754,6 +1760,10 @@ service AdminService {
   rpc DefinirMyClienteAtivo(DefinirMyClienteAtivoRequest) returns (SimpleOkResponse);
   rpc ListMyContatosDoCliente(MyClienteIdRequest) returns (ListMyContatosDoClienteResponse);
   rpc VincularMyContatoCliente(VincularMyContatoClienteRequest) returns (SimpleOkResponse);
+  // F2 (plano 47) — as empresas do contato, a principal primeiro.
+  rpc ListarClientesDoContato(ListarClientesDoContatoRequest) returns (EmpresasDoContatoResponse);
+  // F2 — troca a empresa que aparece no cartão. A empresa já tem de estar ligada.
+  rpc DefinirEmpresaPrincipal(DefinirEmpresaPrincipalRequest) returns (EmpresasDoContatoResponse);
   // C1 (plano 44) — dados públicos da empresa pelo CNPJ (BrasilAPI, Minha
   // Receita, CNPJá), com cache de 30 dias e limite por tenant. Sem QSA.
   rpc ConsultarCnpj(ConsultarCnpjRequest) returns (ConsultarCnpjResponse);
@@ -1910,6 +1920,26 @@ message NumeroDoContato {
   string tipo = 5;
 }
 
+// F2 (plano 47) — uma empresa (cliente) ligada ao contato.
+message EmpresaDoContato {
+  int32 cliente_id = 1;
+  string nome = 2;
+  bool principal = 3; // a que aparece no cartão do quadro
+}
+
+message ListarClientesDoContatoRequest {
+  int32 contato_id = 1;
+}
+
+message DefinirEmpresaPrincipalRequest {
+  int32 contato_id = 1;
+  int32 cliente_id = 2;
+}
+
+message EmpresasDoContatoResponse {
+  repeated EmpresaDoContato empresas = 1;
+}
+
 message AdicionarEmailDoContatoRequest {
   int32 contato_id = 1;
   string email = 2;
@@ -1977,6 +2007,8 @@ message MyContato {
   repeated EmailDoContato emails = 18;
   // F1 — os números, o principal primeiro. `telefone` (2) é o principal.
   repeated NumeroDoContato numeros = 19;
+  // F2 (plano 47) — as empresas ligadas, a principal primeiro.
+  repeated EmpresaDoContato empresas = 20;
 }
 
 // D1 (plano 44) — colunas escolhidas por quem importa um CSV cujo cabeçalho
@@ -2505,6 +2537,7 @@ message ContatoDoCliente {
   int32 id = 1;
   string nome = 2;
   string telefone = 3;
+  string cargo = 4; // F2 (plano 47)
 }
 
 message ListMyContatosDoClienteResponse {

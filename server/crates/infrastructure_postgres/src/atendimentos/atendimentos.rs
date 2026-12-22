@@ -1081,7 +1081,14 @@ pub async fn listar_ativos_do_tenant(
              AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%')
+                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
+                  OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
+                               JOIN oraculo_cliente bc
+                                 ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
+                              WHERE bv.tenant_id = a.tenant_id AND bv.contato_id = a.contato_id
+                                AND bc.excluido_em IS NULL
+                                AND strpos(texto_de_busca(bc.nome_fantasia),
+                                           texto_de_busca($3)) > 0))
              AND ($4::int IS NULL
                   OR ($4 = -1 AND a.atendente_humano_id IS NULL)
                   OR a.atendente_humano_id = $4)
@@ -1386,7 +1393,14 @@ pub async fn exportar_quadro(
              AND ($3 = '' OR COALESCE(c.nome_contato, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.nome_perfil_whatsapp, '') ILIKE '%' || $3 || '%'
                   OR COALESCE(c.telefone, '') LIKE '%' || $3 || '%'
-                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%')
+                  OR COALESCE(a.assunto, '') ILIKE '%' || $3 || '%'
+                  OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
+                               JOIN oraculo_cliente bc
+                                 ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
+                              WHERE bv.tenant_id = a.tenant_id AND bv.contato_id = a.contato_id
+                                AND bc.excluido_em IS NULL
+                                AND strpos(texto_de_busca(bc.nome_fantasia),
+                                           texto_de_busca($3)) > 0))
              AND (NOT $4 OR a.atendente_humano_id IN (
                    SELECT x.id FROM oraculo_atendente x
                     WHERE x.tenant_id = a.tenant_id AND x.usuario_id = $5))
@@ -1605,6 +1619,8 @@ pub struct ContatoDoQuadro {
     pub ultima_mensagem_remetente: String,
     /// Nome do atendente humano atribuído; vazio quando ninguém assumiu.
     pub atendente_nome: String,
+    /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
+    pub empresa: String,
 }
 
 #[tracing::instrument(skip_all, fields(quantidade = ids.len()))]
@@ -1614,7 +1630,7 @@ pub async fn contatos_do_quadro(
     ids: &[i32],
 ) -> Result<Vec<ContatoDoQuadro>, DbError> {
     ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
-    let rows = sqlx::query_as::<_, ContatoDoQuadro>(
+    let rows = sqlx::query_as::<_, ContatoDoQuadro>(concat!(
         r#"SELECT a.id AS atendimento_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS nome,
@@ -1626,7 +1642,9 @@ pub async fn contatos_do_quadro(
                       AS ultima_mensagem,
                   COALESCE(m.tipo, '') AS ultima_mensagem_tipo,
                   COALESCE(m.remetente, '') AS ultima_mensagem_remetente,
-                  COALESCE(at.nome, '') AS atendente_nome
+                  COALESCE(at.nome, '') AS atendente_nome, "#,
+        crate::empresa_do_contato!(),
+        r#" AS empresa
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1641,8 +1659,8 @@ pub async fn contatos_do_quadro(
                     ORDER BY mm.timestamp DESC, mm.id DESC
                     LIMIT 1
              ) m ON TRUE
-            WHERE a.tenant_id = $1 AND a.id = ANY($2)"#,
-    )
+            WHERE a.tenant_id = $1 AND a.id = ANY($2)"#
+    ))
     .bind(ctx.tenant_id)
     .bind(ids)
     .fetch_all(&mut **tx)
@@ -1677,6 +1695,8 @@ pub struct ContatoComFoto {
     pub setor: String,
     pub emails: serde_json::Value,
     pub numeros: serde_json::Value,
+    /// F2 — as empresas vivas, a principal primeiro.
+    pub empresas: serde_json::Value,
 }
 
 #[tracing::instrument(skip_all, fields(atendimento_id = atendimento_id))]
@@ -1706,7 +1726,9 @@ pub async fn contato_do_atendimento(
         crate::emails_do_contato!(),
         " AS emails, ",
         crate::numeros_do_contato!(),
-        " AS numeros
+        " AS numeros, ",
+        crate::empresas_do_contato!(),
+        " AS empresas
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1717,7 +1739,7 @@ pub async fn contato_do_atendimento(
                      ON cli.id = cc.cliente_id AND cli.tenant_id = cc.tenant_id
                   WHERE cc.contato_id = c.id AND cc.tenant_id = c.tenant_id
                     AND cli.excluido_em IS NULL
-                  ORDER BY cli.id
+                  ORDER BY cc.principal DESC, cli.id
                   LIMIT 1
              ) cl ON TRUE
             WHERE a.tenant_id = $1 AND a.id = $2"

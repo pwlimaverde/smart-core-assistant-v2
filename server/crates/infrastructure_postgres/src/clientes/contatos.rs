@@ -49,6 +49,41 @@ macro_rules! emails_do_contato {
     };
 }
 
+/// F2 (plano 47) — o nome da empresa principal do contato `c`, ou vazio.
+///
+/// A principal, se estiver viva; senão a de menor id entre as vivas. É a mesma
+/// ordem em toda tela, para o cartão e a ficha nunca discordarem.
+#[macro_export]
+macro_rules! empresa_do_contato {
+    () => {
+        "COALESCE((SELECT ec.nome_fantasia
+                     FROM oraculo_cliente_contatos ev
+                     JOIN oraculo_cliente ec
+                       ON ec.id = ev.cliente_id AND ec.tenant_id = ev.tenant_id
+                    WHERE ev.tenant_id = c.tenant_id AND ev.contato_id = c.id
+                      AND ec.excluido_em IS NULL
+                    ORDER BY ev.principal DESC, ev.cliente_id
+                    LIMIT 1), '')"
+    };
+}
+
+/// F2 — todas as empresas vivas do contato `c`, em JSON, a principal primeiro.
+/// A primeira da lista é a que vale como principal, mesmo sem marca.
+#[macro_export]
+macro_rules! empresas_do_contato {
+    () => {
+        "(SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                         'cliente_id', lv.cliente_id, 'nome', lc.nome_fantasia,
+                         'principal', lv.principal)
+                     ORDER BY lv.principal DESC, lv.cliente_id), '[]'::jsonb)
+            FROM oraculo_cliente_contatos lv
+            JOIN oraculo_cliente lc
+              ON lc.id = lv.cliente_id AND lc.tenant_id = lv.tenant_id
+           WHERE lv.tenant_id = c.tenant_id AND lv.contato_id = c.id
+             AND lc.excluido_em IS NULL)"
+    };
+}
+
 /// F1 (plano 47) — os números do contato `c`, em JSON. Até a tabela de números
 /// existir (F3), é só o da coluna.
 #[macro_export]
@@ -115,6 +150,8 @@ pub struct ContatoDaLista {
     pub emails: serde_json::Value,
     /// F1 — os números; até a F3, só o principal.
     pub numeros: serde_json::Value,
+    /// F2 — as empresas vivas, a principal primeiro.
+    pub empresas: serde_json::Value,
 }
 
 /// F1 (plano 47) — uma página da lista.
@@ -783,7 +820,9 @@ async fn linhas_da_lista(
         crate::emails_do_contato!(),
         " AS emails, ",
         crate::numeros_do_contato!(),
-        " AS numeros
+        " AS numeros, ",
+        crate::empresas_do_contato!(),
+        " AS empresas
            FROM oraculo_contato c
            LEFT JOIN LATERAL (
                SELECT COALESCE(m.arquivo_miniatura, m.arquivo_midia) AS miniatura_chave

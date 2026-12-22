@@ -1255,6 +1255,24 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// F2 (plano 47) — as empresas do contato, a principal primeiro.
+  $grpc.ResponseFuture<$0.EmpresasDoContatoResponse> listarClientesDoContato(
+    $0.ListarClientesDoContatoRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listarClientesDoContato, request,
+        options: options);
+  }
+
+  /// F2 — troca a empresa que aparece no cartão. A empresa já tem de estar ligada.
+  $grpc.ResponseFuture<$0.EmpresasDoContatoResponse> definirEmpresaPrincipal(
+    $0.DefinirEmpresaPrincipalRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$definirEmpresaPrincipal, request,
+        options: options);
+  }
+
   /// C1 (plano 44) — dados públicos da empresa pelo CNPJ (BrasilAPI, Minha
   /// Receita, CNPJá), com cache de 30 dias e limite por tenant. Sem QSA.
   $grpc.ResponseFuture<$0.ConsultarCnpjResponse> consultarCnpj(
@@ -2226,6 +2244,16 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/VincularMyContatoCliente',
       ($0.VincularMyContatoClienteRequest value) => value.writeToBuffer(),
       $0.SimpleOkResponse.fromBuffer);
+  static final _$listarClientesDoContato = $grpc.ClientMethod<
+          $0.ListarClientesDoContatoRequest, $0.EmpresasDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/ListarClientesDoContato',
+      ($0.ListarClientesDoContatoRequest value) => value.writeToBuffer(),
+      $0.EmpresasDoContatoResponse.fromBuffer);
+  static final _$definirEmpresaPrincipal = $grpc.ClientMethod<
+          $0.DefinirEmpresaPrincipalRequest, $0.EmpresasDoContatoResponse>(
+      '/smartcore.contracts.queries.AdminService/DefinirEmpresaPrincipal',
+      ($0.DefinirEmpresaPrincipalRequest value) => value.writeToBuffer(),
+      $0.EmpresasDoContatoResponse.fromBuffer);
   static final _$consultarCnpj =
       $grpc.ClientMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
           '/smartcore.contracts.queries.AdminService/ConsultarCnpj',
@@ -3711,6 +3739,24 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.VincularMyContatoClienteRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListarClientesDoContatoRequest,
+            $0.EmpresasDoContatoResponse>(
+        'ListarClientesDoContato',
+        listarClientesDoContato_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListarClientesDoContatoRequest.fromBuffer(value),
+        ($0.EmpresasDoContatoResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DefinirEmpresaPrincipalRequest,
+            $0.EmpresasDoContatoResponse>(
+        'DefinirEmpresaPrincipal',
+        definirEmpresaPrincipal_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DefinirEmpresaPrincipalRequest.fromBuffer(value),
+        ($0.EmpresasDoContatoResponse value) => value.writeToBuffer()));
     $addMethod(
         $grpc.ServiceMethod<$0.ConsultarCnpjRequest, $0.ConsultarCnpjResponse>(
             'ConsultarCnpj',
@@ -5284,6 +5330,24 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> vincularMyContatoCliente(
       $grpc.ServiceCall call, $0.VincularMyContatoClienteRequest request);
+
+  $async.Future<$0.EmpresasDoContatoResponse> listarClientesDoContato_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ListarClientesDoContatoRequest> $request) async {
+    return listarClientesDoContato($call, await $request);
+  }
+
+  $async.Future<$0.EmpresasDoContatoResponse> listarClientesDoContato(
+      $grpc.ServiceCall call, $0.ListarClientesDoContatoRequest request);
+
+  $async.Future<$0.EmpresasDoContatoResponse> definirEmpresaPrincipal_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.DefinirEmpresaPrincipalRequest> $request) async {
+    return definirEmpresaPrincipal($call, await $request);
+  }
+
+  $async.Future<$0.EmpresasDoContatoResponse> definirEmpresaPrincipal(
+      $grpc.ServiceCall call, $0.DefinirEmpresaPrincipalRequest request);
 
   $async.Future<$0.ConsultarCnpjResponse> consultarCnpj_Pre(
       $grpc.ServiceCall $call,
