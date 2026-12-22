@@ -24,7 +24,6 @@ use infrastructure_postgres::atendimentos::mensagens::{
 use infrastructure_postgres::atendimentos::movimentos::{
     MovimentoFluxoRepository, PostgresMovimentoFluxoRepository,
 };
-use infrastructure_postgres::clientes::contatos::{ContatoRepository, PostgresContatoRepository};
 use infrastructure_postgres::idempotencia;
 use infrastructure_postgres::operacional::atendentes::{
     AtendenteRepository, PostgresAtendenteRepository,
