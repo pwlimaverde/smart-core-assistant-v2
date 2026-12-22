@@ -38,7 +38,8 @@ pub struct OutboxEvent {
 #[async_trait]
 pub trait OutboxStore: Send + Sync {
     /// Busca até `limit` eventos ainda não publicados e já na hora de sair, mais
-    /// antigos primeiro.
+    /// antigos primeiro. Eventos da mesma transação empatam em `occurred_at`: o
+    /// horário agendado desempata, para um lote atrasado não sair embaralhado.
     async fn fetch_pending(&self, limit: i64) -> anyhow::Result<Vec<OutboxEvent>>;
 
     /// Publica um envelope de evento no barramento (Redis Streams).
@@ -72,7 +73,7 @@ impl OutboxStore for PgOutboxStore {
                FROM outbox
                WHERE published_at IS NULL
                  AND (disponivel_em IS NULL OR disponivel_em <= NOW())
-               ORDER BY occurred_at ASC
+               ORDER BY occurred_at ASC, disponivel_em ASC NULLS FIRST
                LIMIT $1"#,
         )
         .bind(limit)

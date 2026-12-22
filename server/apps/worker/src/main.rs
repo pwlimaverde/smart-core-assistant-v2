@@ -5711,6 +5711,7 @@ async fn processar_mensagem_persistida(
                 "id": instance_id,
                 "to_number": to_number,
                 "text": conteudo,
+                "encaminhada": leva_selo_de_encaminhada(&envelope.payload),
             });
             enviar_com_retry(
                 state,
@@ -5893,13 +5894,14 @@ fn corpo_envio_midia(
         "media_url": media_url,
         "caption": legenda_do_anexo(midia),
         "file_name": nome_arquivo,
-        "encaminhada": anexo_encaminhado(midia),
+        "encaminhada": leva_selo_de_encaminhada(midia),
     })
 }
 
-/// A mídia deve chegar ao contato com o selo "Encaminhada".
-fn anexo_encaminhado(midia: &serde_json::Value) -> bool {
-    midia
+/// A mensagem deve chegar ao contato com o selo "Encaminhada". O campo vem no
+/// bloco `midia` do anexo e na raiz do evento no texto.
+fn leva_selo_de_encaminhada(origem: &serde_json::Value) -> bool {
+    origem
         .get("encaminhada")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
@@ -5928,7 +5930,7 @@ fn http_status_do_erro(mensagem: &str) -> Option<u16> {
         tenant_id = %tenant_id,
         mensagem_id = mensagem_id,
         categoria = tracing::field::Empty,
-        encaminhada = anexo_encaminhado(midia),
+        encaminhada = leva_selo_de_encaminhada(midia),
         tentativas = tracing::field::Empty,
         http_status = tracing::field::Empty,
         error_code = tracing::field::Empty
@@ -6946,10 +6948,16 @@ mod tests {
                     }
                 })
             });
+        let selos = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let selos_c = selos.clone();
         let wa_server = Server::new(Endpoint::parse(wa_addr).unwrap(), "flatbuffers").route(
             "SendWhatsappMessage",
-            |env| {
+            move |env| {
+                let selos = selos_c.clone();
                 Box::pin(async move {
+                    let pedido: serde_json::Value =
+                        serde_json::from_slice(&env.payload).unwrap_or_default();
+                    selos.lock().unwrap().push(pedido["encaminhada"].clone());
                     let reply =
                         serde_json::json!({ "status": "success", "message_id": "WA-STANZA-1" });
                     Envelope {
@@ -6987,6 +6995,16 @@ mod tests {
             "Esperava sucesso, obteve: {:?}",
             resultado
         );
+
+        // Texto encaminhado leva o selo; o comum, não.
+        let mut evt = evento_message_persistida("atendente", 101);
+        let mut payload: serde_json::Value = serde_json::from_str(&evt.payload).unwrap();
+        payload["encaminhada"] = true.into();
+        evt.payload = payload.to_string();
+        processar_mensagem_persistida(&state, evt)
+            .await
+            .expect("texto encaminhado");
+        assert_eq!(*selos.lock().unwrap(), vec![false, true]);
 
         pg_handle.abort();
         wa_handle.abort();

@@ -8,7 +8,8 @@
 // ignore_for_file: constant_identifier_names
 // ignore_for_file: curly_braces_in_flow_control_structures
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
-// ignore_for_file: non_constant_identifier_names, unused_import
+// ignore_for_file: non_constant_identifier_names
+// ignore_for_file: unused_import
 
 import 'dart:convert' as $convert;
 import 'dart:core' as $core;
@@ -2531,6 +2532,7 @@ const ResultadoDoEncaminhamento$json = {
     {'1': 'aceito', '3': 2, '4': 1, '5': 8, '10': 'aceito'},
     {'1': 'message_id', '3': 3, '4': 1, '5': 5, '10': 'messageId'},
     {'1': 'motivo', '3': 4, '4': 1, '5': 9, '10': 'motivo'},
+    {'1': 'message_ids', '3': 5, '4': 3, '5': 5, '10': 'messageIds'},
   ],
 };
 
@@ -2538,7 +2540,8 @@ const ResultadoDoEncaminhamento$json = {
 final $typed_data.Uint8List resultadoDoEncaminhamentoDescriptor = $convert.base64Decode(
     'ChlSZXN1bHRhZG9Eb0VuY2FtaW5oYW1lbnRvEiUKDmF0ZW5kaW1lbnRvX2lkGAEgASgFUg1hdG'
     'VuZGltZW50b0lkEhYKBmFjZWl0bxgCIAEoCFIGYWNlaXRvEh0KCm1lc3NhZ2VfaWQYAyABKAVS'
-    'CW1lc3NhZ2VJZBIWCgZtb3Rpdm8YBCABKAlSBm1vdGl2bw==');
+    'CW1lc3NhZ2VJZBIWCgZtb3Rpdm8YBCABKAlSBm1vdGl2bxIfCgttZXNzYWdlX2lkcxgFIAMoBV'
+    'IKbWVzc2FnZUlkcw==');
 
 @$core.Deprecated('Use encaminharMidiaResponseDescriptor instead')
 const EncaminharMidiaResponse$json = {
@@ -2560,6 +2563,45 @@ final $typed_data.Uint8List encaminharMidiaResponseDescriptor = $convert.base64D
     'ChdFbmNhbWluaGFyTWlkaWFSZXNwb25zZRJWCgpyZXN1bHRhZG9zGAEgAygLMjYuc21hcnRjb3'
     'JlLmNvbnRyYWN0cy5xdWVyaWVzLlJlc3VsdGFkb0RvRW5jYW1pbmhhbWVudG9SCnJlc3VsdGFk'
     'b3M=');
+
+@$core.Deprecated('Use encaminharMensagensRequestDescriptor instead')
+const EncaminharMensagensRequest$json = {
+  '1': 'EncaminharMensagensRequest',
+  '2': [
+    {'1': 'mensagem_ids', '3': 1, '4': 3, '5': 5, '10': 'mensagemIds'},
+    {'1': 'atendimento_ids', '3': 2, '4': 3, '5': 5, '10': 'atendimentoIds'},
+    {'1': 'action_id', '3': 3, '4': 1, '5': 9, '10': 'actionId'},
+  ],
+};
+
+/// Descriptor for `EncaminharMensagensRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMensagensRequestDescriptor =
+    $convert.base64Decode(
+        'ChpFbmNhbWluaGFyTWVuc2FnZW5zUmVxdWVzdBIhCgxtZW5zYWdlbV9pZHMYASADKAVSC21lbn'
+        'NhZ2VtSWRzEicKD2F0ZW5kaW1lbnRvX2lkcxgCIAMoBVIOYXRlbmRpbWVudG9JZHMSGwoJYWN0'
+        'aW9uX2lkGAMgASgJUghhY3Rpb25JZA==');
+
+@$core.Deprecated('Use encaminharMensagensResponseDescriptor instead')
+const EncaminharMensagensResponse$json = {
+  '1': 'EncaminharMensagensResponse',
+  '2': [
+    {
+      '1': 'resultados',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ResultadoDoEncaminhamento',
+      '10': 'resultados'
+    },
+  ],
+};
+
+/// Descriptor for `EncaminharMensagensResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMensagensResponseDescriptor =
+    $convert.base64Decode(
+        'ChtFbmNhbWluaGFyTWVuc2FnZW5zUmVzcG9uc2USVgoKcmVzdWx0YWRvcxgBIAMoCzI2LnNtYX'
+        'J0Y29yZS5jb250cmFjdHMucXVlcmllcy5SZXN1bHRhZG9Eb0VuY2FtaW5oYW1lbnRvUgpyZXN1'
+        'bHRhZG9z');
 
 @$core.Deprecated('Use eventoDaTimelineDescriptor instead')
 const EventoDaTimeline$json = {

@@ -94,6 +94,8 @@ use contracts::grpc::queries::{
     DetalheAtendimentoResponse,
     DetalheDaConexaoRequest,
     DetalheDaConexaoResponse,
+    EncaminharMensagensRequest,
+    EncaminharMensagensResponse,
     EncaminharMidiaRequest,
     EncaminharMidiaResponse,
     EntidadeDaConversa,
@@ -1369,6 +1371,19 @@ fn chave_de_upload_do_atendimento(chave: &str, atendimento_id: i32) -> bool {
         .is_some_and(|resto| Uuid::parse_str(resto).is_ok())
 }
 
+/// Conferências de arquivo e cópias que um encaminhamento faz ao mesmo tempo. Uma
+/// seleção grande soma dezenas, e o `data_storage` atende a todos os tenants.
+const PARALELISMO_DO_ENCAMINHAMENTO: usize = 8;
+
+/// O que o app pediu numa das duas rotas de encaminhamento.
+struct PedidoDeEncaminhamento {
+    mensagem_ids: Vec<i32>,
+    atendimento_ids: Vec<i32>,
+    /// `Some` só na rota de uma mídia: troca a legenda original.
+    legenda: Option<String>,
+    action_id: String,
+}
+
 /// Resultados por destino, do JSON do `data_postgres` para o contrato.
 fn resultados_do_encaminhamento(corpo: &serde_json::Value) -> Vec<ResultadoDoEncaminhamento> {
     let numero = |v: &serde_json::Value, campo: &str| {
@@ -1384,8 +1399,30 @@ fn resultados_do_encaminhamento(corpo: &serde_json::Value) -> Vec<ResultadoDoEnc
             aceito: r.get("aceito").and_then(|v| v.as_bool()).unwrap_or(false),
             message_id: numero(r, "message_id"),
             motivo: texto_do(r, "motivo"),
+            message_ids: ids_do(r, "message_ids"),
         })
         .collect()
+}
+
+/// Lista de ids de um campo do JSON interno.
+fn ids_do(corpo: &serde_json::Value, campo: &str) -> Vec<i32> {
+    corpo
+        .get(campo)
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_i64())
+        .filter_map(|v| i32::try_from(v).ok())
+        .collect()
+}
+
+/// Lista de objetos de um campo do JSON interno.
+fn itens_do(corpo: &serde_json::Value, campo: &str) -> Vec<serde_json::Value> {
+    corpo
+        .get(campo)
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Envelope interno do encaminhamento, sem identidade de usuário.
@@ -2176,19 +2213,56 @@ impl AdminFacade {
         serde_json::from_slice(&resp.payload).map_err(|e| Status::internal(e.to_string()))
     }
 
-    /// Preparar, conferir, copiar e gravar — ver `encaminhar_midia`.
+    /// Executa o encaminhamento e anota o resultado no span aberto.
+    async fn atender_encaminhamento(
+        &self,
+        claims: &application::jwt::Claims,
+        traceparent: &str,
+        pedido: PedidoDeEncaminhamento,
+    ) -> Result<Vec<ResultadoDoEncaminhamento>, Status> {
+        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
+            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
+        let span = tracing::Span::current();
+        span.record("tenant_id", tracing::field::display(&tenant_uuid));
+        span.record("mensagens", pedido.mensagem_ids.len());
+        span.record("destinos", pedido.atendimento_ids.len());
+
+        let resultado = self
+            .executar_encaminhamento(claims, tenant_uuid, traceparent, pedido)
+            .await;
+        match &resultado {
+            Ok(r) => {
+                span.record("aceitos", r.iter().filter(|r| r.aceito).count());
+            }
+            Err(status) => {
+                span.record("error_code", tracing::field::debug(status.code()));
+            }
+        }
+        resultado
+    }
+
+    /// Preparar, conferir, copiar e gravar.
+    ///
+    /// A borda só orquestra: o `data_postgres` valida e diz o que copiar, o
+    /// `data_storage` confere cada arquivo uma vez e faz as cópias, e o
+    /// `data_postgres` grava os aceitos numa transação. Repetir o mesmo
+    /// `action_id` devolve o mesmo resultado.
+    ///
+    /// Se a gravação falhar, as cópias não são apagadas: um tempo esgotado pode
+    /// esconder uma gravação que deu certo. A repetição reusa as mesmas chaves e
+    /// o que sobrar sai pela expiração do bucket.
     async fn executar_encaminhamento(
         &self,
         claims: &application::jwt::Claims,
         tenant_uuid: Uuid,
         traceparent: &str,
-        pedido: EncaminharMidiaRequest,
+        pedido: PedidoDeEncaminhamento,
     ) -> Result<Vec<ResultadoDoEncaminhamento>, Status> {
-        let Some(storage) = self.deps.storage.as_ref() else {
-            return Err(Status::unavailable("errors.midia.storage_indisponivel"));
-        };
+        use futures_util::{StreamExt, TryStreamExt};
+
+        let varias = pedido.mensagem_ids.len() > 1;
         let mut corpo_do_pedido = serde_json::json!({
-            "mensagem_id": pedido.mensagem_id,
+            "mensagem_ids": pedido.mensagem_ids,
             "atendimento_ids": pedido.atendimento_ids,
             "legenda": pedido.legenda,
             "action_id": pedido.action_id,
@@ -2202,76 +2276,104 @@ impl AdminFacade {
                 corpo_do_pedido.clone(),
             )
             .await?;
-        let copias: Vec<(i64, String)> = preparado
-            .get("copias")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|c| {
-                Some((
-                    c.get("atendimento_id")?.as_i64()?,
-                    c.get("chave")?.as_str()?.to_string(),
-                ))
-            })
-            .collect();
-        // Pedido já aplicado, ou nenhum destino pode receber: nada a copiar.
-        if copias.is_empty() {
+        let mut copiados = ids_do(&preparado, "aceitos");
+        // Pedido já aplicado, ou nenhum destino pode receber: nada a fazer.
+        if copiados.is_empty() {
             return Ok(resultados_do_encaminhamento(&preparado));
         }
 
-        let chave_origem = texto_do(&preparado, "chave_origem");
-        let conferida = conferir_midia_no_storage(
-            storage,
-            envelope_do_encaminhamento(
-                tenant_uuid,
-                traceparent,
-                "InspecionarMidia",
-                &serde_json::json!({
-                    "file_name": chave_origem,
-                    "mimetype": texto_do(&preparado, "mimetype"),
-                }),
-            ),
-        )
-        .await
-        .map_err(|status| match status.code() {
-            // Aqui o arquivo já existia: "upload não concluído" confundiria.
-            tonic::Code::FailedPrecondition => {
-                Status::failed_precondition("O arquivo não está mais disponível")
-            }
-            _ => status,
-        })?;
-        tracing::Span::current().record("categoria", conferida.categoria.as_str());
+        let midias = itens_do(&preparado, "midias");
+        let mut conferidas = Vec::<serde_json::Value>::with_capacity(midias.len());
+        // Seleção só de texto não depende do armazenamento.
+        if !midias.is_empty() {
+            let Some(storage) = self.deps.storage.as_ref() else {
+                return Err(Status::unavailable("errors.midia.storage_indisponivel"));
+            };
 
-        let copiados: Vec<i64> =
-            futures_util::future::join_all(copias.into_iter().map(|(id, chave)| {
-                let pedido = envelope_do_encaminhamento(
+            // Listas de futuros prontas antes do `stream`: um closure dentro dele
+            // prenderia o empréstimo e o método deixaria de ser `Send`.
+            let mut conferencias = Vec::with_capacity(midias.len());
+            for midia in &midias {
+                let env = envelope_do_encaminhamento(
+                    tenant_uuid,
+                    traceparent,
+                    "InspecionarMidia",
+                    &serde_json::json!({
+                        "file_name": texto_do(midia, "chave"),
+                        "mimetype": texto_do(midia, "mimetype"),
+                    }),
+                );
+                let mensagem_id = midia["mensagem_id"].clone();
+                conferencias.push(async move {
+                    conferir_midia_no_storage(storage, env)
+                        .await
+                        .map(|conferida| {
+                            serde_json::json!({
+                                "mensagem_id": mensagem_id,
+                                "categoria": conferida.categoria,
+                                "bytes": conferida.bytes,
+                            })
+                        })
+                });
+            }
+            conferidas = futures_util::stream::iter(conferencias)
+                .buffer_unordered(PARALELISMO_DO_ENCAMINHAMENTO)
+                .try_collect()
+                .await
+                .map_err(|status| match status.code() {
+                    // Aqui o arquivo já existia: "upload não concluído" confundiria.
+                    tonic::Code::FailedPrecondition if varias => Status::failed_precondition(
+                        "Um dos arquivos selecionados não está mais disponível. \
+                         Desmarque-o e tente de novo",
+                    ),
+                    tonic::Code::FailedPrecondition => {
+                        Status::failed_precondition("O arquivo não está mais disponível")
+                    }
+                    _ => status,
+                })?;
+
+            let mut copias = Vec::new();
+            for copia in itens_do(&preparado, "copias") {
+                let mensagem_id = &copia["mensagem_id"];
+                let da_mensagem = |lista: &[serde_json::Value]| {
+                    lista
+                        .iter()
+                        .find(|m| &m["mensagem_id"] == mensagem_id)
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                let env = envelope_do_encaminhamento(
                     tenant_uuid,
                     traceparent,
                     "CopiarObjeto",
                     &serde_json::json!({
-                        "origem": chave_origem,
-                        "destino": chave,
-                        "bytes": conferida.bytes,
+                        "origem": texto_do(&da_mensagem(&midias), "chave"),
+                        "destino": texto_do(&copia, "chave"),
+                        "bytes": da_mensagem(&conferidas)["bytes"],
                     }),
                 );
-                async move { copiar_no_storage(storage, pedido).await.then_some(id) }
-            }))
-            .await
-            .into_iter()
-            .flatten()
-            .collect();
+                let atendimento_id = copia["atendimento_id"].as_i64().unwrap_or_default();
+                copias.push(async move { (atendimento_id, copiar_no_storage(storage, env).await) });
+            }
+            let feitas: Vec<(i64, bool)> = futures_util::stream::iter(copias)
+                .buffer_unordered(PARALELISMO_DO_ENCAMINHAMENTO)
+                .collect()
+                .await;
+            // Uma cópia que falha tira o destino inteiro: ele receberia a
+            // seleção pela metade.
+            copiados.retain(|id| !feitas.iter().any(|(d, ok)| *d == i64::from(*id) && !ok));
+        }
 
         // Mesmo sem nenhuma cópia a gravação é chamada: é ela que devolve o
         // motivo de cada destino, sem gravar nada.
-        corpo_do_pedido["categoria"] = conferida.categoria.into();
-        corpo_do_pedido["bytes"] = conferida.bytes.into();
+        corpo_do_pedido["conferidas"] = conferidas.into();
         corpo_do_pedido["copiados"] = copiados.into();
         let gravado = self
             .chamar_pg_do_encaminhamento(
                 claims,
                 tenant_uuid,
                 traceparent,
-                "EncaminharMidia",
+                "EncaminharMensagens",
                 corpo_do_pedido,
             )
             .await?;
@@ -10400,7 +10502,7 @@ impl AdminService for AdminFacade {
         }))
     }
 
-    /// Atendimentos em aberto que podem receber a mídia, com busca por nome ou
+    /// Atendimentos em aberto que podem receber a mensagem, com busca por nome ou
     /// número. O texto da busca é dado pessoal: não entra no span.
     #[tracing::instrument(
         skip_all,
@@ -10469,24 +10571,15 @@ impl AdminService for AdminFacade {
         }))
     }
 
-    /// Encaminha a mídia de uma mensagem para até 5 atendimentos em aberto.
-    ///
-    /// A borda só orquestra: o `data_postgres` valida e diz o que copiar, o
-    /// `data_storage` confere o arquivo uma vez e faz as cópias, e o
-    /// `data_postgres` grava os aceitos numa transação. Repetir o mesmo
-    /// `action_id` devolve o mesmo resultado.
-    ///
-    /// Se a gravação falhar, as cópias não são apagadas: um tempo esgotado pode
-    /// esconder uma gravação que deu certo. A repetição reusa as mesmas chaves e
-    /// o que sobrar sai pela expiração do bucket.
+    /// Encaminha a mídia de uma mensagem para até 5 atendimentos em aberto, com a
+    /// legenda que o atendente escolheu. Ver [`Self::executar_encaminhamento`].
     #[tracing::instrument(
         skip_all,
         fields(
             service = "runtime_api",
             rpc = "EncaminharMidia",
             tenant_id = tracing::field::Empty,
-            mensagem_id = tracing::field::Empty,
-            categoria = tracing::field::Empty,
+            mensagens = tracing::field::Empty,
             destinos = tracing::field::Empty,
             aceitos = tracing::field::Empty,
             error_code = tracing::field::Empty,
@@ -10500,28 +10593,58 @@ impl AdminService for AdminFacade {
         let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
         exigir_escopo(&claims, &["atendimentos:write"], "EncaminharMidia")?;
         let traceparent = traceparent_do_metadata(&req);
-        let tenant_uuid = Uuid::parse_str(&claims.tenant_id)
-            .map_err(|_| Status::invalid_argument("Invalid tenant UUID"))?;
         let inner = req.into_inner();
-        let span = tracing::Span::current();
-        span.record("tenant_id", tracing::field::display(&tenant_uuid));
-        span.record("mensagem_id", inner.mensagem_id);
-        span.record("destinos", inner.atendimento_ids.len());
+        let resultados = self
+            .atender_encaminhamento(
+                &claims,
+                &traceparent,
+                PedidoDeEncaminhamento {
+                    mensagem_ids: vec![inner.mensagem_id],
+                    atendimento_ids: inner.atendimento_ids,
+                    legenda: Some(inner.legenda),
+                    action_id: inner.action_id,
+                },
+            )
+            .await?;
+        Ok(Response::new(EncaminharMidiaResponse { resultados }))
+    }
 
-        let resultado = self
-            .executar_encaminhamento(&claims, tenant_uuid, &traceparent, inner)
-            .await;
-        match &resultado {
-            Ok(r) => {
-                span.record("aceitos", r.iter().filter(|r| r.aceito).count());
-            }
-            Err(status) => {
-                span.record("error_code", tracing::field::debug(status.code()));
-            }
-        }
-        Ok(Response::new(EncaminharMidiaResponse {
-            resultados: resultado?,
-        }))
+    /// Encaminha as mensagens selecionadas numa conversa, na ordem dela, para até
+    /// 5 atendimentos em aberto. Ver [`Self::executar_encaminhamento`].
+    #[tracing::instrument(
+        skip_all,
+        fields(
+            service = "runtime_api",
+            rpc = "EncaminharMensagens",
+            tenant_id = tracing::field::Empty,
+            mensagens = tracing::field::Empty,
+            destinos = tracing::field::Empty,
+            aceitos = tracing::field::Empty,
+            error_code = tracing::field::Empty,
+            traceparent
+        )
+    )]
+    async fn encaminhar_mensagens(
+        &self,
+        req: Request<EncaminharMensagensRequest>,
+    ) -> Result<Response<EncaminharMensagensResponse>, Status> {
+        let claims = exigir_autenticado_do_metadata(&self.deps, &req).await?;
+        exigir_escopo(&claims, &["atendimentos:write"], "EncaminharMensagens")?;
+        let traceparent = traceparent_do_metadata(&req);
+        let inner = req.into_inner();
+        let resultados = self
+            .atender_encaminhamento(
+                &claims,
+                &traceparent,
+                PedidoDeEncaminhamento {
+                    mensagem_ids: inner.mensagem_ids,
+                    atendimento_ids: inner.atendimento_ids,
+                    legenda: None,
+                    action_id: inner.action_id,
+                },
+            )
+            .await?;
+        Ok(Response::new(EncaminharMensagensResponse { resultados }))
     }
 
     /// N9/E2 — galeria da ficha: as mídias do atendimento, com URL assinada.
@@ -14292,6 +14415,7 @@ mod tests {
             "ListAtendimentos" => facade.list_atendimentos(Request::new(ListAtendimentosRequest::default())).await,
             "GetThread" => facade.get_thread(Request::new(GetThreadRequest::default())).await,
             "EncaminharMidia" => facade.encaminhar_midia(Request::new(EncaminharMidiaRequest::default())).await,
+            "EncaminharMensagens" => facade.encaminhar_mensagens(Request::new(EncaminharMensagensRequest::default())).await,
             "ListarDestinosEncaminhamento" => facade.listar_destinos_encaminhamento(Request::new(ListarDestinosEncaminhamentoRequest::default())).await,
             "MoveAtendimentoEtapa" => facade.move_atendimento_etapa(Request::new(MoveAtendimentoEtapaRequest::default())).await,
             "SendOutboundMessage" => facade.send_outbound_message(Request::new(SendOutboundMessageRequest::default())).await,
@@ -15316,34 +15440,57 @@ mod tests {
         let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers")
             .route("PrepararEncaminhamento", move |env| {
                 Box::pin(async move {
-                    // A mensagem 8 é a de arquivo que sumiu do bucket.
-                    let origem = if corpo_de(&env)["mensagem_id"] == 8 {
-                        "media/t/1/image/sumiu"
-                    } else {
-                        "media/t/1/image/viva"
+                    let pedido = corpo_de(&env);
+                    // 7: mídia avulsa. 8: arquivo que sumiu do bucket. 20 e 21:
+                    // seleção de texto + mídia. 30: só texto.
+                    let ids = ids_do(&pedido, "mensagem_ids");
+                    let midia = |id: i32, chave: &str| {
+                        serde_json::json!({
+                            "mensagem_id": id,
+                            "chave": format!("media/t/1/image/{chave}"),
+                            "mimetype": "image/png",
+                        })
                     };
+                    let midias: Vec<serde_json::Value> = ids
+                        .iter()
+                        .filter_map(|id| match id {
+                            7 | 21 => Some(midia(*id, "viva")),
+                            8 => Some(midia(*id, "sumiu")),
+                            _ => None,
+                        })
+                        .collect();
+                    let copias: Vec<serde_json::Value> = midias
+                        .iter()
+                        .flat_map(|m| {
+                            [("outbound/1/a", 1), ("outbound/2/b", 2)].map(|(chave, destino)| {
+                                serde_json::json!({
+                                    "mensagem_id": m["mensagem_id"],
+                                    "atendimento_id": destino,
+                                    "chave": chave,
+                                })
+                            })
+                        })
+                        .collect();
                     resposta(
                         env,
                         serde_json::json!({
                             "aplicado": false,
-                            "chave_origem": origem,
-                            "mimetype": "image/png",
-                            "copias": [
-                                { "atendimento_id": 1, "chave": "outbound/1/a" },
-                                { "atendimento_id": 2, "chave": "outbound/2/b" },
-                            ],
+                            "midias": midias,
+                            "copias": copias,
+                            "aceitos": [1, 2],
                             "resultados": [],
                         }),
                     )
                 })
             })
-            .route("EncaminharMidia", move |env| {
+            .route("EncaminharMensagens", move |env| {
                 g.lock().unwrap().push(corpo_de(&env));
                 Box::pin(async move {
                     resposta(
                         env,
                         serde_json::json!({ "resultados": [
-                            { "atendimento_id": 1, "aceito": true, "message_id": 71, "motivo": "" },
+                            { "atendimento_id": 1, "aceito": true, "message_id": 71,
+                              "message_ids": [71, 72], "motivo": "" },
                             { "atendimento_id": 2, "aceito": false, "message_id": 0,
                               "motivo": "Não foi possível copiar o arquivo" },
                         ] }),
@@ -15464,8 +15611,11 @@ mod tests {
             let recebidos = gravados.lock().unwrap();
             assert_eq!(recebidos.len(), 1);
             assert_eq!(recebidos[0]["copiados"], serde_json::json!([1]));
-            assert_eq!(recebidos[0]["categoria"], "image");
-            assert_eq!(recebidos[0]["bytes"], 2048);
+            assert_eq!(recebidos[0]["legenda"], "oi");
+            assert_eq!(
+                recebidos[0]["conferidas"],
+                serde_json::json!([{ "mensagem_id": 7, "categoria": "image", "bytes": 2048 }])
+            );
         }
 
         // Arquivo que sumiu do bucket: motivo claro, nada copiado nem gravado.
@@ -15477,6 +15627,43 @@ mod tests {
         assert_eq!(expirada.message(), "O arquivo não está mais disponível");
         assert_eq!(copias.lock().unwrap().len(), 2);
         assert_eq!(gravados.lock().unwrap().len(), 1);
+
+        // Seleção de texto + mídia: só a mídia é copiada, e sem legenda trocada.
+        let selecao = |ids: Vec<i32>| {
+            let mut req = Request::new(EncaminharMensagensRequest {
+                mensagem_ids: ids,
+                atendimento_ids: vec![1, 2],
+                action_id: Uuid::now_v7().to_string(),
+            });
+            *req.metadata_mut() = pedido(7, "atendimentos:write", true).metadata().clone();
+            req
+        };
+        let resultados = facade
+            .encaminhar_mensagens(selecao(vec![20, 21]))
+            .await
+            .expect("seleção")
+            .into_inner()
+            .resultados;
+        assert_eq!(resultados[0].message_ids, vec![71, 72]);
+        assert_eq!(copias.lock().unwrap().len(), 4);
+        {
+            let recebidos = gravados.lock().unwrap();
+            assert_eq!(recebidos[1]["mensagem_ids"], serde_json::json!([20, 21]));
+            assert!(recebidos[1]["legenda"].is_null());
+            assert_eq!(recebidos[1]["conferidas"][0]["mensagem_id"], 21);
+            assert_eq!(recebidos[1]["copiados"], serde_json::json!([1]));
+        }
+
+        // Só texto: nada a conferir nem a copiar, e os dois destinos seguem.
+        facade
+            .encaminhar_mensagens(selecao(vec![30]))
+            .await
+            .expect("só texto");
+        assert_eq!(copias.lock().unwrap().len(), 4);
+        assert_eq!(
+            gravados.lock().unwrap()[2]["copiados"],
+            serde_json::json!([1, 2])
+        );
     }
 }
 

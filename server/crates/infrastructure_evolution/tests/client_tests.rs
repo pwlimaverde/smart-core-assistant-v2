@@ -454,7 +454,7 @@ async fn test_send_text() {
         .await;
 
     let res = provider
-        .send_text("instancia-1", &token, "5511999998888", "Olá Mundo")
+        .send_text("instancia-1", &token, "5511999998888", "Olá Mundo", false)
         .await
         .unwrap();
     assert_eq!(res.message_id, "msg-id-123");
@@ -941,7 +941,10 @@ async fn test_send_text_id_na_raiz() {
         .mount(&server)
         .await;
 
-    let res = provider.send_text("i", &token, "5511", "oi").await.unwrap();
+    let res = provider
+        .send_text("i", &token, "5511", "oi", false)
+        .await
+        .unwrap();
     assert_eq!(res.message_id, "id-raiz");
 }
 
@@ -964,7 +967,10 @@ async fn test_send_text_retry_apos_5xx_e_sucesso() {
         .mount(&server)
         .await;
 
-    let res = provider.send_text("i", &token, "5511", "oi").await.unwrap();
+    let res = provider
+        .send_text("i", &token, "5511", "oi", false)
+        .await
+        .unwrap();
     assert_eq!(res.message_id, "apos-retry");
 }
 
@@ -980,7 +986,7 @@ async fn test_send_text_esgota_retries_retorna_erro() {
         .await;
 
     let err = provider
-        .send_text("i", &token, "5511", "oi")
+        .send_text("i", &token, "5511", "oi", false)
         .await
         .unwrap_err();
     assert!(matches!(err, MessagingProviderError::Network(_)));
@@ -998,7 +1004,7 @@ async fn test_send_text_erro_4xx_nao_retenta() {
         .await;
 
     let err = provider
-        .send_text("i", &token, "5511", "oi")
+        .send_text("i", &token, "5511", "oi", false)
         .await
         .unwrap_err();
     assert!(matches!(
@@ -1407,7 +1413,7 @@ async fn envio_com_provedor_pendurado_falha_por_timeout() {
 
     // Act
     let err = provider
-        .send_text("i", &token, "5511999998888", "oi")
+        .send_text("i", &token, "5511999998888", "oi", false)
         .await
         .unwrap_err();
 
@@ -1457,7 +1463,10 @@ async fn test_send_text_formato_da_evolution_go() {
         .mount(&server)
         .await;
 
-    let res = provider.send_text("i", &token, "5511", "oi").await.unwrap();
+    let res = provider
+        .send_text("i", &token, "5511", "oi", false)
+        .await
+        .unwrap();
     assert_eq!(res.message_id, "3EB0C767D82B6A9E2A1F");
 }
 
@@ -1477,7 +1486,10 @@ async fn test_send_text_aceito_sem_id_nao_falha_nem_reenvia() {
         .mount(&server)
         .await;
 
-    let res = provider.send_text("i", &token, "5511", "oi").await.unwrap();
+    let res = provider
+        .send_text("i", &token, "5511", "oi", false)
+        .await
+        .unwrap();
     assert_eq!(res.message_id, "");
 }
 
@@ -1547,6 +1559,33 @@ async fn test_send_media_encaminhada_leva_forwarding_score() {
         .await
         .unwrap();
     assert_eq!(res.message_id, "MIDIA-2");
+}
+
+/// O `body_json` exato de `test_send_text` prova que o texto comum não o leva.
+#[tokio::test]
+async fn test_send_text_encaminhado_leva_forwarding_score() {
+    let (server, provider) = setup().await;
+    let token = SecretString::from("t".to_string());
+    Mock::given(method("POST"))
+        .and(path("/send/text"))
+        .and(body_json(serde_json::json!({
+            "number": "5511",
+            "text": "oi",
+            "forwardingScore": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "message": "success",
+            "data": { "Info": { "ID": "TEXTO-1" } }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let res = provider
+        .send_text("i", &token, "5511", "oi", true)
+        .await
+        .unwrap();
+    assert_eq!(res.message_id, "TEXTO-1");
 }
 
 #[tokio::test]

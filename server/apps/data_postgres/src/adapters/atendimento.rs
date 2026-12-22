@@ -13,7 +13,7 @@ use infrastructure_postgres::atendimentos::campos::{
     PostgresValorCampoRepository, ValorCampoRepository,
 };
 use infrastructure_postgres::atendimentos::encaminhamento::{
-    self, Copiado, DestinoDeEncaminhamento, Gravacao, Pedido, Politica, Preparacao, Recusa,
+    self, Conferido, DestinoDeEncaminhamento, Gravacao, Pedido, Politica, Preparacao, Recusa,
 };
 use infrastructure_postgres::atendimentos::etiquetas::{
     EtiquetaRepository, NotaRepository, PostgresEtiquetaRepository, PostgresNotaRepository,
@@ -966,7 +966,7 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = pedido.mensagem_id))]
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagens = pedido.mensagem_ids.len()))]
     async fn preparar_encaminhamento(
         &self,
         ctx: &RequestContext,
@@ -981,12 +981,12 @@ impl AtendimentoStore for PgAtendimentoStore {
         .await
     }
 
-    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = pedido.mensagem_id))]
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagens = pedido.mensagem_ids.len()))]
     async fn gravar_encaminhamento(
         &self,
         ctx: &RequestContext,
         pedido: Pedido,
-        copiado: Copiado,
+        conferido: Conferido,
         traceparent: &str,
     ) -> Result<Gravacao, DbError> {
         let ctx = ctx.clone();
@@ -996,7 +996,7 @@ impl AtendimentoStore for PgAtendimentoStore {
                 &mut tx,
                 &ctx,
                 &pedido,
-                &copiado,
+                &conferido,
                 &Politica::do_ambiente(),
                 &traceparent,
             )

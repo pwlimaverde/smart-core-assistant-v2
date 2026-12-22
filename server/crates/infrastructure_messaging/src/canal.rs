@@ -300,6 +300,7 @@ mod tests {
             _: &SecretString,
             _: &str,
             _: &str,
+            _: bool,
         ) -> Result<SendMessageResult, MessagingProviderError> {
             Err(MessagingProviderError::Unsupported("send_text"))
         }

@@ -577,7 +577,7 @@ async fn main() -> anyhow::Result<()> {
     let state_for_listar_midias = state_clone.clone();
     let state_for_listar_destinos = state_clone.clone();
     let state_for_preparar_encaminhamento = state_clone.clone();
-    let state_for_encaminhar_midia = state_clone.clone();
+    let state_for_encaminhar_mensagens = state_clone.clone();
     let state_for_listar_midias_expiradas = state_clone.clone();
     let state_for_marcar_midia_purgada = state_clone.clone();
     let state_for_resolver_destino_envio = state_clone.clone();
@@ -815,7 +815,7 @@ async fn main() -> anyhow::Result<()> {
                 .await
             })
         })
-        // Encaminhamento de mídia: a borda chama Preparar, pede as cópias ao
+        // Encaminhamento de mensagens: a borda chama Preparar, pede as cópias ao
         // data_storage e só então chama Encaminhar.
         .route("ListarDestinosEncaminhamento", move |env| {
             let state = state_for_listar_destinos.clone();
@@ -829,8 +829,8 @@ async fn main() -> anyhow::Result<()> {
                 encaminhamento::handler_preparar(state.atendimento.as_ref(), env).await
             })
         })
-        .route("EncaminharMidia", move |env| {
-            let state = state_for_encaminhar_midia.clone();
+        .route("EncaminharMensagens", move |env| {
+            let state = state_for_encaminhar_mensagens.clone();
             Box::pin(async move {
                 encaminhamento::handler_encaminhar(
                     state.atendimento.as_ref(),

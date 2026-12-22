@@ -1792,7 +1792,14 @@ async fn handler_send_whatsapp_message(state: AppState, env: Envelope) -> Envelo
 
     let api_key_sec = SecretString::from(api_key.to_string());
 
-    match p.send_text(name, &api_key_sec, to_number, text).await {
+    let encaminhada = payload
+        .get("encaminhada")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    match p
+        .send_text(name, &api_key_sec, to_number, text, encaminhada)
+        .await
+    {
         Ok(res) => {
             observability::usage_metrics::registrar_mensagem(
                 &env.tenant_id,
@@ -3865,8 +3872,9 @@ mod tests {
             token: &SecretString,
             to: &str,
             text: &str,
+            encaminhada: bool,
         ) -> Result<SendMessageResult, MessagingProviderError> {
-            let _ = (name, token, to, text);
+            let _ = (name, token, to, text, encaminhada);
             Ok(SendMessageResult {
                 message_id: "fake-msg-id".to_string(),
             })
