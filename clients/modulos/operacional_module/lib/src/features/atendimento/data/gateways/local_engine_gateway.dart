@@ -20,6 +20,7 @@ import 'atendimento_remote_gateway.dart';
 import 'pendentes_locais.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
+import '../../domain/model/encaminhamento.dart';
 
 /// Debounce do gatilho de reconexão (N7.4): `connectivity_plus` reporta o tipo
 /// de interface (não garante alcance real à internet) e pode disparar eventos
@@ -521,6 +522,30 @@ final class LocalEngineGateway implements AtendimentoGateway {
       offset: offset,
     );
   }
+
+  /// Encaminhar não entra na fila offline: a lista de atendimentos em aberto
+  /// guardada no aparelho já estaria velha.
+  @override
+  Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
+    required int mensagemId,
+    String busca = '',
+  }) => _remoto.listarDestinosEncaminhamento(
+    mensagemId: mensagemId,
+    busca: busca,
+  );
+
+  @override
+  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
+    required int mensagemId,
+    required List<int> atendimentoIds,
+    required String actionId,
+    String legenda = '',
+  }) => _remoto.encaminharMidia(
+    mensagemId: mensagemId,
+    atendimentoIds: atendimentoIds,
+    actionId: actionId,
+    legenda: legenda,
+  );
 
   /// O realtime do servidor junto com os eventos do próprio motor.
   ///

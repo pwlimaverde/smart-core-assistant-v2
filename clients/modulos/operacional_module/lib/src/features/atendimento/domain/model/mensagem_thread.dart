@@ -124,6 +124,9 @@ final class MensagemThread {
   /// P8 — quem reagiu a esta mensagem, e com quê. Vazio na imensa maioria.
   final List<ReacaoDaMensagem> reacoes;
 
+  /// Mídia encaminhada de outro atendimento: a bolha mostra o selo.
+  final bool encaminhada;
+
   /// P8 — o que não cabe em [conteudo]: alternativas da enquete, itens da
   /// lista, rótulos dos botões, vCard do contato.
   ///
@@ -149,7 +152,33 @@ final class MensagemThread {
     this.citacao,
     this.reacoes = const [],
     this.metadados = const {},
+    this.encaminhada = false,
   });
+
+  /// `true` no que o contato mandou (nem atendente, nem bot).
+  bool get enviadaPeloContato => remetente != 'atendente' && remetente != 'bot';
+
+  /// Texto que acompanha a mídia; vazio quando não há.
+  ///
+  /// Numa mensagem com anexo o [conteudo] costuma ser o nome do arquivo (o que
+  /// o servidor grava sem legenda), e mídia antiga ainda traz ali o link da CDN.
+  String get legenda {
+    final anexo = midia;
+    if (anexo == null) return '';
+    final texto = conteudo.trim();
+    if (texto == anexo.nomeArquivo.trim() || texto.startsWith('http')) {
+      return '';
+    }
+    return texto;
+  }
+
+  /// Dá para encaminhar: tem arquivo vivo e já existe no servidor (id > 0).
+  /// Figurinha não é mídia encaminhável.
+  bool get podeEncaminhar =>
+      id > 0 &&
+      (midia?.urlAssinada.isNotEmpty ?? false) &&
+      tipo != 'sticker' &&
+      tipo != 'stickerMessage';
 
   /// P8 — as alternativas da enquete, na ordem em que o autor as escreveu.
   List<String> get opcoesDaEnquete =>
@@ -194,6 +223,7 @@ final class MensagemThread {
     citacao: citacao,
     reacoes: reacoes,
     metadados: metadados,
+    encaminhada: encaminhada,
   );
 
   /// Estado de entrega para desenhar os ticks. Só faz sentido em mensagem que

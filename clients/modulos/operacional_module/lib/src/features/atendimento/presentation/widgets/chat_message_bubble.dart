@@ -73,6 +73,10 @@ class ChatMessageBubble extends StatelessWidget {
   /// ele (a conversa embutida na ficha, por exemplo, não cita).
   final VoidCallback? aoCitar;
 
+  /// Encaminhar a mídia desta mensagem a outros atendimentos. Só tem efeito
+  /// quando a mensagem [MensagemThread.podeEncaminhar].
+  final VoidCallback? aoEncaminhar;
+
   /// P1.1-D — posição no bloco de mensagens consecutivas. O padrão `unica`
   /// mantém a bolha completa onde não há vizinhas (ficha, testes).
   final PosicaoNoGrupo posicao;
@@ -88,6 +92,7 @@ class ChatMessageBubble extends StatelessWidget {
     super.key,
     required this.mensagem,
     this.aoCitar,
+    this.aoEncaminhar,
     this.posicao = PosicaoNoGrupo.unica,
     this.aoMidiaExpirada,
     this.abrirUrl,
@@ -100,12 +105,7 @@ class ChatMessageBubble extends StatelessWidget {
   /// (o que o servidor grava sem legenda); só vira texto da bolha quando é
   /// legenda de verdade.
   bool get _mostraConteudo {
-    final midia = mensagem.midia;
-    if (midia == null) return true;
-    final texto = mensagem.conteudo.trim();
-    if (texto.isEmpty || texto == midia.nomeArquivo.trim()) return false;
-    // Mídia gravada antes da limpeza ainda traz o link da CDN no conteúdo.
-    return !texto.startsWith('http');
+    return mensagem.midia == null || mensagem.legenda.isNotEmpty;
   }
 
   bool get _temAnalise =>
@@ -149,87 +149,113 @@ class ChatMessageBubble extends StatelessWidget {
     final bg = _isOutbound ? colors.bubOut : colors.bubIn;
     final fg = _isOutbound ? colors.bubOutFg : colors.bubInFg;
 
+    final encaminhar = mensagem.podeEncaminhar ? aoEncaminhar : null;
+
+    final balao = Container(
+      constraints: const BoxConstraints(maxWidth: 380),
+      margin: _margem,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(color: bg, borderRadius: _cantos),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // P1.1-D — o selo de IA abre o bloco; repetido em cada bolha
+          // seguida do bot ele vira ruído.
+          if (mensagem.geradoPorIa && posicao.abreBloco) ...[
+            _IndicadorIa(colors: colors),
+            const SizedBox(height: 4),
+          ],
+          if (mensagem.encaminhada) ...[
+            _SeloEncaminhada(fg: fg),
+            const SizedBox(height: 4),
+          ],
+          if (mensagem.citacao case final citacao?) ...[
+            _TrechoCitado(citacao: citacao, fg: fg),
+            const SizedBox(height: 4),
+          ],
+          if (mensagem.midia case final midia?) ...[
+            MidiaDaBolha(
+              midia: midia,
+              fg: fg,
+              aoMidiaExpirada: aoMidiaExpirada,
+              abrirUrl: abrirUrl,
+            ),
+            if (_mostraConteudo) const SizedBox(height: 4),
+          ],
+          if (_mostraConteudo)
+            Text(mensagem.conteudo, style: TextStyle(color: fg)),
+          // P8 — o que a mensagem interativa carrega além do título. Sem isto
+          // a enquete chegava só com a pergunta e nenhuma alternativa: quem
+          // lia o chat não fazia ideia do que tinha sido perguntado.
+          if (_extras.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            _Extras(itens: _extras, icone: _iconeDoTipo, fg: fg),
+          ],
+          if (_temAnalise) ...[
+            const SizedBox(height: AppSpacing.xs),
+            _AnaliseIa(
+              tipo: mensagem.midia?.tipo,
+              transcricao: mensagem.analiseMidia,
+              resumo: mensagem.resumoMidia,
+              colors: colors,
+              fg: fg,
+            ),
+          ],
+          // P1.1-D — hora e ticks fecham o bloco: só a última bolha diz
+          // quando o bloco terminou e como ele foi entregue.
+          if (posicao.fechaBloco) ...[
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  DateFormat('HH:mm').format(mensagem.timestamp),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: fg.withValues(alpha: 0.7),
+                  ),
+                ),
+                // Tick só no que SAIU: na mensagem do contato não há
+                // entrega a confirmar, e o ícone ali significaria outra
+                // coisa.
+                if (_isOutbound) ...[
+                  const SizedBox(width: 4),
+                  _Ticks(status: mensagem.statusEntrega, fg: fg),
+                ],
+              ],
+            ),
+          ] else if (_mostraTickSozinho) ...[
+            const SizedBox(height: 2),
+            _Ticks(status: mensagem.statusEntrega, fg: fg),
+          ],
+        ],
+      ),
+    );
+
+    final seta = encaminhar == null
+        ? null
+        : IconButton(
+            tooltip: 'Encaminhar',
+            icon: const Icon(Icons.shortcut, size: 18),
+            color: colors.fgMuted,
+            visualDensity: VisualDensity.compact,
+            onPressed: encaminhar,
+          );
     final bolha = Align(
       alignment: _isOutbound ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 380),
-        margin: _margem,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(color: bg, borderRadius: _cantos),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // P1.1-D — o selo de IA abre o bloco; repetido em cada bolha
-            // seguida do bot ele vira ruído.
-            if (mensagem.geradoPorIa && posicao.abreBloco) ...[
-              _IndicadorIa(colors: colors),
-              const SizedBox(height: 4),
-            ],
-            if (mensagem.citacao case final citacao?) ...[
-              _TrechoCitado(citacao: citacao, fg: fg),
-              const SizedBox(height: 4),
-            ],
-            if (mensagem.midia case final midia?) ...[
-              MidiaDaBolha(
-                midia: midia,
-                fg: fg,
-                aoMidiaExpirada: aoMidiaExpirada,
-                abrirUrl: abrirUrl,
-              ),
-              if (_mostraConteudo) const SizedBox(height: 4),
-            ],
-            if (_mostraConteudo)
-              Text(mensagem.conteudo, style: TextStyle(color: fg)),
-            // P8 — o que a mensagem interativa carrega além do título. Sem isto
-            // a enquete chegava só com a pergunta e nenhuma alternativa: quem
-            // lia o chat não fazia ideia do que tinha sido perguntado.
-            if (_extras.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.xs),
-              _Extras(itens: _extras, icone: _iconeDoTipo, fg: fg),
-            ],
-            if (_temAnalise) ...[
-              const SizedBox(height: AppSpacing.xs),
-              _AnaliseIa(
-                tipo: mensagem.midia?.tipo,
-                transcricao: mensagem.analiseMidia,
-                resumo: mensagem.resumoMidia,
-                colors: colors,
-                fg: fg,
-              ),
-            ],
-            // P1.1-D — hora e ticks fecham o bloco: só a última bolha diz
-            // quando o bloco terminou e como ele foi entregue.
-            if (posicao.fechaBloco) ...[
-              const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    DateFormat('HH:mm').format(mensagem.timestamp),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: fg.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  // Tick só no que SAIU: na mensagem do contato não há
-                  // entrega a confirmar, e o ícone ali significaria outra
-                  // coisa.
-                  if (_isOutbound) ...[
-                    const SizedBox(width: 4),
-                    _Ticks(status: mensagem.statusEntrega, fg: fg),
-                  ],
-                ],
-              ),
-            ] else if (_mostraTickSozinho) ...[
-              const SizedBox(height: 2),
-              _Ticks(status: mensagem.statusEntrega, fg: fg),
-            ],
-          ],
-        ),
-      ),
+      child: seta == null
+          ? balao
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_isOutbound) seta,
+                Flexible(child: balao),
+                if (!_isOutbound) seta,
+              ],
+            ),
     );
 
     // P8 — as reações ficam por FORA do balão, encostadas nele, como no
@@ -249,6 +275,15 @@ class ChatMessageBubble extends StatelessWidget {
             ],
           );
 
+    if (encaminhar != null) {
+      return GestureDetector(
+        onLongPressStart: (d) =>
+            _abrirMenu(context, d.globalPosition, encaminhar),
+        onSecondaryTapUp: (d) =>
+            _abrirMenu(context, d.globalPosition, encaminhar),
+        child: comReacoes,
+      );
+    }
     if (aoCitar == null) return comReacoes;
     // Clique longo é o gesto do WhatsApp para responder; no desktop o botão
     // direito chega como `onSecondaryTap`.
@@ -257,6 +292,28 @@ class ChatMessageBubble extends StatelessWidget {
       onSecondaryTap: aoCitar,
       child: comReacoes,
     );
+  }
+
+  /// Com mais de uma ação o gesto de responder vira menu.
+  Future<void> _abrirMenu(
+    BuildContext context,
+    Offset posicao,
+    VoidCallback encaminhar,
+  ) async {
+    final tela = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final acao = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(
+        tela.globalToLocal(posicao) & Size.zero,
+        Offset.zero & tela.size,
+      ),
+      items: [
+        if (aoCitar case final citar?)
+          PopupMenuItem(value: citar, child: const Text('Responder')),
+        PopupMenuItem(value: encaminhar, child: const Text('Encaminhar')),
+      ],
+    );
+    acao?.call();
   }
 
   /// P8 — as linhas extras de uma mensagem interativa, na ordem em que o autor
@@ -273,6 +330,32 @@ class ChatMessageBubble extends StatelessWidget {
     'lista' => Icons.list,
     _ => Icons.crop_square,
   };
+}
+
+/// Selo da mídia que veio de outro atendimento.
+class _SeloEncaminhada extends StatelessWidget {
+  final Color fg;
+
+  const _SeloEncaminhada({required this.fg});
+
+  @override
+  Widget build(BuildContext context) {
+    final cor = fg.withValues(alpha: 0.7);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.shortcut, size: 13, color: cor),
+        const SizedBox(width: 4),
+        Text(
+          'Encaminhada',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: cor,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// P8 — alternativas da enquete, itens da lista, rótulos dos botões.

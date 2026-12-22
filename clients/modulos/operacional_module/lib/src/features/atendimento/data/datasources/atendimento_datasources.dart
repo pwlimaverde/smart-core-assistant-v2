@@ -19,6 +19,8 @@ import '../../domain/parameters/presenca_parameters.dart';
 import '../../domain/parameters/quadro_operacao_parameters.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
+import '../../domain/model/encaminhamento.dart';
+import '../../domain/parameters/encaminhamento_parameters.dart';
 
 /// Os quatro `Datasource` da feature: adaptadores finos entre o `Parameters` de
 /// uma operação e o [AtendimentoGateway] da plataforma ativa.
@@ -297,6 +299,43 @@ final class ListarMidiasDatasource
         limit: parameters.limit,
         offset: parameters.offset,
       );
+}
+
+final class ListarDestinosEncaminhamentoDatasource
+    implements
+        Datasource<
+          List<DestinoDeEncaminhamento>,
+          ListarDestinosEncaminhamentoParameters
+        > {
+  final AtendimentoGateway _gateway;
+
+  const ListarDestinosEncaminhamentoDatasource({required this._gateway});
+
+  @override
+  Future<List<DestinoDeEncaminhamento>> call(
+    ListarDestinosEncaminhamentoParameters parameters,
+  ) => _gateway.listarDestinosEncaminhamento(
+    mensagemId: parameters.mensagemId,
+    busca: parameters.busca,
+  );
+}
+
+final class EncaminharMidiaDatasource
+    implements
+        Datasource<List<ResultadoDoEncaminhamento>, EncaminharMidiaParameters> {
+  final AtendimentoGateway _gateway;
+
+  const EncaminharMidiaDatasource({required this._gateway});
+
+  @override
+  Future<List<ResultadoDoEncaminhamento>> call(
+    EncaminharMidiaParameters parameters,
+  ) => _gateway.encaminharMidia(
+    mensagemId: parameters.mensagemId,
+    atendimentoIds: parameters.atendimentoIds,
+    actionId: parameters.actionId,
+    legenda: parameters.legenda,
+  );
 }
 
 /// P3 — sobe o anexo e o põe na conversa. Devolve o id da mensagem criada.

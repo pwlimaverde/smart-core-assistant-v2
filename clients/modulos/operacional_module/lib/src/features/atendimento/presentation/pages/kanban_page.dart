@@ -555,6 +555,9 @@ class _KanbanPageState extends State<KanbanPage> {
       aoFechar: _fechar,
       detalhesAbertos: _detalhes,
       noQuadro: _noQuadro(aberta),
+      aoAbrirConversa: (id) {
+        if (mounted) _abrir(id);
+      },
       aoMinimizar: () => _definirModo(ModoDeFoco.quadro),
       aoExpandir: _modo == ModoDeFoco.conversa
           ? null

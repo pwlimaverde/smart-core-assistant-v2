@@ -16,6 +16,8 @@ import 'package:operacional_module/src/features/atendimento/domain/streams/atend
 import 'package:operacional_module/src/features/atendimento/domain/usecases/atendimento_usecases.dart';
 import 'package:operacional_module/src/features/atendimento/domain/model/evento_timeline.dart';
 import 'package:operacional_module/src/features/atendimento/domain/model/contato_da_conversa.dart';
+import 'package:operacional_module/src/features/atendimento/domain/model/encaminhamento.dart';
+import 'package:operacional_module/src/features/atendimento/domain/parameters/encaminhamento_parameters.dart';
 
 /// Gateway falso: substitui a plataforma (gRPC-Web ou motor local) por dados em
 /// memória. Como é o **único** ponto trocado, os testes que o usam exercitam a
@@ -418,6 +420,54 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
     int offset = 0,
   }) async => midias;
 
+  /// Encaminhamento: o que a busca devolve e o que cada pedido recebeu.
+  Future<List<DestinoDeEncaminhamento>> Function(String busca) destinos =
+      (_) async => const [];
+  Object? erroDestinos;
+  final List<String> buscasDeDestinos = [];
+
+  /// Resultado do encaminhamento; padrão: todos aceitos, mensagem = 100 + id.
+  Future<List<ResultadoDoEncaminhamento>> Function(EncaminharMidiaParameters p)?
+  aoEncaminhar;
+  Object? erroEncaminhar;
+  final List<EncaminharMidiaParameters> encaminhamentos = [];
+
+  @override
+  Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
+    required int mensagemId,
+    String busca = '',
+  }) async {
+    buscasDeDestinos.add(busca);
+    if (erroDestinos != null) throw erroDestinos!;
+    return destinos(busca);
+  }
+
+  @override
+  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
+    required int mensagemId,
+    required List<int> atendimentoIds,
+    required String actionId,
+    String legenda = '',
+  }) async {
+    final pedido = EncaminharMidiaParameters(
+      mensagemId: mensagemId,
+      atendimentoIds: atendimentoIds,
+      actionId: actionId,
+      legenda: legenda,
+    );
+    encaminhamentos.add(pedido);
+    if (erroEncaminhar != null) throw erroEncaminhar!;
+    if (aoEncaminhar case final responder?) return responder(pedido);
+    return [
+      for (final id in atendimentoIds)
+        ResultadoDoEncaminhamento(
+          atendimentoId: id,
+          aceito: true,
+          mensagemId: 100 + id,
+        ),
+    ];
+  }
+
   @override
   Future<void> setAtendimentoStatus({
     required int atendimentoId,
@@ -552,6 +602,8 @@ final class FakeAtendimentoGateway implements AtendimentoGateway {
   TransferirParaFluxoUsecase transferir,
   ExportarQuadroUsecase exportar,
   ListarMidiasUsecase midias,
+  ListarDestinosEncaminhamentoUsecase destinos,
+  EncaminharMidiaUsecase encaminhar,
   MoveAtendimentoEtapaUsecase move,
   SendOutboundMessageUsecase send,
   ListFluxosUsecase fluxos,
@@ -624,6 +676,16 @@ usecasesSobre(FakeAtendimentoGateway gateway) => (
   presenca: EnviarPresencaUsecase(
     repository: EnviarPresencaRepository(
       datasource: EnviarPresencaDatasource(gateway: gateway),
+    ),
+  ),
+  destinos: ListarDestinosEncaminhamentoUsecase(
+    repository: ListarDestinosEncaminhamentoRepository(
+      datasource: ListarDestinosEncaminhamentoDatasource(gateway: gateway),
+    ),
+  ),
+  encaminhar: EncaminharMidiaUsecase(
+    repository: EncaminharMidiaRepository(
+      datasource: EncaminharMidiaDatasource(gateway: gateway),
     ),
   ),
   midias: ListarMidiasUsecase(

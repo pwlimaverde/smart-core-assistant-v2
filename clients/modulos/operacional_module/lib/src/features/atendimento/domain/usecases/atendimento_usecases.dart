@@ -21,6 +21,8 @@ import '../parameters/presenca_parameters.dart';
 import '../parameters/quadro_operacao_parameters.dart';
 import '../model/evento_timeline.dart';
 import '../model/contato_da_conversa.dart';
+import '../model/encaminhamento.dart';
+import '../parameters/encaminhamento_parameters.dart';
 
 /// Os quatro casos de uso do atendimento.
 ///
@@ -517,6 +519,62 @@ final class ListarMidiasUsecase
   MidiasError onUnexpected(Object exception, StackTrace stackTrace) {
     _logBug('listarMidias', exception, stackTrace);
     return const MidiasInesperado();
+  }
+}
+
+/// Atendimentos em aberto que podem receber a mídia.
+final class ListarDestinosEncaminhamentoUsecase
+    extends
+        UsecaseBaseCallData<
+          List<DestinoDeEncaminhamento>,
+          List<DestinoDeEncaminhamento>,
+          ListarDestinosEncaminhamentoParameters,
+          EncaminhamentoError
+        > {
+  const ListarDestinosEncaminhamentoUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<DestinoDeEncaminhamento>,
+    List<DestinoDeEncaminhamento>,
+    ListarDestinosEncaminhamentoParameters,
+    EncaminhamentoError
+  >
+  get process =>
+      (data, _) => Success(List.unmodifiable(data));
+
+  @override
+  EncaminhamentoError onUnexpected(Object exception, StackTrace stackTrace) {
+    _logBug('listarDestinosEncaminhamento', exception, stackTrace);
+    return const EncaminhamentoInesperado();
+  }
+}
+
+/// Encaminha a mídia para os atendimentos marcados.
+final class EncaminharMidiaUsecase
+    extends
+        UsecaseBaseCallData<
+          List<ResultadoDoEncaminhamento>,
+          List<ResultadoDoEncaminhamento>,
+          EncaminharMidiaParameters,
+          EncaminhamentoError
+        > {
+  const EncaminharMidiaUsecase({required super.repository});
+
+  @override
+  ProcessData<
+    List<ResultadoDoEncaminhamento>,
+    List<ResultadoDoEncaminhamento>,
+    EncaminharMidiaParameters,
+    EncaminhamentoError
+  >
+  get process =>
+      (data, _) => Success(List.unmodifiable(data));
+
+  @override
+  EncaminhamentoError onUnexpected(Object exception, StackTrace stackTrace) {
+    _logBug('encaminharMidia', exception, stackTrace);
+    return const EncaminhamentoInesperado();
   }
 }
 
