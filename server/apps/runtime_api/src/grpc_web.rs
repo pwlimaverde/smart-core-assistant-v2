@@ -1699,6 +1699,14 @@ fn mapear_tenant_config_response(val: &serde_json::Value) -> GetTenantConfigResp
         analise_previa_efetiva: val.get("analise_previa_efetiva").and_then(|v| v.as_bool()),
         transcricao_efetiva: val.get("transcricao_efetiva").and_then(|v| v.as_bool()),
         ia_contato_novo: val.get("ia_contato_novo").and_then(|v| v.as_bool()),
+        sugestao_escrita_modo: val
+            .get("sugestao_escrita_modo")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        sugestao_escrita_modo_efetivo: val
+            .get("sugestao_escrita_modo_efetivo")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
         // Preenchido pelo handler (vem do cache de config, não deste JSON).
         motor_analise: String::new(),
     }
@@ -13004,6 +13012,29 @@ impl AdminService for AdminFacade {
         }
     }
 
+    /// Plano 46 — contrato publicado antes da implementação: enquanto o servidor
+    /// responde UNIMPLEMENTED, o app esconde o controle de sugestões.
+    async fn obter_sugestao_escrita(
+        &self,
+        _req: Request<q::ObterSugestaoEscritaRequest>,
+    ) -> Result<Response<q::ObterSugestaoEscritaResponse>, Status> {
+        Err(Status::unimplemented("sugestão de escrita indisponível"))
+    }
+
+    async fn definir_sugestao_escrita(
+        &self,
+        _req: Request<q::DefinirSugestaoEscritaRequest>,
+    ) -> Result<Response<q::DefinirSugestaoEscritaResponse>, Status> {
+        Err(Status::unimplemented("sugestão de escrita indisponível"))
+    }
+
+    async fn sugerir_escrita(
+        &self,
+        _req: Request<q::SugerirEscritaRequest>,
+    ) -> Result<Response<q::SugerirEscritaResponse>, Status> {
+        Err(Status::unimplemented("sugestão de escrita indisponível"))
+    }
+
     /// Paridade MCP — atualização parcial da configuração avançada do tenant.
     /// Só os campos presentes seguem no payload: é o que garante que um campo
     /// ausente não seja tocado no `data_postgres`.
@@ -13042,6 +13073,7 @@ impl AdminService for AdminFacade {
             ("timezone", inner.timezone),
             ("language_code", inner.language_code),
             ("msg_pesquisa_satisfacao", inner.msg_pesquisa_satisfacao),
+            ("sugestao_escrita_modo", inner.sugestao_escrita_modo),
         ] {
             if let Some(v) = v {
                 por(k, v.into());
@@ -14860,9 +14892,17 @@ mod tests {
             "similarity_threshold": "0.8",
             "vector_distance_threshold": "0.5",
             "api_keys": { "openai": "sk-abc" },
+            "sugestao_escrita_modo": null,
+            "sugestao_escrita_modo_efetivo": "bloqueada",
         });
 
         let resp = mapear_tenant_config_response(&val);
+
+        assert_eq!(resp.sugestao_escrita_modo, None, "nulo = herda o global");
+        assert_eq!(
+            resp.sugestao_escrita_modo_efetivo.as_deref(),
+            Some("bloqueada")
+        );
 
         assert_eq!(resp.dados_empresa, "Acme");
         assert_eq!(resp.bot_agent_name, "Ana");

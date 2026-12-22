@@ -98,6 +98,10 @@ message GetTenantConfigResponse {
   // tenants que existiam antes da 0056 vieram com TRUE. Não muda contato
   // existente. Ausente = servidor anterior ao campo.
   optional bool ia_contato_novo = 39;
+  // Plano 46 — sugestão de escrita por IA no chat: bloqueada | desligada |
+  // ligada. Ausente = a empresa herda o global. O efetivo é o que vale.
+  optional string sugestao_escrita_modo = 40;
+  optional string sugestao_escrita_modo_efetivo = 41;
 }
 
 message UpdateTenantConfigRequest {
@@ -153,6 +157,8 @@ message UpdateMyConfigAvancadaRequest {
   optional bool transcription_enabled = 12;
   // F2 (decisão 13) — padrão da IA no contato novo. Ausente = não mexe.
   optional bool ia_contato_novo = 13;
+  // Plano 46 — bloqueada | desligada | ligada; vazio volta a herdar o global.
+  optional string sugestao_escrita_modo = 14;
 }
 
 message UpdateTenantConfigResponse {
@@ -1821,6 +1827,13 @@ service AdminService {
   // Superusuário: o motor das decisões da IA de um tenant (llm | sombra | jev;
   // vazio herda o global MOTOR_ANALISE). Auditado como tenant_config.motor_alterado.
   rpc DefinirMotorTenant(DefinirMotorTenantRequest) returns (DefinirMotorTenantResponse);
+
+  // Plano 46 — sugestão de escrita por IA enquanto o atendente digita. O texto
+  // nunca é gravado nem vai para log; o servidor confere modo, preferência e
+  // limites a cada pedido.
+  rpc ObterSugestaoEscrita(ObterSugestaoEscritaRequest) returns (ObterSugestaoEscritaResponse);
+  rpc DefinirSugestaoEscrita(DefinirSugestaoEscritaRequest) returns (DefinirSugestaoEscritaResponse);
+  rpc SugerirEscrita(SugerirEscritaRequest) returns (SugerirEscritaResponse);
 }
 
 // --- Fluxos de atendimento ---
@@ -3585,4 +3598,41 @@ message CreateNotaRequest {
 
 message NotaResponse {
   Nota nota = 1;
+}
+
+// --- Sugestão de escrita (plano 46) ---
+
+message ObterSugestaoEscritaRequest {
+  int32 atendimento_id = 1;
+}
+message ObterSugestaoEscritaResponse {
+  // `false` = bloqueada pela empresa: o controle não aparece.
+  bool disponivel = 1;
+  // Resultado da cascata conversa > usuário > empresa.
+  bool ligada = 2;
+  // conversa | usuario | empresa
+  string origem = 3;
+  int32 pausa_ms = 4;
+  int32 min_caracteres = 5;
+  int32 max_caracteres = 6;
+}
+
+message DefinirSugestaoEscritaRequest {
+  // 0 = todas as minhas conversas (apaga as exceções por conversa).
+  int32 atendimento_id = 1;
+  bool ligada = 2;
+}
+message DefinirSugestaoEscritaResponse {
+  bool ligada = 1;
+}
+
+message SugerirEscritaRequest {
+  int32 atendimento_id = 1;
+  string texto = 2;
+}
+message SugerirEscritaResponse {
+  // sugerida | sem_mudanca | desligada | limite | indisponivel | descartada
+  string situacao = 1;
+  // Só em "sugerida".
+  string sugestao = 2;
 }

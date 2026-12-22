@@ -10,6 +10,7 @@
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use super::sugestao_escrita::ModoSugestao;
 use crate::errors::DbError;
 
 /// Pedido de atualização. `None` = não mexer.
@@ -32,6 +33,9 @@ pub struct ConfigAvancada {
     /// F2 (decisão 13) — padrão da IA no contato novo. Não altera contato
     /// existente: vale só para quem ainda vai ser criado.
     pub ia_contato_novo: Option<bool>,
+    /// Plano 46 — `bloqueada`, `desligada` ou `ligada`; vazio volta a herdar o
+    /// global (grava NULL).
+    pub sugestao_escrita_modo: Option<String>,
 }
 
 /// Normaliza os tipos de entidade para o formato que a análise consome.
@@ -184,6 +188,12 @@ pub fn validar(pedido: &ConfigAvancada) -> Result<Vec<&'static str>, String> {
     if pedido.minutos_inatividade_encerra.is_some() {
         campos.push("minutos_inatividade_encerra");
     }
+    if let Some(modo) = &pedido.sugestao_escrita_modo {
+        if !modo.trim().is_empty() && ModoSugestao::de(modo).is_none() {
+            return Err("sugestao_escrita_modo: use bloqueada, desligada ou ligada".into());
+        }
+        campos.push("sugestao_escrita_modo");
+    }
     Ok(campos)
 }
 
@@ -231,6 +241,7 @@ pub async fn atualizar(
               minutos_inatividade_encerra = CASE WHEN $12 THEN $13 ELSE minutos_inatividade_encerra END,
               transcription_enabled = COALESCE($14, transcription_enabled),
               ia_contato_novo = COALESCE($15, ia_contato_novo),
+              sugestao_escrita_modo = CASE WHEN $16 THEN $17 ELSE sugestao_escrita_modo END,
               updated_at = NOW()
             WHERE tenant_id = $1"#,
     )
@@ -249,6 +260,14 @@ pub async fn atualizar(
     .bind(minutos)
     .bind(pedido.transcription_enabled)
     .bind(pedido.ia_contato_novo)
+    .bind(pedido.sugestao_escrita_modo.is_some())
+    .bind(
+        pedido
+            .sugestao_escrita_modo
+            .as_deref()
+            .and_then(ModoSugestao::de)
+            .map(ModoSugestao::as_str),
+    )
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -328,5 +347,17 @@ mod testes {
             ..Default::default()
         };
         assert_eq!(validar(&ia).unwrap(), vec!["ia_contato_novo"]);
+    }
+
+    #[test]
+    fn modo_da_sugestao_aceita_os_tres_valores_e_o_vazio() {
+        let com = |modo: &str| ConfigAvancada {
+            sugestao_escrita_modo: Some(modo.into()),
+            ..Default::default()
+        };
+        for modo in ["bloqueada", "desligada", "ligada", ""] {
+            assert_eq!(validar(&com(modo)).unwrap(), vec!["sugestao_escrita_modo"]);
+        }
+        assert!(validar(&com("sim")).is_err());
     }
 }

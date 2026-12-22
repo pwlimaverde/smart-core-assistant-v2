@@ -626,6 +626,8 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
     $core.bool? analisePreviaEfetiva,
     $core.bool? transcricaoEfetiva,
     $core.bool? iaContatoNovo,
+    $core.String? sugestaoEscritaModo,
+    $core.String? sugestaoEscritaModoEfetivo,
   }) {
     final result = create();
     if (dadosEmpresa != null) result.dadosEmpresa = dadosEmpresa;
@@ -681,6 +683,10 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
     if (transcricaoEfetiva != null)
       result.transcricaoEfetiva = transcricaoEfetiva;
     if (iaContatoNovo != null) result.iaContatoNovo = iaContatoNovo;
+    if (sugestaoEscritaModo != null)
+      result.sugestaoEscritaModo = sugestaoEscritaModo;
+    if (sugestaoEscritaModoEfetivo != null)
+      result.sugestaoEscritaModoEfetivo = sugestaoEscritaModoEfetivo;
     return result;
   }
 
@@ -739,6 +745,8 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
     ..aOB(37, _omitFieldNames ? '' : 'analisePreviaEfetiva')
     ..aOB(38, _omitFieldNames ? '' : 'transcricaoEfetiva')
     ..aOB(39, _omitFieldNames ? '' : 'iaContatoNovo')
+    ..aOS(40, _omitFieldNames ? '' : 'sugestaoEscritaModo')
+    ..aOS(41, _omitFieldNames ? '' : 'sugestaoEscritaModoEfetivo')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1113,6 +1121,26 @@ class GetTenantConfigResponse extends $pb.GeneratedMessage {
   $core.bool hasIaContatoNovo() => $_has(38);
   @$pb.TagNumber(39)
   void clearIaContatoNovo() => $_clearField(39);
+
+  /// Plano 46 — sugestão de escrita por IA no chat: bloqueada | desligada |
+  /// ligada. Ausente = a empresa herda o global. O efetivo é o que vale.
+  @$pb.TagNumber(40)
+  $core.String get sugestaoEscritaModo => $_getSZ(39);
+  @$pb.TagNumber(40)
+  set sugestaoEscritaModo($core.String value) => $_setString(39, value);
+  @$pb.TagNumber(40)
+  $core.bool hasSugestaoEscritaModo() => $_has(39);
+  @$pb.TagNumber(40)
+  void clearSugestaoEscritaModo() => $_clearField(40);
+
+  @$pb.TagNumber(41)
+  $core.String get sugestaoEscritaModoEfetivo => $_getSZ(40);
+  @$pb.TagNumber(41)
+  set sugestaoEscritaModoEfetivo($core.String value) => $_setString(40, value);
+  @$pb.TagNumber(41)
+  $core.bool hasSugestaoEscritaModoEfetivo() => $_has(40);
+  @$pb.TagNumber(41)
+  void clearSugestaoEscritaModoEfetivo() => $_clearField(41);
 }
 
 class UpdateTenantConfigRequest extends $pb.GeneratedMessage {
@@ -1525,6 +1553,7 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
     $core.int? minutosInatividadeEncerra,
     $core.bool? transcriptionEnabled,
     $core.bool? iaContatoNovo,
+    $core.String? sugestaoEscritaModo,
   }) {
     final result = create();
     if (entityTypesJson != null) result.entityTypesJson = entityTypesJson;
@@ -1545,6 +1574,8 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
     if (transcriptionEnabled != null)
       result.transcriptionEnabled = transcriptionEnabled;
     if (iaContatoNovo != null) result.iaContatoNovo = iaContatoNovo;
+    if (sugestaoEscritaModo != null)
+      result.sugestaoEscritaModo = sugestaoEscritaModo;
     return result;
   }
 
@@ -1576,6 +1607,7 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
     ..aI(11, _omitFieldNames ? '' : 'minutosInatividadeEncerra')
     ..aOB(12, _omitFieldNames ? '' : 'transcriptionEnabled')
     ..aOB(13, _omitFieldNames ? '' : 'iaContatoNovo')
+    ..aOS(14, _omitFieldNames ? '' : 'sugestaoEscritaModo')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1712,6 +1744,16 @@ class UpdateMyConfigAvancadaRequest extends $pb.GeneratedMessage {
   $core.bool hasIaContatoNovo() => $_has(12);
   @$pb.TagNumber(13)
   void clearIaContatoNovo() => $_clearField(13);
+
+  /// Plano 46 — bloqueada | desligada | ligada; vazio volta a herdar o global.
+  @$pb.TagNumber(14)
+  $core.String get sugestaoEscritaModo => $_getSZ(13);
+  @$pb.TagNumber(14)
+  set sugestaoEscritaModo($core.String value) => $_setString(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasSugestaoEscritaModo() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearSugestaoEscritaModo() => $_clearField(14);
 }
 
 class UpdateTenantConfigResponse extends $pb.GeneratedMessage {
@@ -35007,6 +35049,452 @@ class NotaResponse extends $pb.GeneratedMessage {
   void clearNota() => $_clearField(1);
   @$pb.TagNumber(1)
   Nota ensureNota() => $_ensure(0);
+}
+
+class ObterSugestaoEscritaRequest extends $pb.GeneratedMessage {
+  factory ObterSugestaoEscritaRequest({
+    $core.int? atendimentoId,
+  }) {
+    final result = create();
+    if (atendimentoId != null) result.atendimentoId = atendimentoId;
+    return result;
+  }
+
+  ObterSugestaoEscritaRequest._();
+
+  factory ObterSugestaoEscritaRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ObterSugestaoEscritaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ObterSugestaoEscritaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'atendimentoId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ObterSugestaoEscritaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ObterSugestaoEscritaRequest copyWith(
+          void Function(ObterSugestaoEscritaRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as ObterSugestaoEscritaRequest))
+          as ObterSugestaoEscritaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ObterSugestaoEscritaRequest create() =>
+      ObterSugestaoEscritaRequest._();
+  @$core.override
+  ObterSugestaoEscritaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ObterSugestaoEscritaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ObterSugestaoEscritaRequest>(create);
+  static ObterSugestaoEscritaRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get atendimentoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set atendimentoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAtendimentoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAtendimentoId() => $_clearField(1);
+}
+
+class ObterSugestaoEscritaResponse extends $pb.GeneratedMessage {
+  factory ObterSugestaoEscritaResponse({
+    $core.bool? disponivel,
+    $core.bool? ligada,
+    $core.String? origem,
+    $core.int? pausaMs,
+    $core.int? minCaracteres,
+    $core.int? maxCaracteres,
+  }) {
+    final result = create();
+    if (disponivel != null) result.disponivel = disponivel;
+    if (ligada != null) result.ligada = ligada;
+    if (origem != null) result.origem = origem;
+    if (pausaMs != null) result.pausaMs = pausaMs;
+    if (minCaracteres != null) result.minCaracteres = minCaracteres;
+    if (maxCaracteres != null) result.maxCaracteres = maxCaracteres;
+    return result;
+  }
+
+  ObterSugestaoEscritaResponse._();
+
+  factory ObterSugestaoEscritaResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ObterSugestaoEscritaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ObterSugestaoEscritaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'disponivel')
+    ..aOB(2, _omitFieldNames ? '' : 'ligada')
+    ..aOS(3, _omitFieldNames ? '' : 'origem')
+    ..aI(4, _omitFieldNames ? '' : 'pausaMs')
+    ..aI(5, _omitFieldNames ? '' : 'minCaracteres')
+    ..aI(6, _omitFieldNames ? '' : 'maxCaracteres')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ObterSugestaoEscritaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ObterSugestaoEscritaResponse copyWith(
+          void Function(ObterSugestaoEscritaResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as ObterSugestaoEscritaResponse))
+          as ObterSugestaoEscritaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ObterSugestaoEscritaResponse create() =>
+      ObterSugestaoEscritaResponse._();
+  @$core.override
+  ObterSugestaoEscritaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ObterSugestaoEscritaResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ObterSugestaoEscritaResponse>(create);
+  static ObterSugestaoEscritaResponse? _defaultInstance;
+
+  /// `false` = bloqueada pela empresa: o controle não aparece.
+  @$pb.TagNumber(1)
+  $core.bool get disponivel => $_getBF(0);
+  @$pb.TagNumber(1)
+  set disponivel($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasDisponivel() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearDisponivel() => $_clearField(1);
+
+  /// Resultado da cascata conversa > usuário > empresa.
+  @$pb.TagNumber(2)
+  $core.bool get ligada => $_getBF(1);
+  @$pb.TagNumber(2)
+  set ligada($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasLigada() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearLigada() => $_clearField(2);
+
+  /// conversa | usuario | empresa
+  @$pb.TagNumber(3)
+  $core.String get origem => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set origem($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOrigem() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOrigem() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get pausaMs => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set pausaMs($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPausaMs() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPausaMs() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get minCaracteres => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set minCaracteres($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasMinCaracteres() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearMinCaracteres() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get maxCaracteres => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set maxCaracteres($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasMaxCaracteres() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearMaxCaracteres() => $_clearField(6);
+}
+
+class DefinirSugestaoEscritaRequest extends $pb.GeneratedMessage {
+  factory DefinirSugestaoEscritaRequest({
+    $core.int? atendimentoId,
+    $core.bool? ligada,
+  }) {
+    final result = create();
+    if (atendimentoId != null) result.atendimentoId = atendimentoId;
+    if (ligada != null) result.ligada = ligada;
+    return result;
+  }
+
+  DefinirSugestaoEscritaRequest._();
+
+  factory DefinirSugestaoEscritaRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirSugestaoEscritaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirSugestaoEscritaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'atendimentoId')
+    ..aOB(2, _omitFieldNames ? '' : 'ligada')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirSugestaoEscritaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirSugestaoEscritaRequest copyWith(
+          void Function(DefinirSugestaoEscritaRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as DefinirSugestaoEscritaRequest))
+          as DefinirSugestaoEscritaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirSugestaoEscritaRequest create() =>
+      DefinirSugestaoEscritaRequest._();
+  @$core.override
+  DefinirSugestaoEscritaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirSugestaoEscritaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirSugestaoEscritaRequest>(create);
+  static DefinirSugestaoEscritaRequest? _defaultInstance;
+
+  /// 0 = todas as minhas conversas (apaga as exceções por conversa).
+  @$pb.TagNumber(1)
+  $core.int get atendimentoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set atendimentoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAtendimentoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAtendimentoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get ligada => $_getBF(1);
+  @$pb.TagNumber(2)
+  set ligada($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasLigada() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearLigada() => $_clearField(2);
+}
+
+class DefinirSugestaoEscritaResponse extends $pb.GeneratedMessage {
+  factory DefinirSugestaoEscritaResponse({
+    $core.bool? ligada,
+  }) {
+    final result = create();
+    if (ligada != null) result.ligada = ligada;
+    return result;
+  }
+
+  DefinirSugestaoEscritaResponse._();
+
+  factory DefinirSugestaoEscritaResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DefinirSugestaoEscritaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DefinirSugestaoEscritaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'ligada')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirSugestaoEscritaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DefinirSugestaoEscritaResponse copyWith(
+          void Function(DefinirSugestaoEscritaResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as DefinirSugestaoEscritaResponse))
+          as DefinirSugestaoEscritaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DefinirSugestaoEscritaResponse create() =>
+      DefinirSugestaoEscritaResponse._();
+  @$core.override
+  DefinirSugestaoEscritaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DefinirSugestaoEscritaResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DefinirSugestaoEscritaResponse>(create);
+  static DefinirSugestaoEscritaResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get ligada => $_getBF(0);
+  @$pb.TagNumber(1)
+  set ligada($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLigada() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLigada() => $_clearField(1);
+}
+
+class SugerirEscritaRequest extends $pb.GeneratedMessage {
+  factory SugerirEscritaRequest({
+    $core.int? atendimentoId,
+    $core.String? texto,
+  }) {
+    final result = create();
+    if (atendimentoId != null) result.atendimentoId = atendimentoId;
+    if (texto != null) result.texto = texto;
+    return result;
+  }
+
+  SugerirEscritaRequest._();
+
+  factory SugerirEscritaRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SugerirEscritaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SugerirEscritaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'atendimentoId')
+    ..aOS(2, _omitFieldNames ? '' : 'texto')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugerirEscritaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugerirEscritaRequest copyWith(
+          void Function(SugerirEscritaRequest) updates) =>
+      super.copyWith((message) => updates(message as SugerirEscritaRequest))
+          as SugerirEscritaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SugerirEscritaRequest create() => SugerirEscritaRequest._();
+  @$core.override
+  SugerirEscritaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SugerirEscritaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SugerirEscritaRequest>(create);
+  static SugerirEscritaRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get atendimentoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set atendimentoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAtendimentoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAtendimentoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get texto => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set texto($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTexto() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTexto() => $_clearField(2);
+}
+
+class SugerirEscritaResponse extends $pb.GeneratedMessage {
+  factory SugerirEscritaResponse({
+    $core.String? situacao,
+    $core.String? sugestao,
+  }) {
+    final result = create();
+    if (situacao != null) result.situacao = situacao;
+    if (sugestao != null) result.sugestao = sugestao;
+    return result;
+  }
+
+  SugerirEscritaResponse._();
+
+  factory SugerirEscritaResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory SugerirEscritaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SugerirEscritaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'situacao')
+    ..aOS(2, _omitFieldNames ? '' : 'sugestao')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugerirEscritaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SugerirEscritaResponse copyWith(
+          void Function(SugerirEscritaResponse) updates) =>
+      super.copyWith((message) => updates(message as SugerirEscritaResponse))
+          as SugerirEscritaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SugerirEscritaResponse create() => SugerirEscritaResponse._();
+  @$core.override
+  SugerirEscritaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static SugerirEscritaResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SugerirEscritaResponse>(create);
+  static SugerirEscritaResponse? _defaultInstance;
+
+  /// sugerida | sem_mudanca | desligada | limite | indisponivel | descartada
+  @$pb.TagNumber(1)
+  $core.String get situacao => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set situacao($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSituacao() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSituacao() => $_clearField(1);
+
+  /// Só em "sugerida".
+  @$pb.TagNumber(2)
+  $core.String get sugestao => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sugestao($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSugestao() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSugestao() => $_clearField(2);
 }
 
 const $core.bool _omitFieldNames =

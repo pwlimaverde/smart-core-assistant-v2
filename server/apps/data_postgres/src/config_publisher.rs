@@ -86,6 +86,10 @@ pub struct RuntimeConfigDto {
     pub transferencia_sinais: serde_json::Value,
     pub transferencia_fluxo_padrao_id: Option<i32>,
     pub regras_transferencia: Vec<serde_json::Value>,
+    // --- Sugestão de escrita (plano 46): provedor e modelo já resolvidos ---
+    pub sugestao_escrita_modo: String,
+    pub sugestao_escrita_llm_class: String,
+    pub sugestao_escrita_model: String,
 }
 
 impl From<&RuntimeConfig> for RuntimeConfigDto {
@@ -131,6 +135,9 @@ impl From<&RuntimeConfig> for RuntimeConfigDto {
             transferencia_sinais: cfg.transferencia_sinais.clone(),
             transferencia_fluxo_padrao_id: cfg.transferencia_fluxo_padrao_id,
             regras_transferencia: cfg.regras_transferencia.clone(),
+            sugestao_escrita_modo: cfg.sugestao_escrita.modo.as_str().to_string(),
+            sugestao_escrita_llm_class: cfg.sugestao_escrita.llm_class.clone(),
+            sugestao_escrita_model: cfg.sugestao_escrita.model.clone(),
         }
     }
 }

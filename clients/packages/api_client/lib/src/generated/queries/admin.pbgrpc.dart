@@ -1541,6 +1541,32 @@ class AdminServiceClient extends $grpc.Client {
     return $createUnaryCall(_$definirMotorTenant, request, options: options);
   }
 
+  /// Plano 46 — sugestão de escrita por IA enquanto o atendente digita. O texto
+  /// nunca é gravado nem vai para log; o servidor confere modo, preferência e
+  /// limites a cada pedido.
+  $grpc.ResponseFuture<$0.ObterSugestaoEscritaResponse> obterSugestaoEscrita(
+    $0.ObterSugestaoEscritaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$obterSugestaoEscrita, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.DefinirSugestaoEscritaResponse>
+      definirSugestaoEscrita(
+    $0.DefinirSugestaoEscritaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$definirSugestaoEscrita, request,
+        options: options);
+  }
+
+  $grpc.ResponseFuture<$0.SugerirEscritaResponse> sugerirEscrita(
+    $0.SugerirEscritaRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$sugerirEscrita, request, options: options);
+  }
+
   // method descriptors
 
   static final _$listCoreSettings = $grpc.ClientMethod<
@@ -2502,6 +2528,21 @@ class AdminServiceClient extends $grpc.Client {
       '/smartcore.contracts.queries.AdminService/DefinirMotorTenant',
       ($0.DefinirMotorTenantRequest value) => value.writeToBuffer(),
       $0.DefinirMotorTenantResponse.fromBuffer);
+  static final _$obterSugestaoEscrita = $grpc.ClientMethod<
+          $0.ObterSugestaoEscritaRequest, $0.ObterSugestaoEscritaResponse>(
+      '/smartcore.contracts.queries.AdminService/ObterSugestaoEscrita',
+      ($0.ObterSugestaoEscritaRequest value) => value.writeToBuffer(),
+      $0.ObterSugestaoEscritaResponse.fromBuffer);
+  static final _$definirSugestaoEscrita = $grpc.ClientMethod<
+          $0.DefinirSugestaoEscritaRequest, $0.DefinirSugestaoEscritaResponse>(
+      '/smartcore.contracts.queries.AdminService/DefinirSugestaoEscrita',
+      ($0.DefinirSugestaoEscritaRequest value) => value.writeToBuffer(),
+      $0.DefinirSugestaoEscritaResponse.fromBuffer);
+  static final _$sugerirEscrita =
+      $grpc.ClientMethod<$0.SugerirEscritaRequest, $0.SugerirEscritaResponse>(
+          '/smartcore.contracts.queries.AdminService/SugerirEscrita',
+          ($0.SugerirEscritaRequest value) => value.writeToBuffer(),
+          $0.SugerirEscritaResponse.fromBuffer);
 }
 
 @$pb.GrpcServiceName('smartcore.contracts.queries.AdminService')
@@ -4175,6 +4216,33 @@ abstract class AdminServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.DefinirMotorTenantRequest.fromBuffer(value),
         ($0.DefinirMotorTenantResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ObterSugestaoEscritaRequest,
+            $0.ObterSugestaoEscritaResponse>(
+        'ObterSugestaoEscrita',
+        obterSugestaoEscrita_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ObterSugestaoEscritaRequest.fromBuffer(value),
+        ($0.ObterSugestaoEscritaResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DefinirSugestaoEscritaRequest,
+            $0.DefinirSugestaoEscritaResponse>(
+        'DefinirSugestaoEscrita',
+        definirSugestaoEscrita_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DefinirSugestaoEscritaRequest.fromBuffer(value),
+        ($0.DefinirSugestaoEscritaResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.SugerirEscritaRequest,
+            $0.SugerirEscritaResponse>(
+        'SugerirEscrita',
+        sugerirEscrita_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.SugerirEscritaRequest.fromBuffer(value),
+        ($0.SugerirEscritaResponse value) => value.writeToBuffer()));
   }
 
   $async.Future<$0.ListCoreSettingsResponse> listCoreSettings_Pre(
@@ -5853,4 +5921,31 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.DefinirMotorTenantResponse> definirMotorTenant(
       $grpc.ServiceCall call, $0.DefinirMotorTenantRequest request);
+
+  $async.Future<$0.ObterSugestaoEscritaResponse> obterSugestaoEscrita_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ObterSugestaoEscritaRequest> $request) async {
+    return obterSugestaoEscrita($call, await $request);
+  }
+
+  $async.Future<$0.ObterSugestaoEscritaResponse> obterSugestaoEscrita(
+      $grpc.ServiceCall call, $0.ObterSugestaoEscritaRequest request);
+
+  $async.Future<$0.DefinirSugestaoEscritaResponse> definirSugestaoEscrita_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.DefinirSugestaoEscritaRequest> $request) async {
+    return definirSugestaoEscrita($call, await $request);
+  }
+
+  $async.Future<$0.DefinirSugestaoEscritaResponse> definirSugestaoEscrita(
+      $grpc.ServiceCall call, $0.DefinirSugestaoEscritaRequest request);
+
+  $async.Future<$0.SugerirEscritaResponse> sugerirEscrita_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.SugerirEscritaRequest> $request) async {
+    return sugerirEscrita($call, await $request);
+  }
+
+  $async.Future<$0.SugerirEscritaResponse> sugerirEscrita(
+      $grpc.ServiceCall call, $0.SugerirEscritaRequest request);
 }

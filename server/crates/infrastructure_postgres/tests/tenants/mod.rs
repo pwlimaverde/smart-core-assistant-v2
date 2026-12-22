@@ -1,3 +1,4 @@
+mod sugestao_escrita;
 mod vouchers;
 
 use crate::common::{

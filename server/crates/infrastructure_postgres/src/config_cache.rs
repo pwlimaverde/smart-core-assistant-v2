@@ -105,6 +105,8 @@ pub struct RuntimeConfig {
     /// Regras ATIVAS do cadastro "Transferência para atendente", já no
     /// formato que o `ia_engine_jev` lê.
     pub regras_transferencia: Vec<serde_json::Value>,
+    /// Plano 46 — sugestão de escrita: modo, modelo próprio e limites.
+    pub sugestao_escrita: crate::tenants::sugestao_escrita::ConfigSugestaoEscrita,
 }
 
 /// Chave do cache: (tenant, época global, geração do tenant).
@@ -338,6 +340,7 @@ mod tests {
             transferencia_sinais: serde_json::json!({}),
             transferencia_fluxo_padrao_id: None,
             regras_transferencia: Vec::new(),
+            sugestao_escrita: Default::default(),
         }
     }
 
