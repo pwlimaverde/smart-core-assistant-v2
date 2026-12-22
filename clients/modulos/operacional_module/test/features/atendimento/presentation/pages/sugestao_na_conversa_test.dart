@@ -276,7 +276,8 @@ void main() {
   testWidgets('em janela estreita o controle desce, sem estourar a linha', (
     tester,
   ) async {
-    await montar(tester, largura: 320);
+    // Metade da janela de 700, com a ficha aberta ao lado.
+    await montar(tester, largura: 350);
     expect(tester.takeException(), isNull);
     expect(
       tester.getTopLeft(find.text('Sugestões')).dy,
