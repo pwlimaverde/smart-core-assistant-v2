@@ -1780,6 +1780,7 @@ const AtendimentoResumo$json = {
       '10': 'ultimaMensagemRemetente'
     },
     {'1': 'atendente_nome', '3': 22, '4': 1, '5': 9, '10': 'atendenteNome'},
+    {'1': 'contato_empresa', '3': 23, '4': 1, '5': 9, '10': 'contatoEmpresa'},
   ],
   '8': [
     {'1': '_sentimento_nota'},
@@ -1804,8 +1805,9 @@ final $typed_data.Uint8List atendimentoResumoDescriptor = $convert.base64Decode(
     'ZGVudGUYEiABKAhSD3JldmlzYW9QZW5kZW50ZRInCg91bHRpbWFfbWVuc2FnZW0YEyABKAlSDn'
     'VsdGltYU1lbnNhZ2VtEjAKFHVsdGltYV9tZW5zYWdlbV90aXBvGBQgASgJUhJ1bHRpbWFNZW5z'
     'YWdlbVRpcG8SOgoZdWx0aW1hX21lbnNhZ2VtX3JlbWV0ZW50ZRgVIAEoCVIXdWx0aW1hTWVuc2'
-    'FnZW1SZW1ldGVudGUSJQoOYXRlbmRlbnRlX25vbWUYFiABKAlSDWF0ZW5kZW50ZU5vbWVCEgoQ'
-    'X3NlbnRpbWVudG9fbm90YUITChFfc2VudGltZW50b19sYWJlbA==');
+    'FnZW1SZW1ldGVudGUSJQoOYXRlbmRlbnRlX25vbWUYFiABKAlSDWF0ZW5kZW50ZU5vbWUSJwoP'
+    'Y29udGF0b19lbXByZXNhGBcgASgJUg5jb250YXRvRW1wcmVzYUISChBfc2VudGltZW50b19ub3'
+    'RhQhMKEV9zZW50aW1lbnRvX2xhYmVs');
 
 @$core.Deprecated('Use marcarRevisadoRequestDescriptor instead')
 const MarcarRevisadoRequest$json = {
@@ -1883,6 +1885,14 @@ const ObterContatoDoAtendimentoResponse$json = {
       '6': '.smartcore.contracts.queries.NumeroDoContato',
       '10': 'numeros'
     },
+    {
+      '1': 'empresas',
+      '3': 17,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmpresaDoContato',
+      '10': 'empresas'
+    },
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -1901,7 +1911,9 @@ final $typed_data.Uint8List obterContatoDoAtendimentoResponseDescriptor = $conve
     'xjYW1wb3NQZWxhSWESHgoIaWFfYXRpdmEYDSABKAhIAFIHaWFBdGl2YYgBARIUCgVzZXRvchgO'
     'IAEoCVIFc2V0b3ISQwoGZW1haWxzGA8gAygLMisuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaW'
     'VzLkVtYWlsRG9Db250YXRvUgZlbWFpbHMSRgoHbnVtZXJvcxgQIAMoCzIsLnNtYXJ0Y29yZS5j'
-    'b250cmFjdHMucXVlcmllcy5OdW1lcm9Eb0NvbnRhdG9SB251bWVyb3NCCwoJX2lhX2F0aXZh');
+    'b250cmFjdHMucXVlcmllcy5OdW1lcm9Eb0NvbnRhdG9SB251bWVyb3MSSQoIZW1wcmVzYXMYES'
+    'ADKAsyLS5zbWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuRW1wcmVzYURvQ29udGF0b1IIZW1w'
+    'cmVzYXNCCwoJX2lhX2F0aXZh');
 
 @$core.Deprecated('Use listAtendimentosRequestDescriptor instead')
 const ListAtendimentosRequest$json = {
@@ -2491,6 +2503,7 @@ const DestinoDeEncaminhamento$json = {
       '5': 3,
       '10': 'dataUltimaMensagem'
     },
+    {'1': 'contato_empresa', '3': 8, '4': 1, '5': 9, '10': 'contatoEmpresa'},
   ],
 };
 
@@ -2501,7 +2514,8 @@ final $typed_data.Uint8List destinoDeEncaminhamentoDescriptor = $convert.base64D
     'dGVsZWZvbmUYAyABKAlSD2NvbnRhdG9UZWxlZm9uZRIoChBjb250YXRvX2ZvdG9fdXJsGAQgAS'
     'gJUg5jb250YXRvRm90b1VybBIWCgZzdGF0dXMYBSABKAlSBnN0YXR1cxIlCg5hdGVuZGVudGVf'
     'bm9tZRgGIAEoCVINYXRlbmRlbnRlTm9tZRIwChRkYXRhX3VsdGltYV9tZW5zYWdlbRgHIAEoA1'
-    'ISZGF0YVVsdGltYU1lbnNhZ2Vt');
+    'ISZGF0YVVsdGltYU1lbnNhZ2VtEicKD2NvbnRhdG9fZW1wcmVzYRgIIAEoCVIOY29udGF0b0Vt'
+    'cHJlc2E=');
 
 @$core.Deprecated('Use listarDestinosEncaminhamentoResponseDescriptor instead')
 const ListarDestinosEncaminhamentoResponse$json = {
@@ -4424,6 +4438,71 @@ final $typed_data.Uint8List numeroDoContatoDescriptor = $convert.base64Decode(
     'xlZm9uZRIWCgZyb3R1bG8YAyABKAlSBnJvdHVsbxIcCglwcmluY2lwYWwYBCABKAhSCXByaW5j'
     'aXBhbBISCgR0aXBvGAUgASgJUgR0aXBv');
 
+@$core.Deprecated('Use empresaDoContatoDescriptor instead')
+const EmpresaDoContato$json = {
+  '1': 'EmpresaDoContato',
+  '2': [
+    {'1': 'cliente_id', '3': 1, '4': 1, '5': 5, '10': 'clienteId'},
+    {'1': 'nome', '3': 2, '4': 1, '5': 9, '10': 'nome'},
+    {'1': 'principal', '3': 3, '4': 1, '5': 8, '10': 'principal'},
+  ],
+};
+
+/// Descriptor for `EmpresaDoContato`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List empresaDoContatoDescriptor = $convert.base64Decode(
+    'ChBFbXByZXNhRG9Db250YXRvEh0KCmNsaWVudGVfaWQYASABKAVSCWNsaWVudGVJZBISCgRub2'
+    '1lGAIgASgJUgRub21lEhwKCXByaW5jaXBhbBgDIAEoCFIJcHJpbmNpcGFs');
+
+@$core.Deprecated('Use listarClientesDoContatoRequestDescriptor instead')
+const ListarClientesDoContatoRequest$json = {
+  '1': 'ListarClientesDoContatoRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+  ],
+};
+
+/// Descriptor for `ListarClientesDoContatoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarClientesDoContatoRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5MaXN0YXJDbGllbnRlc0RvQ29udGF0b1JlcXVlc3QSHQoKY29udGF0b19pZBgBIAEoBVIJY2'
+        '9udGF0b0lk');
+
+@$core.Deprecated('Use definirEmpresaPrincipalRequestDescriptor instead')
+const DefinirEmpresaPrincipalRequest$json = {
+  '1': 'DefinirEmpresaPrincipalRequest',
+  '2': [
+    {'1': 'contato_id', '3': 1, '4': 1, '5': 5, '10': 'contatoId'},
+    {'1': 'cliente_id', '3': 2, '4': 1, '5': 5, '10': 'clienteId'},
+  ],
+};
+
+/// Descriptor for `DefinirEmpresaPrincipalRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List definirEmpresaPrincipalRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5EZWZpbmlyRW1wcmVzYVByaW5jaXBhbFJlcXVlc3QSHQoKY29udGF0b19pZBgBIAEoBVIJY2'
+        '9udGF0b0lkEh0KCmNsaWVudGVfaWQYAiABKAVSCWNsaWVudGVJZA==');
+
+@$core.Deprecated('Use empresasDoContatoResponseDescriptor instead')
+const EmpresasDoContatoResponse$json = {
+  '1': 'EmpresasDoContatoResponse',
+  '2': [
+    {
+      '1': 'empresas',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmpresaDoContato',
+      '10': 'empresas'
+    },
+  ],
+};
+
+/// Descriptor for `EmpresasDoContatoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List empresasDoContatoResponseDescriptor =
+    $convert.base64Decode(
+        'ChlFbXByZXNhc0RvQ29udGF0b1Jlc3BvbnNlEkkKCGVtcHJlc2FzGAEgAygLMi0uc21hcnRjb3'
+        'JlLmNvbnRyYWN0cy5xdWVyaWVzLkVtcHJlc2FEb0NvbnRhdG9SCGVtcHJlc2Fz');
+
 @$core.Deprecated('Use adicionarEmailDoContatoRequestDescriptor instead')
 const AdicionarEmailDoContatoRequest$json = {
   '1': 'AdicionarEmailDoContatoRequest',
@@ -4561,6 +4640,14 @@ const MyContato$json = {
       '6': '.smartcore.contracts.queries.NumeroDoContato',
       '10': 'numeros'
     },
+    {
+      '1': 'empresas',
+      '3': 20,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.EmpresaDoContato',
+      '10': 'empresas'
+    },
   ],
   '8': [
     {'1': '_ia_ativa'},
@@ -4582,7 +4669,9 @@ final $typed_data.Uint8List myContatoDescriptor = $convert.base64Decode(
     'gQIAEoCVIGb3JpZ2VtEhQKBXNldG9yGBEgASgJUgVzZXRvchJDCgZlbWFpbHMYEiADKAsyKy5z'
     'bWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuRW1haWxEb0NvbnRhdG9SBmVtYWlscxJGCgdudW'
     '1lcm9zGBMgAygLMiwuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVzLk51bWVyb0RvQ29udGF0'
-    'b1IHbnVtZXJvc0ILCglfaWFfYXRpdmFCEgoQX25hX2xpc3RhX2JyYW5jYQ==');
+    'b1IHbnVtZXJvcxJJCghlbXByZXNhcxgUIAMoCzItLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcm'
+    'llcy5FbXByZXNhRG9Db250YXRvUghlbXByZXNhc0ILCglfaWFfYXRpdmFCEgoQX25hX2xpc3Rh'
+    'X2JyYW5jYQ==');
 
 @$core.Deprecated('Use mapeamentoDeColunasDescriptor instead')
 const MapeamentoDeColunas$json = {
@@ -5951,13 +6040,14 @@ const ContatoDoCliente$json = {
     {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
     {'1': 'nome', '3': 2, '4': 1, '5': 9, '10': 'nome'},
     {'1': 'telefone', '3': 3, '4': 1, '5': 9, '10': 'telefone'},
+    {'1': 'cargo', '3': 4, '4': 1, '5': 9, '10': 'cargo'},
   ],
 };
 
 /// Descriptor for `ContatoDoCliente`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List contatoDoClienteDescriptor = $convert.base64Decode(
     'ChBDb250YXRvRG9DbGllbnRlEg4KAmlkGAEgASgFUgJpZBISCgRub21lGAIgASgJUgRub21lEh'
-    'oKCHRlbGVmb25lGAMgASgJUgh0ZWxlZm9uZQ==');
+    'oKCHRlbGVmb25lGAMgASgJUgh0ZWxlZm9uZRIUCgVjYXJnbxgEIAEoCVIFY2FyZ28=');
 
 @$core.Deprecated('Use listMyContatosDoClienteResponseDescriptor instead')
 const ListMyContatosDoClienteResponse$json = {

@@ -77,6 +77,7 @@ use contracts::grpc::queries::{
     DefinirBotDaConversaRequest,
     DefinirBotDaConversaResponse,
     DefinirDepartamentoDaConexaoRequest,
+    DefinirEmpresaPrincipalRequest,
     DefinirIaDoContatoRequest,
     DefinirIaDosContatosEmLoteRequest,
     DefinirIaDosContatosEmLoteResponse,
@@ -98,6 +99,8 @@ use contracts::grpc::queries::{
     DetalheDaConexaoResponse,
     EmailDoContato,
     EmailsDoContatoResponse,
+    EmpresaDoContato,
+    EmpresasDoContatoResponse,
     EncaminharMensagensRequest,
     EncaminharMensagensResponse,
     EncaminharMidiaRequest,
@@ -209,6 +212,7 @@ use contracts::grpc::queries::{
     ListVouchersResponse,
     ListarAtendimentosDoContatoRequest,
     ListarAtendimentosDoContatoResponse,
+    ListarClientesDoContatoRequest,
     ListarDestinosEncaminhamentoRequest,
     ListarDestinosEncaminhamentoResponse,
     ListarMidiasAtendimentoRequest,
@@ -783,6 +787,15 @@ async fn pedir_sincronizacao_da_foto(
     if let Err(e) = transport::bus::publicar_evento(&mut conn, &evento).await {
         tracing::warn!(erro = %e, "falha ao pedir a sincronização da foto do contato");
     }
+}
+
+/// F2 (plano 47) — o corpo de `contato.atualizado`.
+fn evento_contato_atualizado(tenant: Uuid, contato_id: i32) -> serde_json::Value {
+    serde_json::json!({
+        "event_type": "contato.atualizado",
+        "tenant_id": tenant.to_string(),
+        "payload": { "contato_id": contato_id },
+    })
 }
 
 /// P6 — o tenant do access token já validado pela chamada anterior (só decodifica:
@@ -2712,6 +2725,25 @@ impl AdminFacade {
     ) -> Result<serde_json::Value, Status> {
         self.encaminhar_tenant_interno(req, destino, metodo, payload, false)
             .await
+    }
+
+    /// F2 (plano 47) — avisa as telas abertas do tenant que um contato mudou, no
+    /// mesmo canal do tempo real do quadro. Só o id viaja. Best-effort: a
+    /// mudança já está gravada, e sem o aviso a tela mostra no próximo evento.
+    async fn avisar_contato_atualizado<T>(&self, req: &Request<T>, contato_id: i32) {
+        let Some(tenant) = tenant_do_token(req) else {
+            return;
+        };
+        let evento = evento_contato_atualizado(tenant, contato_id);
+        let mut conn = self.bus.clone();
+        let publicado: Result<u32, _> = redis::cmd("PUBLISH")
+            .arg(format!("tenant:{tenant}:events"))
+            .arg(evento.to_string())
+            .query_async(&mut conn)
+            .await;
+        if let Err(e) = publicado {
+            tracing::warn!(erro = %e, "falha ao publicar contato.atualizado");
+        }
     }
 
     /// F4 — [`Self::encaminhar_tenant`] com as permissões de fluxo do usuário
@@ -6210,6 +6242,7 @@ impl AdminService for AdminFacade {
                             .and_then(|x| x.as_str())
                             .unwrap_or_default()
                             .to_string(),
+                        cargo: texto_do(c, "cargo"),
                     })
                     .collect()
             })
@@ -6237,7 +6270,58 @@ impl AdminService for AdminFacade {
             }),
         )
         .await?;
+        self.avisar_contato_atualizado(&req, inner.contato_id).await;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// F2 (plano 47) — as empresas ligadas ao contato, a principal primeiro.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ListarClientesDoContato", traceparent)
+    )]
+    async fn listar_clientes_do_contato(
+        &self,
+        req: Request<ListarClientesDoContatoRequest>,
+    ) -> Result<Response<EmpresasDoContatoResponse>, Status> {
+        let contato_id = req.get_ref().contato_id;
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "ListarClientesDoContato",
+                serde_json::json!({ "contato_id": contato_id }),
+            )
+            .await?;
+        Ok(Response::new(EmpresasDoContatoResponse {
+            empresas: empresas_do_json(&corpo),
+        }))
+    }
+
+    /// F2 (plano 47) — troca a empresa que aparece no cartão do contato.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "DefinirEmpresaPrincipal", traceparent)
+    )]
+    async fn definir_empresa_principal(
+        &self,
+        req: Request<DefinirEmpresaPrincipalRequest>,
+    ) -> Result<Response<EmpresasDoContatoResponse>, Status> {
+        let inner = *req.get_ref();
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "DefinirEmpresaPrincipal",
+                serde_json::json!({
+                    "contato_id": inner.contato_id,
+                    "cliente_id": inner.cliente_id,
+                }),
+            )
+            .await?;
+        self.avisar_contato_atualizado(&req, inner.contato_id).await;
+        Ok(Response::new(EmpresasDoContatoResponse {
+            empresas: empresas_do_json(&corpo),
+        }))
     }
 
     /// C1 (plano 44) — dados públicos da empresa pelo CNPJ, para o "Buscar" do
@@ -6800,6 +6884,7 @@ impl AdminService for AdminFacade {
         let payload = payload_da_edicao_do_contato(req.get_ref());
         self.encaminhar_tenant(&req, &self.deps.pg, "UpdateContato", payload)
             .await?;
+        self.avisar_contato_atualizado(&req, req.get_ref().id).await;
         Ok(Response::new(SimpleOkResponse { sucesso: true }))
     }
 
@@ -8304,6 +8389,7 @@ impl AdminService for AdminFacade {
             setor: texto_do(&contato, "setor"),
             emails: emails_do_json(&contato),
             numeros: numeros_do_json(&contato),
+            empresas: empresas_do_json(&contato),
         }))
     }
 
@@ -10719,6 +10805,7 @@ impl AdminService for AdminFacade {
                 atendente_nome: texto_do(item, "atendente_nome"),
                 data_ultima_mensagem: millis_do_item(item, "data_ultima_mensagem")
                     .unwrap_or_default(),
+                contato_empresa: texto_do(item, "contato_empresa"),
             })
             .collect();
         Ok(Response::new(ListarDestinosEncaminhamentoResponse {
@@ -12859,6 +12946,8 @@ fn atendimento_resumo_do_json(v: &serde_json::Value) -> ProtoAtendimentoResumo {
         ultima_mensagem_tipo: texto_do(v, "ultima_mensagem_tipo"),
         ultima_mensagem_remetente: texto_do(v, "ultima_mensagem_remetente"),
         atendente_nome: texto_do(v, "atendente_nome"),
+        // F2 (plano 47)
+        contato_empresa: texto_do(v, "contato_empresa"),
     }
 }
 
@@ -13296,6 +13385,7 @@ fn contato_do_json(v: &serde_json::Value) -> MyContato {
         setor: texto("setor"),
         emails: emails_do_json(v),
         numeros: numeros_do_json(v),
+        empresas: empresas_do_json(v),
     }
 }
 
@@ -13311,6 +13401,20 @@ fn emails_do_json(v: &serde_json::Value) -> Vec<EmailDoContato> {
             rotulo: texto_do(e, "rotulo"),
             principal: logico_do(e, "principal"),
             pela_ia: logico_do(e, "pela_ia"),
+        })
+        .collect()
+}
+
+/// F2 (plano 47) — a lista `empresas` de uma resposta do `data_postgres`.
+fn empresas_do_json(v: &serde_json::Value) -> Vec<EmpresaDoContato> {
+    let itens = v.get("empresas").and_then(|x| x.as_array());
+    itens
+        .into_iter()
+        .flatten()
+        .map(|e| EmpresaDoContato {
+            cliente_id: inteiro_do(e, "cliente_id"),
+            nome: texto_do(e, "nome"),
+            principal: logico_do(e, "principal"),
         })
         .collect()
 }
@@ -14553,6 +14657,14 @@ mod tests {
         redis::aio::ConnectionManager::new(client).await.unwrap()
     }
 
+    /// F2 (plano 47) — o aviso de contato leva só o id, nunca nome ou telefone.
+    #[test]
+    fn evento_de_contato_atualizado_leva_so_o_id() {
+        let e = evento_contato_atualizado(Uuid::nil(), 7);
+        assert_eq!(e["event_type"], "contato.atualizado");
+        assert_eq!(e["payload"], serde_json::json!({ "contato_id": 7 }));
+    }
+
     /// Nenhum método administrativo pode responder a uma chamada SEM credencial.
     /// Um `Unauthenticated` por método é o contrato; qualquer outro código significa
     /// que a requisição passou da barreira (no melhor caso vira erro interno adiante,
@@ -14646,6 +14758,11 @@ mod tests {
             "UpdateMyCliente" => facade.update_my_cliente(Request::new(UpdateMyClienteRequest::default())).await,
             "DefinirMyClienteAtivo" => facade.definir_my_cliente_ativo(Request::new(DefinirMyClienteAtivoRequest::default())).await,
             "ListMyContatosDoCliente" => facade.list_my_contatos_do_cliente(Request::new(MyClienteIdRequest::default())).await,
+            "AdicionarEmailDoContato" => facade.adicionar_email_do_contato(Request::new(AdicionarEmailDoContatoRequest::default())).await,
+            "AtualizarEmailDoContato" => facade.atualizar_email_do_contato(Request::new(AtualizarEmailDoContatoRequest::default())).await,
+            "RemoverEmailDoContato" => facade.remover_email_do_contato(Request::new(RemoverEmailDoContatoRequest::default())).await,
+            "ListarClientesDoContato" => facade.listar_clientes_do_contato(Request::new(ListarClientesDoContatoRequest::default())).await,
+            "DefinirEmpresaPrincipal" => facade.definir_empresa_principal(Request::new(DefinirEmpresaPrincipalRequest::default())).await,
             "VincularMyContatoCliente" => facade.vincular_my_contato_cliente(Request::new(VincularMyContatoClienteRequest::default())).await,
         }
     }

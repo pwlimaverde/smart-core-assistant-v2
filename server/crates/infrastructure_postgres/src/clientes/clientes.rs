@@ -374,6 +374,8 @@ pub struct ContatoVinculado {
     pub id: i32,
     pub nome: String,
     pub telefone: String,
+    /// F2 (plano 47)
+    pub cargo: String,
 }
 
 // Duas consultas inteiras em vez de uma lista de colunas interpolada: o sqlx
@@ -683,12 +685,13 @@ pub async fn preencher_cep_vazio(
            WHERE tenant_id = $1 AND excluido_em IS NULL
              AND (cep IS NULL OR cep = '')
              AND id = (
-               SELECT cc.cliente_id
-               FROM oraculo_cliente_contatos cc
-               JOIN oraculo_atendimento a ON a.contato_id = cc.contato_id
-               WHERE a.tenant_id = $1 AND a.id = $2
-               ORDER BY cc.cliente_id
-               LIMIT 1
+               SELECT cc.cliente_id FROM oraculo_cliente_contatos cc
+               JOIN oraculo_atendimento a
+                 ON a.contato_id = cc.contato_id AND a.tenant_id = cc.tenant_id
+               JOIN oraculo_cliente vivo
+                 ON vivo.id = cc.cliente_id AND vivo.tenant_id = cc.tenant_id
+               WHERE a.tenant_id = $1 AND a.id = $2 AND vivo.excluido_em IS NULL
+               ORDER BY cc.principal DESC, cc.cliente_id LIMIT 1
              )
            RETURNING id"#,
     )
@@ -876,9 +879,12 @@ pub async fn preencher_enderecos_vazios(
                  AND ({coluna} IS NULL OR {coluna} = '')
                  AND id = (
                    SELECT cc.cliente_id FROM oraculo_cliente_contatos cc
-                   JOIN oraculo_atendimento a ON a.contato_id = cc.contato_id
-                   WHERE a.tenant_id = $1 AND a.id = $2
-                   ORDER BY cc.cliente_id LIMIT 1
+                   JOIN oraculo_atendimento a
+                     ON a.contato_id = cc.contato_id AND a.tenant_id = cc.tenant_id
+                   JOIN oraculo_cliente vivo
+                     ON vivo.id = cc.cliente_id AND vivo.tenant_id = cc.tenant_id
+                   WHERE a.tenant_id = $1 AND a.id = $2 AND vivo.excluido_em IS NULL
+                   ORDER BY cc.principal DESC, cc.cliente_id LIMIT 1
                  )
                RETURNING id"#
         );
@@ -968,10 +974,11 @@ pub async fn contatos_do_cliente(
     cliente_id: i32,
 ) -> Result<Vec<ContatoVinculado>, DbError> {
     ctx.exigir_qualquer(&["clientes:read", "tenant:admin"])?;
-    let linhas: Vec<(i32, String, String)> = sqlx::query_as(
+    let linhas: Vec<(i32, String, String, String)> = sqlx::query_as(
         r#"SELECT o.id,
                   COALESCE(NULLIF(o.nome_contato, ''), NULLIF(o.nome_perfil_whatsapp, ''), ''),
-                  COALESCE(o.telefone, '')
+                  COALESCE(o.telefone, ''),
+                  COALESCE(o.cargo, '')
            FROM oraculo_cliente_contatos cc
            JOIN oraculo_contato o ON o.id = cc.contato_id AND o.tenant_id = cc.tenant_id
            WHERE cc.tenant_id = $1 AND cc.cliente_id = $2 AND o.excluido_em IS NULL
@@ -983,8 +990,147 @@ pub async fn contatos_do_cliente(
     .await?;
     Ok(linhas
         .into_iter()
-        .map(|(id, nome, telefone)| ContatoVinculado { id, nome, telefone })
+        .map(|(id, nome, telefone, cargo)| ContatoVinculado {
+            id,
+            nome,
+            telefone,
+            cargo,
+        })
         .collect())
+}
+/// F2 (plano 47) — trava o contato vivo: a escolha da empresa principal é
+/// feita olhando todos os vínculos dele, e duas mudanças simultâneas têm de se
+/// resolver uma depois da outra. `false` = o contato não existe neste tenant.
+async fn travar_contato_vivo(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+) -> Result<bool, DbError> {
+    let achado: Option<(i32,)> = sqlx::query_as(
+        "SELECT id FROM oraculo_contato
+          WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL
+          FOR UPDATE",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(achado.is_some())
+}
+
+/// Deixa o contato com uma empresa principal viva, se tiver alguma: mantém a
+/// atual; sem ela (nunca houve, foi desligada ou excluída), vale a mais antiga
+/// das que restam.
+async fn garantir_empresa_principal(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+) -> Result<(), DbError> {
+    let escolhida: Option<(i32, bool)> = sqlx::query_as(
+        "SELECT cc.id, cc.principal
+           FROM oraculo_cliente_contatos cc
+           JOIN oraculo_cliente cl ON cl.id = cc.cliente_id AND cl.tenant_id = cc.tenant_id
+          WHERE cc.tenant_id = $1 AND cc.contato_id = $2 AND cl.excluido_em IS NULL
+          ORDER BY cc.principal DESC, cc.id
+          LIMIT 1",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match escolhida {
+        Some((vinculo_id, false)) => marcar_principal(tx, ctx, contato_id, vinculo_id).await,
+        _ => Ok(()),
+    }
+}
+
+/// O índice único parcial não é adiável: a principal anterior sai antes.
+async fn marcar_principal(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    vinculo_id: i32,
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE oraculo_cliente_contatos SET principal = FALSE
+          WHERE tenant_id = $1 AND contato_id = $2 AND principal AND id <> $3",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(vinculo_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE oraculo_cliente_contatos SET principal = TRUE
+          WHERE tenant_id = $1 AND contato_id = $2 AND id = $3",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(vinculo_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// F2 — uma empresa ligada ao contato.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, serde::Serialize, serde::Deserialize)]
+pub struct EmpresaDoContato {
+    pub cliente_id: i32,
+    pub nome: String,
+    pub principal: bool,
+}
+
+/// F2 — as empresas vivas do contato, a principal primeiro.
+#[tracing::instrument(skip_all, fields(contato_id = contato_id))]
+pub async fn empresas_do_contato(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+) -> Result<Vec<EmpresaDoContato>, DbError> {
+    ctx.exigir_qualquer(&["clientes:read", "clientes:write", "tenant:admin"])?;
+    Ok(sqlx::query_as(
+        "SELECT cc.cliente_id, cl.nome_fantasia AS nome, cc.principal
+           FROM oraculo_cliente_contatos cc
+           JOIN oraculo_cliente cl ON cl.id = cc.cliente_id AND cl.tenant_id = cc.tenant_id
+          WHERE cc.tenant_id = $1 AND cc.contato_id = $2 AND cl.excluido_em IS NULL
+          ORDER BY cc.principal DESC, cc.cliente_id",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// F2 — troca a empresa principal do contato. `false` = o contato, a empresa ou
+/// o vínculo entre os dois não existe neste tenant.
+#[tracing::instrument(skip_all, fields(contato_id = contato_id, cliente_id = cliente_id))]
+pub async fn definir_empresa_principal(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    contato_id: i32,
+    cliente_id: i32,
+) -> Result<bool, DbError> {
+    ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
+    if !travar_contato_vivo(tx, ctx, contato_id).await? {
+        return Ok(false);
+    }
+    let vinculo: Option<(i32,)> = sqlx::query_as(
+        "SELECT cc.id
+           FROM oraculo_cliente_contatos cc
+           JOIN oraculo_cliente cl ON cl.id = cc.cliente_id AND cl.tenant_id = cc.tenant_id
+          WHERE cc.tenant_id = $1 AND cc.contato_id = $2 AND cc.cliente_id = $3
+            AND cl.excluido_em IS NULL",
+    )
+    .bind(ctx.tenant_id)
+    .bind(contato_id)
+    .bind(cliente_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((vinculo_id,)) = vinculo else {
+        return Ok(false);
+    };
+    marcar_principal(tx, ctx, contato_id, vinculo_id).await?;
+    Ok(true)
 }
 
 /// Liga ou desliga um contato de um cliente. `false` quando um dos dois não é
@@ -1001,23 +1147,20 @@ pub async fn vincular_contato(
     vincular: bool,
 ) -> Result<bool, DbError> {
     ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
-    let (existem,): (bool,) = sqlx::query_as(
-        r#"SELECT EXISTS (SELECT 1 FROM oraculo_cliente
-                           WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL)
-              AND EXISTS (SELECT 1 FROM oraculo_contato
-                           WHERE tenant_id = $1 AND id = $3 AND excluido_em IS NULL)"#,
+    let (cliente_existe,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM oraculo_cliente
+                         WHERE tenant_id = $1 AND id = $2 AND excluido_em IS NULL)",
     )
     .bind(ctx.tenant_id)
     .bind(cliente_id)
-    .bind(contato_id)
     .fetch_one(&mut **tx)
     .await?;
-    if !existem {
+    if !cliente_existe || !travar_contato_vivo(tx, ctx, contato_id).await? {
         return Ok(false);
     }
     let sql = if vincular {
-        "INSERT INTO oraculo_cliente_contatos (tenant_id, cliente_id, contato_id) \
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING"
+        "INSERT INTO oraculo_cliente_contatos (tenant_id, cliente_id, contato_id, criado_em) \
+         VALUES ($1, $2, $3, NOW()) ON CONFLICT DO NOTHING"
     } else {
         "DELETE FROM oraculo_cliente_contatos \
          WHERE tenant_id = $1 AND cliente_id = $2 AND contato_id = $3"
@@ -1028,6 +1171,8 @@ pub async fn vincular_contato(
         .bind(contato_id)
         .execute(&mut **tx)
         .await?;
+    // O primeiro vínculo é o principal; desligar a principal promove outra.
+    garantir_empresa_principal(tx, ctx, contato_id).await?;
     Ok(true)
 }
 

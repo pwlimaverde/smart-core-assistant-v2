@@ -1191,6 +1191,8 @@ pub struct DestinoDeEncaminhamento {
     pub status: String,
     pub atendente_nome: String,
     pub data_ultima_mensagem: DateTime<Utc>,
+    /// F2 (plano 47) — a empresa principal do contato; vazia sem vínculo.
+    pub contato_empresa: String,
 }
 
 /// Texto literal para `LIKE`: `%`, `_` e a barra perdem o sentido especial.
@@ -1246,7 +1248,7 @@ pub async fn listar_destinos(
     };
     let busca = busca.trim();
     // `translate` no lugar de `unaccent`, que não está instalada no banco.
-    let linhas = sqlx::query_as::<_, DestinoDeEncaminhamento>(
+    let linhas = sqlx::query_as::<_, DestinoDeEncaminhamento>(concat!(
         r#"SELECT a.id AS atendimento_id,
                   COALESCE(NULLIF(TRIM(c.nome_contato), ''),
                            NULLIF(TRIM(c.nome_perfil_whatsapp), ''), '') AS contato_nome,
@@ -1254,7 +1256,9 @@ pub async fn listar_destinos(
                   COALESCE(c.foto_perfil, '') AS contato_foto_chave,
                   a.status,
                   COALESCE(at.nome, '') AS atendente_nome,
-                  COALESCE(a.data_ultima_mensagem, a.data_inicio) AS data_ultima_mensagem
+                  COALESCE(a.data_ultima_mensagem, a.data_inicio) AS data_ultima_mensagem, "#,
+        crate::empresa_do_contato!(),
+        r#" AS contato_empresa
              FROM oraculo_atendimento a
              JOIN oraculo_contato c
                ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
@@ -1273,10 +1277,17 @@ pub async fn listar_destinos(
               AND ($3 = ''
                    OR n.nome LIKE n.padrao
                    OR n.perfil LIKE n.padrao
-                   OR regexp_replace(COALESCE(c.telefone, ''), '\D', '', 'g') LIKE ANY($4))
+                   OR regexp_replace(COALESCE(c.telefone, ''), '\D', '', 'g') LIKE ANY($4)
+                   OR EXISTS (SELECT 1 FROM oraculo_cliente_contatos bv
+                                JOIN oraculo_cliente bc
+                                  ON bc.id = bv.cliente_id AND bc.tenant_id = bv.tenant_id
+                               WHERE bv.tenant_id = c.tenant_id AND bv.contato_id = c.id
+                                 AND bc.excluido_em IS NULL
+                                 AND texto_de_busca(bc.nome_fantasia)
+                                     LIKE '%' || texto_de_busca($3) || '%'))
             ORDER BY COALESCE(a.data_ultima_mensagem, a.data_inicio) DESC, a.id DESC
-            LIMIT $9"#,
-    )
+            LIMIT $9"#
+    ))
     .bind(ctx.tenant_id)
     .bind(atendimento_origem)
     .bind(escapar_like(busca))

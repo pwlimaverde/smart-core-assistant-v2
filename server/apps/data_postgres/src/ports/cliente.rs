@@ -198,6 +198,22 @@ pub trait ClienteStore: Send + Sync {
         vincular: bool,
     ) -> Result<bool, DbError>;
 
+    /// F2 (plano 47) — as empresas vivas do contato, a principal primeiro.
+    async fn empresas_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+    ) -> Result<Vec<infrastructure_postgres::clientes::clientes::EmpresaDoContato>, DbError>;
+
+    /// F2 — troca a empresa principal e devolve a lista como ficou. `None` = o
+    /// contato, a empresa ou o vínculo não existe neste tenant.
+    async fn definir_empresa_principal(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        cliente_id: i32,
+    ) -> Result<Option<Vec<infrastructure_postgres::clientes::clientes::EmpresaDoContato>>, DbError>;
+
     /// Tira (ou devolve) o contato da lista sem apagar o histórico.
     async fn definir_contato_ativo(
         &self,

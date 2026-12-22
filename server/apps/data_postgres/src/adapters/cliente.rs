@@ -202,6 +202,43 @@ impl ClienteStore for PgClienteStore {
         .await
     }
 
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, contato_id = contato_id))]
+    async fn empresas_do_contato(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+    ) -> Result<Vec<infrastructure_postgres::clientes::clientes::EmpresaDoContato>, DbError> {
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            let itens = infrastructure_postgres::clientes::clientes::empresas_do_contato(
+                &mut tx, &ctx, contato_id,
+            )
+            .await?;
+            Ok((itens, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, cliente_id = cliente_id, contato_id = contato_id))]
+    async fn definir_empresa_principal(
+        &self,
+        ctx: &RequestContext,
+        contato_id: i32,
+        cliente_id: i32,
+    ) -> Result<Option<Vec<infrastructure_postgres::clientes::clientes::EmpresaDoContato>>, DbError>
+    {
+        use infrastructure_postgres::clientes::clientes as repo;
+        let ctx = ctx.clone();
+        run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+            if !repo::definir_empresa_principal(&mut tx, &ctx, contato_id, cliente_id).await? {
+                return Ok((None, tx));
+            }
+            let itens = repo::empresas_do_contato(&mut tx, &ctx, contato_id).await?;
+            Ok((Some(itens), tx))
+        })
+        .await
+    }
+
     #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, cliente_id = cliente_id, contato_id = contato_id))]
     async fn vincular_contato_cliente(
         &self,

@@ -329,3 +329,165 @@ async fn test_emails_do_contato() {
 
     tx.rollback().await.unwrap();
 }
+
+async fn criar_empresa(tx: &mut Tx<'_>, ctx: &RequestContext, nome: &str) -> i32 {
+    repo_cliente::criar_cliente(
+        tx,
+        ctx,
+        &DadosCliente {
+            nome_fantasia: nome.into(),
+            tipo: Some("pj".into()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+/// F2 — a empresa principal: a primeira ligada, trocável, com promoção ao
+/// desligar e ao excluir; aparece no quadro, na ficha e no destino do
+/// encaminhamento; e nada atravessa de um tenant para outro.
+#[tokio::test]
+async fn test_empresa_principal_do_contato() {
+    use infrastructure_postgres::atendimentos::atendimentos as repo_atend;
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant F2 Empresa").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let ana = PostgresContatoRepository
+        .salvar(&mut tx, &ctx, "5511988880001", Some("Ana"))
+        .await
+        .unwrap()
+        .id;
+    let atendimento: i32 = sqlx::query_scalar(
+        "INSERT INTO oraculo_atendimento (tenant_id, contato_id, status, data_inicio)
+         VALUES ($1, $2, 'fila', NOW()) RETURNING id",
+    )
+    .bind(tenant.id)
+    .bind(ana)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // A de menor id é ligada por último: quem manda é a ordem do vínculo.
+    let a = criar_empresa(&mut tx, &ctx, "Empresa A").await;
+    let b = criar_empresa(&mut tx, &ctx, "Gráfica B").await;
+    for empresa in [b, a] {
+        assert!(
+            repo_cliente::vincular_contato(&mut tx, &ctx, empresa, ana, true)
+                .await
+                .unwrap()
+        );
+    }
+
+    // Repetir o vínculo não muda nada.
+    repo_cliente::vincular_contato(&mut tx, &ctx, a, ana, true)
+        .await
+        .unwrap();
+    let lista = repo_cliente::empresas_do_contato(&mut tx, &ctx, ana)
+        .await
+        .unwrap();
+    let resumo: Vec<(i32, bool)> = lista.iter().map(|e| (e.cliente_id, e.principal)).collect();
+    assert_eq!(resumo, vec![(b, true), (a, false)]);
+
+    async fn no_card(tx: &mut Tx<'_>, ctx: &RequestContext, atendimento: i32) -> String {
+        repo_atend::contatos_do_quadro(tx, ctx, &[atendimento])
+            .await
+            .unwrap()
+            .remove(0)
+            .empresa
+    }
+    assert_eq!(no_card(&mut tx, &ctx, atendimento).await, "Gráfica B");
+
+    assert!(
+        repo_cliente::definir_empresa_principal(&mut tx, &ctx, ana, a)
+            .await
+            .unwrap()
+    );
+    assert_eq!(no_card(&mut tx, &ctx, atendimento).await, "Empresa A");
+    let ficha = repo_atend::contato_do_atendimento(&mut tx, &ctx, atendimento)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ficha.empresas[0]["cliente_id"], a);
+    assert_eq!(ficha.empresas[1]["cliente_id"], b);
+
+    // O CEP lido pela IA vai para a principal, não para a de menor id.
+    repo_cliente::definir_empresa_principal(&mut tx, &ctx, ana, b)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo_cliente::preencher_cep_vazio(&mut tx, &ctx, atendimento, "01001000")
+            .await
+            .unwrap(),
+        Some(b)
+    );
+
+    // A busca do quadro acha pela empresa, sem depender de acento.
+    let filtro = repo_atend::FiltroDoQuadro {
+        busca: "grafica b".into(),
+        ..Default::default()
+    };
+    let achados = repo_atend::listar_ativos_do_tenant(&mut tx, &ctx, None, &filtro, 10)
+        .await
+        .unwrap();
+    assert_eq!(achados.len(), 1);
+
+    // Empresa principal excluída some do cartão, e a próxima aparece.
+    let excluir = |id: i32| {
+        sqlx::query(
+            "UPDATE oraculo_cliente SET excluido_em = NOW() WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant.id)
+        .bind(id)
+    };
+    excluir(b).execute(&mut *tx).await.unwrap();
+    assert_eq!(no_card(&mut tx, &ctx, atendimento).await, "Empresa A");
+    // Não dá para promover empresa excluída.
+    assert!(
+        !repo_cliente::definir_empresa_principal(&mut tx, &ctx, ana, b)
+            .await
+            .unwrap()
+    );
+    // O próximo vínculo tira a marca da excluída.
+    let c = criar_empresa(&mut tx, &ctx, "Empresa C").await;
+    repo_cliente::vincular_contato(&mut tx, &ctx, c, ana, true)
+        .await
+        .unwrap();
+    // Desligar a principal promove a mais antiga das que restam.
+    repo_cliente::vincular_contato(&mut tx, &ctx, a, ana, false)
+        .await
+        .unwrap();
+    let lista = repo_cliente::empresas_do_contato(&mut tx, &ctx, ana)
+        .await
+        .unwrap();
+    let resumo: Vec<(i32, bool)> = lista.iter().map(|e| (e.cliente_id, e.principal)).collect();
+    assert_eq!(resumo, vec![(c, true)]);
+    let vinculados = repo_cliente::contatos_do_cliente(&mut tx, &ctx, c)
+        .await
+        .unwrap();
+    assert_eq!(vinculados.len(), 1);
+
+    // Isolamento: outro tenant não lista, não liga e não promove.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant F2 Empresa B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    let empresa_b = criar_empresa(&mut tx, &ctx_b, "Empresa do B").await;
+    assert!(repo_cliente::empresas_do_contato(&mut tx, &ctx_b, ana)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(
+        !repo_cliente::vincular_contato(&mut tx, &ctx_b, empresa_b, ana, true)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repo_cliente::definir_empresa_principal(&mut tx, &ctx_b, ana, c)
+            .await
+            .unwrap()
+    );
+
+    tx.rollback().await.unwrap();
+}
