@@ -12,6 +12,7 @@ pub mod signup;
 pub mod tenant;
 pub mod transferencia;
 pub mod treinamento;
+pub mod uniao;
 pub mod vouchers;
 pub mod whatsapp;
 
@@ -28,5 +29,6 @@ pub use signup::PgSignupStore;
 pub use tenant::PgTenantStore;
 pub use transferencia::PgTransferenciaStore;
 pub use treinamento::PgTreinamentoStore;
+pub use uniao::PgUniaoStore;
 pub use vouchers::PgVoucherStore;
 pub use whatsapp::PgWhatsappStore;

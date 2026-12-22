@@ -7502,6 +7502,187 @@ impl AdminService for AdminFacade {
         }))
     }
 
+    /// F5 (plano 47) — o que mudaria ao juntar dois contatos.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "PreverUniaoDeContatos", traceparent)
+    )]
+    async fn prever_uniao_de_contatos(
+        &self,
+        req: Request<q::PreverUniaoDeContatosRequest>,
+    ) -> Result<Response<q::PreverUniaoDeContatosResponse>, Status> {
+        let inner = *req.get_ref();
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "PreverUniaoDeContatos",
+                serde_json::json!({
+                    "principal_id": inner.principal_id,
+                    "unido_id": inner.unido_id,
+                }),
+            )
+            .await?;
+        Ok(Response::new(q::PreverUniaoDeContatosResponse {
+            principal: corpo.get("principal").map(contato_da_uniao),
+            unido: corpo.get("unido").map(contato_da_uniao),
+            conflitos: mapear_do(&corpo, "conflitos", |c| q::ConflitoDaUniao {
+                campo: texto_do(c, "campo"),
+                do_principal: texto_do(c, "do_principal"),
+                do_unido: texto_do(c, "do_unido"),
+            }),
+            ia_ativa: logico_do(&corpo, "ia_ativa"),
+            resumo: texto_do(&corpo, "resumo"),
+        }))
+    }
+
+    /// F5 — junta e avisa as telas abertas: os cartões mudam de contato.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "JuntarContatos", traceparent)
+    )]
+    async fn juntar_contatos(
+        &self,
+        req: Request<q::JuntarContatosRequest>,
+    ) -> Result<Response<q::JuntarContatosResponse>, Status> {
+        let inner = req.get_ref().clone();
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "JuntarContatos",
+                serde_json::json!({
+                    "principal_id": inner.principal_id,
+                    "unido_id": inner.unido_id,
+                    "campos_do_unido": inner.campos_do_unido,
+                    "resumo": inner.resumo,
+                }),
+            )
+            .await?;
+        for id in [inner.principal_id, inner.unido_id] {
+            self.avisar_contato_atualizado(&req, id).await;
+        }
+        Ok(Response::new(q::JuntarContatosResponse {
+            uniao_id: inteiro_do(&corpo, "uniao_id"),
+            conversas: inteiro_do(&corpo, "conversas"),
+            numeros: inteiro_do(&corpo, "numeros"),
+            emails: inteiro_do(&corpo, "emails"),
+            empresas: inteiro_do(&corpo, "empresas"),
+        }))
+    }
+
+    /// F5 — as junções recentes do tenant.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ListarUnioesDeContatos", traceparent)
+    )]
+    async fn listar_unioes_de_contatos(
+        &self,
+        req: Request<q::ListarUnioesDeContatosRequest>,
+    ) -> Result<Response<q::ListarUnioesDeContatosResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "ListarUnioesDeContatos",
+                serde_json::json!({}),
+            )
+            .await?;
+        Ok(Response::new(q::ListarUnioesDeContatosResponse {
+            itens: mapear_do(&corpo, "itens", |u| q::UniaoDeContatos {
+                id: inteiro_do(u, "id"),
+                principal_id: inteiro_do(u, "principal_id"),
+                principal_nome: texto_do(u, "principal_nome"),
+                unido_nome: texto_do(u, "unido_nome"),
+                conversas: inteiro_do(u, "conversas"),
+                criado_em: milissegundos_do(u, "criado_em"),
+                expira_em: milissegundos_do(u, "expira_em"),
+                feita_por: texto_do(u, "feita_por"),
+                desfeita: logico_do(u, "desfeita"),
+                pode_desfazer: logico_do(u, "pode_desfazer"),
+            }),
+        }))
+    }
+
+    /// F5 — desfaz uma junção.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "DesfazerUniaoDeContatos", traceparent)
+    )]
+    async fn desfazer_uniao_de_contatos(
+        &self,
+        req: Request<q::DesfazerUniaoDeContatosRequest>,
+    ) -> Result<Response<q::DesfazerUniaoDeContatosResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "DesfazerUniaoDeContatos",
+                serde_json::json!({ "uniao_id": req.get_ref().uniao_id }),
+            )
+            .await?;
+        let resposta = q::DesfazerUniaoDeContatosResponse {
+            principal_id: inteiro_do(&corpo, "principal_id"),
+            unido_id: inteiro_do(&corpo, "unido_id"),
+            campos_mantidos: lista_do(&corpo, "campos_mantidos"),
+            conversas: inteiro_do(&corpo, "conversas"),
+        };
+        for id in [resposta.principal_id, resposta.unido_id] {
+            self.avisar_contato_atualizado(&req, id).await;
+        }
+        Ok(Response::new(resposta))
+    }
+
+    /// F5 — duplas que podem ser a mesma pessoa.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "ListarSugestoesDeUniao", traceparent)
+    )]
+    async fn listar_sugestoes_de_uniao(
+        &self,
+        req: Request<q::ListarSugestoesDeUniaoRequest>,
+    ) -> Result<Response<q::ListarSugestoesDeUniaoResponse>, Status> {
+        let corpo = self
+            .encaminhar_tenant(
+                &req,
+                &self.deps.pg,
+                "ListarSugestoesDeUniao",
+                serde_json::json!({}),
+            )
+            .await?;
+        Ok(Response::new(q::ListarSugestoesDeUniaoResponse {
+            itens: mapear_do(&corpo, "itens", |s| q::SugestaoDeUniao {
+                a: s.get("a").map(contato_da_uniao),
+                b: s.get("b").map(contato_da_uniao),
+                motivos: lista_do(s, "motivos"),
+                forte: logico_do(s, "forte"),
+            }),
+        }))
+    }
+
+    /// F5 — a dupla não é a mesma pessoa: não volta como sugestão.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "MarcarContatosDistintos", traceparent)
+    )]
+    async fn marcar_contatos_distintos(
+        &self,
+        req: Request<q::MarcarContatosDistintosRequest>,
+    ) -> Result<Response<SimpleOkResponse>, Status> {
+        let inner = *req.get_ref();
+        self.encaminhar_tenant(
+            &req,
+            &self.deps.pg,
+            "MarcarContatosDistintos",
+            serde_json::json!({
+                "contato_a_id": inner.contato_a_id,
+                "contato_b_id": inner.contato_b_id,
+            }),
+        )
+        .await?;
+        Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
     /// A1 (plano 44) — põe o contato na lista branca ou o tira dela.
     /// `tenant_id` das claims e escopo `operacional:admin` (via
     /// `encaminhar_tenant` e `rbac::MAPA`). Nada de telefone no span.
@@ -13078,6 +13259,41 @@ fn inteiro_do(v: &serde_json::Value, chave: &str) -> i32 {
         .unwrap_or(0)
 }
 
+/// Uma lista do corpo, item a item; ausente é vazia.
+fn mapear_do<T>(
+    v: &serde_json::Value,
+    chave: &str,
+    item: impl Fn(&serde_json::Value) -> T,
+) -> Vec<T> {
+    v.get(chave)
+        .and_then(|x| x.as_array())
+        .map(|l| l.iter().map(item).collect())
+        .unwrap_or_default()
+}
+
+/// Um instante em segundos no corpo, em milissegundos para o contrato.
+fn milissegundos_do(v: &serde_json::Value, chave: &str) -> i64 {
+    v.get(chave).and_then(|x| x.as_i64()).unwrap_or(0) * 1000
+}
+
+/// F5 (plano 47) — um dos contatos de uma junção.
+fn contato_da_uniao(v: &serde_json::Value) -> q::ContatoDaUniao {
+    q::ContatoDaUniao {
+        id: inteiro_do(v, "id"),
+        nome: texto_do(v, "nome"),
+        telefone: texto_do(v, "telefone"),
+        empresa: texto_do(v, "empresa"),
+        criado_em: milissegundos_do(v, "criado_em"),
+        numeros: inteiro_do(v, "numeros"),
+        emails: inteiro_do(v, "emails"),
+        empresas: inteiro_do(v, "empresas"),
+        conversas: inteiro_do(v, "conversas"),
+        conversas_abertas: inteiro_do(v, "conversas_abertas"),
+        ia_ativa: logico_do(v, "ia_ativa"),
+        com_numero_ignorado: logico_do(v, "com_numero_ignorado"),
+    }
+}
+
 /// Lê um booleano do corpo; ausente é `false`.
 fn logico_do(v: &serde_json::Value, chave: &str) -> bool {
     v.get(chave).and_then(|x| x.as_bool()).unwrap_or(false)
@@ -14873,6 +15089,12 @@ mod tests {
             "UpdateMyCliente" => facade.update_my_cliente(Request::new(UpdateMyClienteRequest::default())).await,
             "DefinirMyClienteAtivo" => facade.definir_my_cliente_ativo(Request::new(DefinirMyClienteAtivoRequest::default())).await,
             "ListMyContatosDoCliente" => facade.list_my_contatos_do_cliente(Request::new(MyClienteIdRequest::default())).await,
+            "PreverUniaoDeContatos" => facade.prever_uniao_de_contatos(Request::new(q::PreverUniaoDeContatosRequest::default())).await,
+            "JuntarContatos" => facade.juntar_contatos(Request::new(q::JuntarContatosRequest::default())).await,
+            "ListarUnioesDeContatos" => facade.listar_unioes_de_contatos(Request::new(q::ListarUnioesDeContatosRequest::default())).await,
+            "DesfazerUniaoDeContatos" => facade.desfazer_uniao_de_contatos(Request::new(q::DesfazerUniaoDeContatosRequest::default())).await,
+            "ListarSugestoesDeUniao" => facade.listar_sugestoes_de_uniao(Request::new(q::ListarSugestoesDeUniaoRequest::default())).await,
+            "MarcarContatosDistintos" => facade.marcar_contatos_distintos(Request::new(q::MarcarContatosDistintosRequest::default())).await,
             "AdicionarNumeroDoContato" => facade.adicionar_numero_do_contato(Request::new(AdicionarNumeroDoContatoRequest::default())).await,
             "AtualizarNumeroDoContato" => facade.atualizar_numero_do_contato(Request::new(AtualizarNumeroDoContatoRequest::default())).await,
             "RemoverNumeroDoContato" => facade.remover_numero_do_contato(Request::new(RemoverNumeroDoContatoRequest::default())).await,

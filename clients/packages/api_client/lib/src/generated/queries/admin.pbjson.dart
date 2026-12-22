@@ -5227,6 +5227,320 @@ final $typed_data.Uint8List desfazerImportacaoDeContatosResponseDescriptor =
         'gFUglyZW1vdmlkb3MSGgoIbWFudGlkb3MYAiABKAVSCG1hbnRpZG9zEisKEW51bWVyb3NfcmVt'
         'b3ZpZG9zGAMgASgFUhBudW1lcm9zUmVtb3ZpZG9z');
 
+@$core.Deprecated('Use contatoDaUniaoDescriptor instead')
+const ContatoDaUniao$json = {
+  '1': 'ContatoDaUniao',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'nome', '3': 2, '4': 1, '5': 9, '10': 'nome'},
+    {'1': 'telefone', '3': 3, '4': 1, '5': 9, '10': 'telefone'},
+    {'1': 'empresa', '3': 4, '4': 1, '5': 9, '10': 'empresa'},
+    {'1': 'criado_em', '3': 5, '4': 1, '5': 3, '10': 'criadoEm'},
+    {'1': 'numeros', '3': 6, '4': 1, '5': 5, '10': 'numeros'},
+    {'1': 'emails', '3': 7, '4': 1, '5': 5, '10': 'emails'},
+    {'1': 'empresas', '3': 8, '4': 1, '5': 5, '10': 'empresas'},
+    {'1': 'conversas', '3': 9, '4': 1, '5': 5, '10': 'conversas'},
+    {
+      '1': 'conversas_abertas',
+      '3': 10,
+      '4': 1,
+      '5': 5,
+      '10': 'conversasAbertas'
+    },
+    {'1': 'ia_ativa', '3': 11, '4': 1, '5': 8, '10': 'iaAtiva'},
+    {
+      '1': 'com_numero_ignorado',
+      '3': 12,
+      '4': 1,
+      '5': 8,
+      '10': 'comNumeroIgnorado'
+    },
+  ],
+};
+
+/// Descriptor for `ContatoDaUniao`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List contatoDaUniaoDescriptor = $convert.base64Decode(
+    'Cg5Db250YXRvRGFVbmlhbxIOCgJpZBgBIAEoBVICaWQSEgoEbm9tZRgCIAEoCVIEbm9tZRIaCg'
+    'h0ZWxlZm9uZRgDIAEoCVIIdGVsZWZvbmUSGAoHZW1wcmVzYRgEIAEoCVIHZW1wcmVzYRIbCglj'
+    'cmlhZG9fZW0YBSABKANSCGNyaWFkb0VtEhgKB251bWVyb3MYBiABKAVSB251bWVyb3MSFgoGZW'
+    '1haWxzGAcgASgFUgZlbWFpbHMSGgoIZW1wcmVzYXMYCCABKAVSCGVtcHJlc2FzEhwKCWNvbnZl'
+    'cnNhcxgJIAEoBVIJY29udmVyc2FzEisKEWNvbnZlcnNhc19hYmVydGFzGAogASgFUhBjb252ZX'
+    'JzYXNBYmVydGFzEhkKCGlhX2F0aXZhGAsgASgIUgdpYUF0aXZhEi4KE2NvbV9udW1lcm9faWdu'
+    'b3JhZG8YDCABKAhSEWNvbU51bWVyb0lnbm9yYWRv');
+
+@$core.Deprecated('Use conflitoDaUniaoDescriptor instead')
+const ConflitoDaUniao$json = {
+  '1': 'ConflitoDaUniao',
+  '2': [
+    {'1': 'campo', '3': 1, '4': 1, '5': 9, '10': 'campo'},
+    {'1': 'do_principal', '3': 2, '4': 1, '5': 9, '10': 'doPrincipal'},
+    {'1': 'do_unido', '3': 3, '4': 1, '5': 9, '10': 'doUnido'},
+  ],
+};
+
+/// Descriptor for `ConflitoDaUniao`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List conflitoDaUniaoDescriptor = $convert.base64Decode(
+    'Cg9Db25mbGl0b0RhVW5pYW8SFAoFY2FtcG8YASABKAlSBWNhbXBvEiEKDGRvX3ByaW5jaXBhbB'
+    'gCIAEoCVILZG9QcmluY2lwYWwSGQoIZG9fdW5pZG8YAyABKAlSB2RvVW5pZG8=');
+
+@$core.Deprecated('Use preverUniaoDeContatosRequestDescriptor instead')
+const PreverUniaoDeContatosRequest$json = {
+  '1': 'PreverUniaoDeContatosRequest',
+  '2': [
+    {'1': 'principal_id', '3': 1, '4': 1, '5': 5, '10': 'principalId'},
+    {'1': 'unido_id', '3': 2, '4': 1, '5': 5, '10': 'unidoId'},
+  ],
+};
+
+/// Descriptor for `PreverUniaoDeContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List preverUniaoDeContatosRequestDescriptor =
+    $convert.base64Decode(
+        'ChxQcmV2ZXJVbmlhb0RlQ29udGF0b3NSZXF1ZXN0EiEKDHByaW5jaXBhbF9pZBgBIAEoBVILcH'
+        'JpbmNpcGFsSWQSGQoIdW5pZG9faWQYAiABKAVSB3VuaWRvSWQ=');
+
+@$core.Deprecated('Use preverUniaoDeContatosResponseDescriptor instead')
+const PreverUniaoDeContatosResponse$json = {
+  '1': 'PreverUniaoDeContatosResponse',
+  '2': [
+    {
+      '1': 'principal',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContatoDaUniao',
+      '10': 'principal'
+    },
+    {
+      '1': 'unido',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContatoDaUniao',
+      '10': 'unido'
+    },
+    {
+      '1': 'conflitos',
+      '3': 3,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ConflitoDaUniao',
+      '10': 'conflitos'
+    },
+    {'1': 'ia_ativa', '3': 4, '4': 1, '5': 8, '10': 'iaAtiva'},
+    {'1': 'resumo', '3': 5, '4': 1, '5': 9, '10': 'resumo'},
+  ],
+};
+
+/// Descriptor for `PreverUniaoDeContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List preverUniaoDeContatosResponseDescriptor = $convert.base64Decode(
+    'Ch1QcmV2ZXJVbmlhb0RlQ29udGF0b3NSZXNwb25zZRJJCglwcmluY2lwYWwYASABKAsyKy5zbW'
+    'FydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuQ29udGF0b0RhVW5pYW9SCXByaW5jaXBhbBJBCgV1'
+    'bmlkbxgCIAEoCzIrLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcmllcy5Db250YXRvRGFVbmlhb1'
+    'IFdW5pZG8SSgoJY29uZmxpdG9zGAMgAygLMiwuc21hcnRjb3JlLmNvbnRyYWN0cy5xdWVyaWVz'
+    'LkNvbmZsaXRvRGFVbmlhb1IJY29uZmxpdG9zEhkKCGlhX2F0aXZhGAQgASgIUgdpYUF0aXZhEh'
+    'YKBnJlc3VtbxgFIAEoCVIGcmVzdW1v');
+
+@$core.Deprecated('Use juntarContatosRequestDescriptor instead')
+const JuntarContatosRequest$json = {
+  '1': 'JuntarContatosRequest',
+  '2': [
+    {'1': 'principal_id', '3': 1, '4': 1, '5': 5, '10': 'principalId'},
+    {'1': 'unido_id', '3': 2, '4': 1, '5': 5, '10': 'unidoId'},
+    {'1': 'campos_do_unido', '3': 3, '4': 3, '5': 9, '10': 'camposDoUnido'},
+    {'1': 'resumo', '3': 4, '4': 1, '5': 9, '10': 'resumo'},
+  ],
+};
+
+/// Descriptor for `JuntarContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List juntarContatosRequestDescriptor = $convert.base64Decode(
+    'ChVKdW50YXJDb250YXRvc1JlcXVlc3QSIQoMcHJpbmNpcGFsX2lkGAEgASgFUgtwcmluY2lwYW'
+    'xJZBIZCgh1bmlkb19pZBgCIAEoBVIHdW5pZG9JZBImCg9jYW1wb3NfZG9fdW5pZG8YAyADKAlS'
+    'DWNhbXBvc0RvVW5pZG8SFgoGcmVzdW1vGAQgASgJUgZyZXN1bW8=');
+
+@$core.Deprecated('Use juntarContatosResponseDescriptor instead')
+const JuntarContatosResponse$json = {
+  '1': 'JuntarContatosResponse',
+  '2': [
+    {'1': 'uniao_id', '3': 1, '4': 1, '5': 5, '10': 'uniaoId'},
+    {'1': 'conversas', '3': 2, '4': 1, '5': 5, '10': 'conversas'},
+    {'1': 'numeros', '3': 3, '4': 1, '5': 5, '10': 'numeros'},
+    {'1': 'emails', '3': 4, '4': 1, '5': 5, '10': 'emails'},
+    {'1': 'empresas', '3': 5, '4': 1, '5': 5, '10': 'empresas'},
+  ],
+};
+
+/// Descriptor for `JuntarContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List juntarContatosResponseDescriptor = $convert.base64Decode(
+    'ChZKdW50YXJDb250YXRvc1Jlc3BvbnNlEhkKCHVuaWFvX2lkGAEgASgFUgd1bmlhb0lkEhwKCW'
+    'NvbnZlcnNhcxgCIAEoBVIJY29udmVyc2FzEhgKB251bWVyb3MYAyABKAVSB251bWVyb3MSFgoG'
+    'ZW1haWxzGAQgASgFUgZlbWFpbHMSGgoIZW1wcmVzYXMYBSABKAVSCGVtcHJlc2Fz');
+
+@$core.Deprecated('Use listarUnioesDeContatosRequestDescriptor instead')
+const ListarUnioesDeContatosRequest$json = {
+  '1': 'ListarUnioesDeContatosRequest',
+};
+
+/// Descriptor for `ListarUnioesDeContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarUnioesDeContatosRequestDescriptor =
+    $convert.base64Decode('Ch1MaXN0YXJVbmlvZXNEZUNvbnRhdG9zUmVxdWVzdA==');
+
+@$core.Deprecated('Use uniaoDeContatosDescriptor instead')
+const UniaoDeContatos$json = {
+  '1': 'UniaoDeContatos',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'principal_id', '3': 2, '4': 1, '5': 5, '10': 'principalId'},
+    {'1': 'principal_nome', '3': 3, '4': 1, '5': 9, '10': 'principalNome'},
+    {'1': 'unido_nome', '3': 4, '4': 1, '5': 9, '10': 'unidoNome'},
+    {'1': 'conversas', '3': 5, '4': 1, '5': 5, '10': 'conversas'},
+    {'1': 'criado_em', '3': 6, '4': 1, '5': 3, '10': 'criadoEm'},
+    {'1': 'expira_em', '3': 7, '4': 1, '5': 3, '10': 'expiraEm'},
+    {'1': 'feita_por', '3': 8, '4': 1, '5': 9, '10': 'feitaPor'},
+    {'1': 'desfeita', '3': 9, '4': 1, '5': 8, '10': 'desfeita'},
+    {'1': 'pode_desfazer', '3': 10, '4': 1, '5': 8, '10': 'podeDesfazer'},
+  ],
+};
+
+/// Descriptor for `UniaoDeContatos`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List uniaoDeContatosDescriptor = $convert.base64Decode(
+    'Cg9Vbmlhb0RlQ29udGF0b3MSDgoCaWQYASABKAVSAmlkEiEKDHByaW5jaXBhbF9pZBgCIAEoBV'
+    'ILcHJpbmNpcGFsSWQSJQoOcHJpbmNpcGFsX25vbWUYAyABKAlSDXByaW5jaXBhbE5vbWUSHQoK'
+    'dW5pZG9fbm9tZRgEIAEoCVIJdW5pZG9Ob21lEhwKCWNvbnZlcnNhcxgFIAEoBVIJY29udmVyc2'
+    'FzEhsKCWNyaWFkb19lbRgGIAEoA1IIY3JpYWRvRW0SGwoJZXhwaXJhX2VtGAcgASgDUghleHBp'
+    'cmFFbRIbCglmZWl0YV9wb3IYCCABKAlSCGZlaXRhUG9yEhoKCGRlc2ZlaXRhGAkgASgIUghkZX'
+    'NmZWl0YRIjCg1wb2RlX2Rlc2ZhemVyGAogASgIUgxwb2RlRGVzZmF6ZXI=');
+
+@$core.Deprecated('Use listarUnioesDeContatosResponseDescriptor instead')
+const ListarUnioesDeContatosResponse$json = {
+  '1': 'ListarUnioesDeContatosResponse',
+  '2': [
+    {
+      '1': 'itens',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.UniaoDeContatos',
+      '10': 'itens'
+    },
+  ],
+};
+
+/// Descriptor for `ListarUnioesDeContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarUnioesDeContatosResponseDescriptor =
+    $convert.base64Decode(
+        'Ch5MaXN0YXJVbmlvZXNEZUNvbnRhdG9zUmVzcG9uc2USQgoFaXRlbnMYASADKAsyLC5zbWFydG'
+        'NvcmUuY29udHJhY3RzLnF1ZXJpZXMuVW5pYW9EZUNvbnRhdG9zUgVpdGVucw==');
+
+@$core.Deprecated('Use desfazerUniaoDeContatosRequestDescriptor instead')
+const DesfazerUniaoDeContatosRequest$json = {
+  '1': 'DesfazerUniaoDeContatosRequest',
+  '2': [
+    {'1': 'uniao_id', '3': 1, '4': 1, '5': 5, '10': 'uniaoId'},
+  ],
+};
+
+/// Descriptor for `DesfazerUniaoDeContatosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List desfazerUniaoDeContatosRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5EZXNmYXplclVuaWFvRGVDb250YXRvc1JlcXVlc3QSGQoIdW5pYW9faWQYASABKAVSB3VuaW'
+        'FvSWQ=');
+
+@$core.Deprecated('Use desfazerUniaoDeContatosResponseDescriptor instead')
+const DesfazerUniaoDeContatosResponse$json = {
+  '1': 'DesfazerUniaoDeContatosResponse',
+  '2': [
+    {'1': 'principal_id', '3': 1, '4': 1, '5': 5, '10': 'principalId'},
+    {'1': 'unido_id', '3': 2, '4': 1, '5': 5, '10': 'unidoId'},
+    {'1': 'campos_mantidos', '3': 3, '4': 3, '5': 9, '10': 'camposMantidos'},
+    {'1': 'conversas', '3': 4, '4': 1, '5': 5, '10': 'conversas'},
+  ],
+};
+
+/// Descriptor for `DesfazerUniaoDeContatosResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List desfazerUniaoDeContatosResponseDescriptor =
+    $convert.base64Decode(
+        'Ch9EZXNmYXplclVuaWFvRGVDb250YXRvc1Jlc3BvbnNlEiEKDHByaW5jaXBhbF9pZBgBIAEoBV'
+        'ILcHJpbmNpcGFsSWQSGQoIdW5pZG9faWQYAiABKAVSB3VuaWRvSWQSJwoPY2FtcG9zX21hbnRp'
+        'ZG9zGAMgAygJUg5jYW1wb3NNYW50aWRvcxIcCgljb252ZXJzYXMYBCABKAVSCWNvbnZlcnNhcw'
+        '==');
+
+@$core.Deprecated('Use listarSugestoesDeUniaoRequestDescriptor instead')
+const ListarSugestoesDeUniaoRequest$json = {
+  '1': 'ListarSugestoesDeUniaoRequest',
+};
+
+/// Descriptor for `ListarSugestoesDeUniaoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarSugestoesDeUniaoRequestDescriptor =
+    $convert.base64Decode('Ch1MaXN0YXJTdWdlc3RvZXNEZVVuaWFvUmVxdWVzdA==');
+
+@$core.Deprecated('Use sugestaoDeUniaoDescriptor instead')
+const SugestaoDeUniao$json = {
+  '1': 'SugestaoDeUniao',
+  '2': [
+    {
+      '1': 'a',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContatoDaUniao',
+      '10': 'a'
+    },
+    {
+      '1': 'b',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ContatoDaUniao',
+      '10': 'b'
+    },
+    {'1': 'motivos', '3': 3, '4': 3, '5': 9, '10': 'motivos'},
+    {'1': 'forte', '3': 4, '4': 1, '5': 8, '10': 'forte'},
+  ],
+};
+
+/// Descriptor for `SugestaoDeUniao`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sugestaoDeUniaoDescriptor = $convert.base64Decode(
+    'Cg9TdWdlc3Rhb0RlVW5pYW8SOQoBYRgBIAEoCzIrLnNtYXJ0Y29yZS5jb250cmFjdHMucXVlcm'
+    'llcy5Db250YXRvRGFVbmlhb1IBYRI5CgFiGAIgASgLMisuc21hcnRjb3JlLmNvbnRyYWN0cy5x'
+    'dWVyaWVzLkNvbnRhdG9EYVVuaWFvUgFiEhgKB21vdGl2b3MYAyADKAlSB21vdGl2b3MSFAoFZm'
+    '9ydGUYBCABKAhSBWZvcnRl');
+
+@$core.Deprecated('Use listarSugestoesDeUniaoResponseDescriptor instead')
+const ListarSugestoesDeUniaoResponse$json = {
+  '1': 'ListarSugestoesDeUniaoResponse',
+  '2': [
+    {
+      '1': 'itens',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.SugestaoDeUniao',
+      '10': 'itens'
+    },
+  ],
+};
+
+/// Descriptor for `ListarSugestoesDeUniaoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarSugestoesDeUniaoResponseDescriptor =
+    $convert.base64Decode(
+        'Ch5MaXN0YXJTdWdlc3RvZXNEZVVuaWFvUmVzcG9uc2USQgoFaXRlbnMYASADKAsyLC5zbWFydG'
+        'NvcmUuY29udHJhY3RzLnF1ZXJpZXMuU3VnZXN0YW9EZVVuaWFvUgVpdGVucw==');
+
+@$core.Deprecated('Use marcarContatosDistintosRequestDescriptor instead')
+const MarcarContatosDistintosRequest$json = {
+  '1': 'MarcarContatosDistintosRequest',
+  '2': [
+    {'1': 'contato_a_id', '3': 1, '4': 1, '5': 5, '10': 'contatoAId'},
+    {'1': 'contato_b_id', '3': 2, '4': 1, '5': 5, '10': 'contatoBId'},
+  ],
+};
+
+/// Descriptor for `MarcarContatosDistintosRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List marcarContatosDistintosRequestDescriptor =
+    $convert.base64Decode(
+        'Ch5NYXJjYXJDb250YXRvc0Rpc3RpbnRvc1JlcXVlc3QSIAoMY29udGF0b19hX2lkGAEgASgFUg'
+        'pjb250YXRvQUlkEiAKDGNvbnRhdG9fYl9pZBgCIAEoBVIKY29udGF0b0JJZA==');
+
 @$core.Deprecated('Use definirListaBrancaDoContatoRequestDescriptor instead')
 const DefinirListaBrancaDoContatoRequest$json = {
   '1': 'DefinirListaBrancaDoContatoRequest',

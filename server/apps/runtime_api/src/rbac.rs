@@ -157,6 +157,13 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("ImportarContatosDeArquivo", &["operacional:admin"]),
     ("ListarImportacoesDeContatos", &["operacional:admin"]),
     ("DesfazerImportacaoDeContatos", &["operacional:admin"]),
+    // F5 (plano 47) — juntar move conversas: mesmo nível da importação.
+    ("PreverUniaoDeContatos", &["operacional:admin"]),
+    ("JuntarContatos", &["operacional:admin"]),
+    ("ListarUnioesDeContatos", &["operacional:admin"]),
+    ("DesfazerUniaoDeContatos", &["operacional:admin"]),
+    ("ListarSugestoesDeUniao", &["operacional:admin"]),
+    ("MarcarContatosDistintos", &["operacional:admin"]),
     // B2 (plano 44) — a agenda do celular: ler e importar são do administrador
     // (B-D9). O estado da pergunta é leitura da tela de conexões.
     ("SincronizarContatosDaAgenda", &["operacional:admin"]),
@@ -342,6 +349,13 @@ mod tests {
             "ListarAgendaDaConexao",
             "ContarAgendaDaConexao",
             "ResponderPerguntaDaAgenda",
+            // F5 (plano 47)
+            "PreverUniaoDeContatos",
+            "JuntarContatos",
+            "ListarUnioesDeContatos",
+            "DesfazerUniaoDeContatos",
+            "ListarSugestoesDeUniao",
+            "MarcarContatosDistintos",
         ] {
             let rota = escopos_da_rota(rpc).unwrap();
             assert!(autorizado(&v(&["operacional:admin"]), rota, false), "{rpc}");

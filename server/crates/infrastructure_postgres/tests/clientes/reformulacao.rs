@@ -330,7 +330,7 @@ async fn test_emails_do_contato() {
     tx.rollback().await.unwrap();
 }
 
-async fn criar_empresa(tx: &mut Tx<'_>, ctx: &RequestContext, nome: &str) -> i32 {
+pub(super) async fn criar_empresa(tx: &mut Tx<'_>, ctx: &RequestContext, nome: &str) -> i32 {
     repo_cliente::criar_cliente(
         tx,
         ctx,
@@ -672,7 +672,12 @@ async fn test_espelho_dos_numeros_do_contato() {
 }
 
 /// Uma conexão ativa, com o número `jid` tendo escrito por ela.
-async fn conexao_de(tx: &mut Tx<'_>, ctx: &RequestContext, jid: &str, contato: i32) -> i32 {
+pub(super) async fn conexao_de(
+    tx: &mut Tx<'_>,
+    ctx: &RequestContext,
+    jid: &str,
+    contato: i32,
+) -> i32 {
     let instancia: i32 = sqlx::query_scalar(
         "INSERT INTO whatsapp_instance (tenant_id, name, api_key, provider, connection_state)
          VALUES ($1, $2, '{}'::jsonb, 'evolution', 'connected') RETURNING id",
