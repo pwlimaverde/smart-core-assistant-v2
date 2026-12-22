@@ -262,6 +262,24 @@ final class OperacionalModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<ListarDestinosEncaminhamentoUsecase>(
+      () => ListarDestinosEncaminhamentoUsecase(
+        repository: ListarDestinosEncaminhamentoRepository(
+          datasource: ListarDestinosEncaminhamentoDatasource(
+            gateway: inject<AtendimentoGateway>(),
+          ),
+        ),
+      ),
+    );
+    i.lazySingleton<EncaminharMidiaUsecase>(
+      () => EncaminharMidiaUsecase(
+        repository: EncaminharMidiaRepository(
+          datasource: EncaminharMidiaDatasource(
+            gateway: inject<AtendimentoGateway>(),
+          ),
+        ),
+      ),
+    );
     i.lazySingleton<GetFichaUsecase>(
       () => GetFichaUsecase(
         repository: GetFichaRepository(

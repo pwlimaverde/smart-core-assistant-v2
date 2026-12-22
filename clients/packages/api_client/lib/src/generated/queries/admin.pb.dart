@@ -7292,6 +7292,7 @@ class MensagemThread extends $pb.GeneratedMessage {
     $core.Iterable<ReacaoDaMensagem>? reacoes,
     $core.String? metadadosJson,
     $core.String? analiseMidia,
+    $core.bool? encaminhada,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -7312,6 +7313,7 @@ class MensagemThread extends $pb.GeneratedMessage {
     if (reacoes != null) result.reacoes.addAll(reacoes);
     if (metadadosJson != null) result.metadadosJson = metadadosJson;
     if (analiseMidia != null) result.analiseMidia = analiseMidia;
+    if (encaminhada != null) result.encaminhada = encaminhada;
     return result;
   }
 
@@ -7349,6 +7351,7 @@ class MensagemThread extends $pb.GeneratedMessage {
         subBuilder: ReacaoDaMensagem.create)
     ..aOS(17, _omitFieldNames ? '' : 'metadadosJson')
     ..aOS(18, _omitFieldNames ? '' : 'analiseMidia')
+    ..aOB(19, _omitFieldNames ? '' : 'encaminhada')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -7538,6 +7541,16 @@ class MensagemThread extends $pb.GeneratedMessage {
   $core.bool hasAnaliseMidia() => $_has(17);
   @$pb.TagNumber(18)
   void clearAnaliseMidia() => $_clearField(18);
+
+  /// Mídia encaminhada de outro atendimento: a bolha mostra o selo.
+  @$pb.TagNumber(19)
+  $core.bool get encaminhada => $_getBF(18);
+  @$pb.TagNumber(19)
+  set encaminhada($core.bool value) => $_setBool(18, value);
+  @$pb.TagNumber(19)
+  $core.bool hasEncaminhada() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearEncaminhada() => $_clearField(19);
 }
 
 /// P8 — quem reagiu e com quê.
@@ -8817,6 +8830,507 @@ class EnviarMidiaAtendimentoResponse extends $pb.GeneratedMessage {
   $core.bool hasMessageId() => $_has(0);
   @$pb.TagNumber(1)
   void clearMessageId() => $_clearField(1);
+}
+
+/// Encaminhamento de mídia para atendimentos em aberto. O arquivo guardado é
+/// copiado no bucket: o app informa a mensagem de origem e nunca vê a chave.
+class ListarDestinosEncaminhamentoRequest extends $pb.GeneratedMessage {
+  factory ListarDestinosEncaminhamentoRequest({
+    $core.int? mensagemId,
+    $core.String? busca,
+    $core.int? limit,
+  }) {
+    final result = create();
+    if (mensagemId != null) result.mensagemId = mensagemId;
+    if (busca != null) result.busca = busca;
+    if (limit != null) result.limit = limit;
+    return result;
+  }
+
+  ListarDestinosEncaminhamentoRequest._();
+
+  factory ListarDestinosEncaminhamentoRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarDestinosEncaminhamentoRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarDestinosEncaminhamentoRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'mensagemId')
+    ..aOS(2, _omitFieldNames ? '' : 'busca')
+    ..aI(3, _omitFieldNames ? '' : 'limit')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarDestinosEncaminhamentoRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarDestinosEncaminhamentoRequest copyWith(
+          void Function(ListarDestinosEncaminhamentoRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as ListarDestinosEncaminhamentoRequest))
+          as ListarDestinosEncaminhamentoRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarDestinosEncaminhamentoRequest create() =>
+      ListarDestinosEncaminhamentoRequest._();
+  @$core.override
+  ListarDestinosEncaminhamentoRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarDestinosEncaminhamentoRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          ListarDestinosEncaminhamentoRequest>(create);
+  static ListarDestinosEncaminhamentoRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get mensagemId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set mensagemId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMensagemId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMensagemId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get busca => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set busca($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasBusca() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearBusca() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get limit => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set limit($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasLimit() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearLimit() => $_clearField(3);
+}
+
+class DestinoDeEncaminhamento extends $pb.GeneratedMessage {
+  factory DestinoDeEncaminhamento({
+    $core.int? atendimentoId,
+    $core.String? contatoNome,
+    $core.String? contatoTelefone,
+    $core.String? contatoFotoUrl,
+    $core.String? status,
+    $core.String? atendenteNome,
+    $fixnum.Int64? dataUltimaMensagem,
+  }) {
+    final result = create();
+    if (atendimentoId != null) result.atendimentoId = atendimentoId;
+    if (contatoNome != null) result.contatoNome = contatoNome;
+    if (contatoTelefone != null) result.contatoTelefone = contatoTelefone;
+    if (contatoFotoUrl != null) result.contatoFotoUrl = contatoFotoUrl;
+    if (status != null) result.status = status;
+    if (atendenteNome != null) result.atendenteNome = atendenteNome;
+    if (dataUltimaMensagem != null)
+      result.dataUltimaMensagem = dataUltimaMensagem;
+    return result;
+  }
+
+  DestinoDeEncaminhamento._();
+
+  factory DestinoDeEncaminhamento.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DestinoDeEncaminhamento.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DestinoDeEncaminhamento',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'atendimentoId')
+    ..aOS(2, _omitFieldNames ? '' : 'contatoNome')
+    ..aOS(3, _omitFieldNames ? '' : 'contatoTelefone')
+    ..aOS(4, _omitFieldNames ? '' : 'contatoFotoUrl')
+    ..aOS(5, _omitFieldNames ? '' : 'status')
+    ..aOS(6, _omitFieldNames ? '' : 'atendenteNome')
+    ..aInt64(7, _omitFieldNames ? '' : 'dataUltimaMensagem')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DestinoDeEncaminhamento clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DestinoDeEncaminhamento copyWith(
+          void Function(DestinoDeEncaminhamento) updates) =>
+      super.copyWith((message) => updates(message as DestinoDeEncaminhamento))
+          as DestinoDeEncaminhamento;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DestinoDeEncaminhamento create() => DestinoDeEncaminhamento._();
+  @$core.override
+  DestinoDeEncaminhamento createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DestinoDeEncaminhamento getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DestinoDeEncaminhamento>(create);
+  static DestinoDeEncaminhamento? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get atendimentoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set atendimentoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAtendimentoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAtendimentoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get contatoNome => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set contatoNome($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasContatoNome() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearContatoNome() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get contatoTelefone => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set contatoTelefone($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasContatoTelefone() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearContatoTelefone() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get contatoFotoUrl => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set contatoFotoUrl($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasContatoFotoUrl() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearContatoFotoUrl() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get status => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set status($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasStatus() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearStatus() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get atendenteNome => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set atendenteNome($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasAtendenteNome() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearAtendenteNome() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get dataUltimaMensagem => $_getI64(6);
+  @$pb.TagNumber(7)
+  set dataUltimaMensagem($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasDataUltimaMensagem() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearDataUltimaMensagem() => $_clearField(7);
+}
+
+class ListarDestinosEncaminhamentoResponse extends $pb.GeneratedMessage {
+  factory ListarDestinosEncaminhamentoResponse({
+    $core.Iterable<DestinoDeEncaminhamento>? destinos,
+  }) {
+    final result = create();
+    if (destinos != null) result.destinos.addAll(destinos);
+    return result;
+  }
+
+  ListarDestinosEncaminhamentoResponse._();
+
+  factory ListarDestinosEncaminhamentoResponse.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ListarDestinosEncaminhamentoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListarDestinosEncaminhamentoResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<DestinoDeEncaminhamento>(1, _omitFieldNames ? '' : 'destinos',
+        subBuilder: DestinoDeEncaminhamento.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarDestinosEncaminhamentoResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListarDestinosEncaminhamentoResponse copyWith(
+          void Function(ListarDestinosEncaminhamentoResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as ListarDestinosEncaminhamentoResponse))
+          as ListarDestinosEncaminhamentoResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ListarDestinosEncaminhamentoResponse create() =>
+      ListarDestinosEncaminhamentoResponse._();
+  @$core.override
+  ListarDestinosEncaminhamentoResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ListarDestinosEncaminhamentoResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          ListarDestinosEncaminhamentoResponse>(create);
+  static ListarDestinosEncaminhamentoResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<DestinoDeEncaminhamento> get destinos => $_getList(0);
+}
+
+class EncaminharMidiaRequest extends $pb.GeneratedMessage {
+  factory EncaminharMidiaRequest({
+    $core.int? mensagemId,
+    $core.Iterable<$core.int>? atendimentoIds,
+    $core.String? legenda,
+    $core.String? actionId,
+  }) {
+    final result = create();
+    if (mensagemId != null) result.mensagemId = mensagemId;
+    if (atendimentoIds != null) result.atendimentoIds.addAll(atendimentoIds);
+    if (legenda != null) result.legenda = legenda;
+    if (actionId != null) result.actionId = actionId;
+    return result;
+  }
+
+  EncaminharMidiaRequest._();
+
+  factory EncaminharMidiaRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory EncaminharMidiaRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EncaminharMidiaRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'mensagemId')
+    ..p<$core.int>(
+        2, _omitFieldNames ? '' : 'atendimentoIds', $pb.PbFieldType.K3)
+    ..aOS(3, _omitFieldNames ? '' : 'legenda')
+    ..aOS(4, _omitFieldNames ? '' : 'actionId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EncaminharMidiaRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EncaminharMidiaRequest copyWith(
+          void Function(EncaminharMidiaRequest) updates) =>
+      super.copyWith((message) => updates(message as EncaminharMidiaRequest))
+          as EncaminharMidiaRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static EncaminharMidiaRequest create() => EncaminharMidiaRequest._();
+  @$core.override
+  EncaminharMidiaRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static EncaminharMidiaRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EncaminharMidiaRequest>(create);
+  static EncaminharMidiaRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get mensagemId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set mensagemId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMensagemId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMensagemId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<$core.int> get atendimentoIds => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.String get legenda => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set legenda($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasLegenda() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearLegenda() => $_clearField(3);
+
+  /// Obrigatório (uuid v7): repetir o pedido devolve o mesmo resultado.
+  @$pb.TagNumber(4)
+  $core.String get actionId => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set actionId($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasActionId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearActionId() => $_clearField(4);
+}
+
+class ResultadoDoEncaminhamento extends $pb.GeneratedMessage {
+  factory ResultadoDoEncaminhamento({
+    $core.int? atendimentoId,
+    $core.bool? aceito,
+    $core.int? messageId,
+    $core.String? motivo,
+  }) {
+    final result = create();
+    if (atendimentoId != null) result.atendimentoId = atendimentoId;
+    if (aceito != null) result.aceito = aceito;
+    if (messageId != null) result.messageId = messageId;
+    if (motivo != null) result.motivo = motivo;
+    return result;
+  }
+
+  ResultadoDoEncaminhamento._();
+
+  factory ResultadoDoEncaminhamento.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ResultadoDoEncaminhamento.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResultadoDoEncaminhamento',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'atendimentoId')
+    ..aOB(2, _omitFieldNames ? '' : 'aceito')
+    ..aI(3, _omitFieldNames ? '' : 'messageId')
+    ..aOS(4, _omitFieldNames ? '' : 'motivo')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResultadoDoEncaminhamento clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResultadoDoEncaminhamento copyWith(
+          void Function(ResultadoDoEncaminhamento) updates) =>
+      super.copyWith((message) => updates(message as ResultadoDoEncaminhamento))
+          as ResultadoDoEncaminhamento;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResultadoDoEncaminhamento create() => ResultadoDoEncaminhamento._();
+  @$core.override
+  ResultadoDoEncaminhamento createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ResultadoDoEncaminhamento getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResultadoDoEncaminhamento>(create);
+  static ResultadoDoEncaminhamento? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get atendimentoId => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set atendimentoId($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAtendimentoId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAtendimentoId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get aceito => $_getBF(1);
+  @$pb.TagNumber(2)
+  set aceito($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAceito() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAceito() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get messageId => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set messageId($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasMessageId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMessageId() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get motivo => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set motivo($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasMotivo() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearMotivo() => $_clearField(4);
+}
+
+class EncaminharMidiaResponse extends $pb.GeneratedMessage {
+  factory EncaminharMidiaResponse({
+    $core.Iterable<ResultadoDoEncaminhamento>? resultados,
+  }) {
+    final result = create();
+    if (resultados != null) result.resultados.addAll(resultados);
+    return result;
+  }
+
+  EncaminharMidiaResponse._();
+
+  factory EncaminharMidiaResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory EncaminharMidiaResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EncaminharMidiaResponse',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..pPM<ResultadoDoEncaminhamento>(1, _omitFieldNames ? '' : 'resultados',
+        subBuilder: ResultadoDoEncaminhamento.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EncaminharMidiaResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EncaminharMidiaResponse copyWith(
+          void Function(EncaminharMidiaResponse) updates) =>
+      super.copyWith((message) => updates(message as EncaminharMidiaResponse))
+          as EncaminharMidiaResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static EncaminharMidiaResponse create() => EncaminharMidiaResponse._();
+  @$core.override
+  EncaminharMidiaResponse createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static EncaminharMidiaResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EncaminharMidiaResponse>(create);
+  static EncaminharMidiaResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<ResultadoDoEncaminhamento> get resultados => $_getList(0);
 }
 
 /// P5 — um acontecimento da vida do atendimento.

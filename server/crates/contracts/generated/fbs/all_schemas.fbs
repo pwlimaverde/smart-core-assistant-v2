@@ -573,6 +573,7 @@ table MensagemThread {
   reacoes:[ReacaoDaMensagem];
   metadados_json:string;
   analise_midia:string;
+  encaminhada:bool;
 }
 
 table ReacaoDaMensagem {
@@ -665,6 +666,44 @@ table EnviarMidiaAtendimentoRequest {
 
 table EnviarMidiaAtendimentoResponse {
   message_id:int;
+}
+
+table ListarDestinosEncaminhamentoRequest {
+  mensagem_id:int;
+  busca:string;
+  limit:int;
+}
+
+table DestinoDeEncaminhamento {
+  atendimento_id:int;
+  contato_nome:string;
+  contato_telefone:string;
+  contato_foto_url:string;
+  status:string;
+  atendente_nome:string;
+  data_ultima_mensagem:long;
+}
+
+table ListarDestinosEncaminhamentoResponse {
+  destinos:[DestinoDeEncaminhamento];
+}
+
+table EncaminharMidiaRequest {
+  mensagem_id:int;
+  atendimento_ids:[int];
+  legenda:string;
+  action_id:string;
+}
+
+table ResultadoDoEncaminhamento {
+  atendimento_id:int;
+  aceito:bool;
+  message_id:int;
+  motivo:string;
+}
+
+table EncaminharMidiaResponse {
+  resultados:[ResultadoDoEncaminhamento];
 }
 
 table EventoDaTimeline {

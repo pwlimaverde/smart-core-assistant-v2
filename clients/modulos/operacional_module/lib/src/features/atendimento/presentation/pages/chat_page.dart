@@ -15,14 +15,18 @@ import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/contato_da_conversa.dart';
 import '../../domain/model/ficha.dart';
+import '../../domain/model/encaminhamento.dart';
 import '../../domain/model/mensagem_thread.dart';
 import '../../domain/parameters/ficha_parameters.dart';
 import '../../domain/parameters/presenca_parameters.dart';
+import '../../domain/streams/atendimento_evento_stream.dart';
 import '../../domain/usecases/atendimento_usecases.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/chat_state.dart';
 import '../colagem/leitor_de_imagem_colada.dart';
+import '../controllers/encaminhamento_controller.dart';
 import '../controllers/ficha_controller.dart';
+import '../controllers/vigia_de_encaminhamento.dart';
 import '../controllers/vigia_de_retomada.dart';
 import '../gravacao/gravador_de_audio.dart';
 import '../widgets/atendimento_no_quadro.dart';
@@ -30,6 +34,7 @@ import '../widgets/avatar_do_contato.dart';
 import '../../domain/model/documentos_da_conversa.dart';
 import '../widgets/chat_connection_badge.dart';
 import '../widgets/chat_message_bubble.dart';
+import '../widgets/dialogo_encaminhar_midia.dart';
 import '../widgets/painel_ficha.dart';
 import '../escrita_no_quadro.dart';
 
@@ -81,6 +86,10 @@ class PainelDeConversa extends StatefulWidget {
   /// Falta quando a conversa foi aberta fora do quadro.
   final AtendimentoNoQuadro? noQuadro;
 
+  /// Abre outra conversa no quadro, a partir do aviso de entrega que falhou.
+  /// Sem ele, a conversa abre em tela cheia.
+  final void Function(int atendimentoId)? aoAbrirConversa;
+
   /// P2b — de onde vem o gravador de áudio. Nulo no app (usa o microfone de
   /// verdade); os testes passam um com o `AudioRecorder` falso.
   @visibleForTesting
@@ -99,6 +108,7 @@ class PainelDeConversa extends StatefulWidget {
     this.aoMinimizar,
     this.aoExpandir,
     this.noQuadro,
+    this.aoAbrirConversa,
     this.criarGravador,
     this.leitorDeImagem,
   });
@@ -310,6 +320,7 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
                 rolagem: _rolagem,
                 aoPararDeRolar: _marcarSeNoFim,
                 aoCitar: _controller.citar,
+                aoEncaminhar: _podeEncaminhar ? _encaminhar : null,
                 aoMidiaExpirada: _aoMidiaExpirada,
                 aoCancelarCitacao: _controller.cancelarCitacao,
                 aoDigitar: _controller.avisarQueEstaDigitando,
@@ -555,6 +566,75 @@ class _PainelDeConversaState extends State<PainelDeConversa> {
           ehPtt: true,
         );
     }
+  }
+
+  /// Só para quem pode escrever; sem os usecases (testes de tela) a conversa
+  /// abre e apenas não oferece a ação.
+  bool get _podeEncaminhar =>
+      quadroPodeEscrever() &&
+      GetIt.instance.isRegistered<EncaminharMidiaUsecase>() &&
+      GetIt.instance.isRegistered<ListarDestinosEncaminhamentoUsecase>();
+
+  Future<void> _encaminhar(MensagemThread mensagem) async {
+    // Guardados antes: a entrega é acompanhada mesmo depois de esta conversa
+    // ser fechada.
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final abrir = widget.aoAbrirConversa;
+    final eventos = inject<AtendimentoEventoStream>();
+
+    void avisarFalha(int atendimentoId) {
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Não foi possível entregar a mídia a um atendimento.',
+          ),
+          showCloseIcon: true,
+          action: SnackBarAction(
+            label: 'Abrir conversa',
+            onPressed: () {
+              if (abrir != null) {
+                abrir(atendimentoId);
+              } else if (navigator.mounted) {
+                unawaited(
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ChatPage(atendimentoId: atendimentoId),
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        ),
+      );
+    }
+
+    final controller = EncaminhamentoController(
+      mensagemId: mensagem.id,
+      listarUsecase: inject(),
+      encaminharUsecase: inject(),
+      aoAceitar: (List<ResultadoDoEncaminhamento> aceitos) =>
+          VigiaDeEncaminhamento(
+            eventos: eventos,
+            aceitos: aceitos,
+            aoFalhar: avisarFalha,
+          ).iniciar(),
+    );
+    final concluido = await mostrarDialogoEncaminharMidia(
+      context,
+      mensagem: mensagem,
+      controller: controller,
+    );
+    final total = controller.state.aceitos;
+    unawaited(controller.close());
+    if (concluido != true) return;
+    _avisar(
+      total == 1
+          ? 'Encaminhando para 1 atendimento'
+          : 'Encaminhando para $total atendimentos',
+    );
   }
 
   void _avisar(String texto) {
@@ -1128,6 +1208,9 @@ class _ChatBody extends StatelessWidget {
   final VoidCallback aoPararDeRolar;
   final void Function(MensagemThread) aoCitar;
 
+  /// `null` esconde a ação (só leitura).
+  final void Function(MensagemThread)? aoEncaminhar;
+
   /// P2a — o anexo de uma bolha não carregou.
   final void Function(MensagemThread) aoMidiaExpirada;
   final VoidCallback aoCancelarCitacao;
@@ -1149,6 +1232,7 @@ class _ChatBody extends StatelessWidget {
     required this.rolagem,
     required this.aoPararDeRolar,
     required this.aoCitar,
+    required this.aoEncaminhar,
     required this.aoMidiaExpirada,
     required this.aoCancelarCitacao,
     required this.aoDigitar,
@@ -1255,6 +1339,9 @@ class _ChatBody extends StatelessWidget {
                             ChatMessageBubble(
                               mensagem: mensagem,
                               aoCitar: () => aoCitar(mensagem),
+                              aoEncaminhar: aoEncaminhar == null
+                                  ? null
+                                  : () => aoEncaminhar!(mensagem),
                               aoMidiaExpirada: () => aoMidiaExpirada(mensagem),
                               // O separador de dia sempre quebra o bloco:
                               // `mesmoBloco` exige o mesmo dia.

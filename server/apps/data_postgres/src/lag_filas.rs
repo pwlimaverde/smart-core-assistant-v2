@@ -30,6 +30,11 @@ pub const GRUPOS_VIGIADOS: [(&str, &str); 2] = [
     ),
 ];
 
+/// Evento agendado para o futuro não está atrasado: contá-lo faria um lote de
+/// encaminhamento parecer outbox parada.
+const CONTAGEM_DO_BACKLOG: &str = "SELECT count(*) FROM outbox \
+     WHERE published_at IS NULL AND (disponivel_em IS NULL OR disponivel_em <= NOW())";
+
 #[derive(Default)]
 struct Amostra {
     pendentes: AtomicU64,
@@ -157,9 +162,7 @@ pub fn iniciar(bus: ConnectionManager, pool: PgPool, intervalo: Duration) {
             }
 
             let backlog: Result<(i64,), sqlx::Error> =
-                sqlx::query_as("SELECT count(*) FROM outbox WHERE published_at IS NULL")
-                    .fetch_one(&pool)
-                    .await;
+                sqlx::query_as(CONTAGEM_DO_BACKLOG).fetch_one(&pool).await;
             match backlog {
                 Ok((n,)) => outbox.store(n.max(0) as u64, Ordering::Relaxed),
                 Err(e) => tracing::warn!("Falha ao contar backlog da outbox no Postgres: {:?}", e),

@@ -63,6 +63,20 @@ let bytes = saida.body.collect().await?.into_bytes().to_vec();
 })?;
 ```
 
+### Cópia no servidor (`CopyObject`)
+
+```rust
+// A origem é "bucket/chave", com a chave codificada para URL (a barra fica).
+client.copy_object().bucket(&b).key(&destino)
+    .copy_source(format!("{b}/{origem_codificada}"))
+    .send().await?;
+```
+
+- Mantém o `Content-Type` da origem (`x-amz-metadata-directive` padrão: `COPY`); até 5 GB por chamada.
+- Não há erro tipado para origem ausente: conferir `e.into_service_error().meta().code() == Some("NoSuchKey")`.
+- O R2 implementa a operação. A cópia tem data própria, então a expiração do bucket recomeça nela.
+- Uso: `StorageClient::copiar` (encaminhamento de mídia). Conferido em docs.rs e na documentação do R2 em 2026-12-22.
+
 ### URL pré-assinada (presigned GET)
 
 ```rust

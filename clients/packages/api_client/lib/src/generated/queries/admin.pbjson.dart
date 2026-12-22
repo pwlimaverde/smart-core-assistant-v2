@@ -2066,6 +2066,7 @@ const MensagemThread$json = {
       '10': 'analiseMidia',
       '17': true
     },
+    {'1': 'encaminhada', '3': 19, '4': 1, '5': 8, '10': 'encaminhada'},
   ],
   '8': [
     {'1': '_resumo_midia'},
@@ -2095,10 +2096,10 @@ final $typed_data.Uint8List mensagemThreadDescriptor = $convert.base64Decode(
     'DyABKAlIBlINY2l0YWRhUHJldmlld4gBARJHCgdyZWFjb2VzGBAgAygLMi0uc21hcnRjb3JlLm'
     'NvbnRyYWN0cy5xdWVyaWVzLlJlYWNhb0RhTWVuc2FnZW1SB3JlYWNvZXMSKgoObWV0YWRhZG9z'
     'X2pzb24YESABKAlIB1INbWV0YWRhZG9zSnNvbogBARIoCg1hbmFsaXNlX21pZGlhGBIgASgJSA'
-    'hSDGFuYWxpc2VNaWRpYYgBAUIPCg1fcmVzdW1vX21pZGlhQggKBl9taWRpYUIQCg5fZGF0YV9l'
-    'bnRyZWd1ZUIMCgpfZGF0YV9saWRhQhUKE19tZW5zYWdlbV9jaXRhZGFfaWRCEwoRX2NpdGFkYV'
-    '9yZW1ldGVudGVCEQoPX2NpdGFkYV9wcmV2aWV3QhEKD19tZXRhZGFkb3NfanNvbkIQCg5fYW5h'
-    'bGlzZV9taWRpYQ==');
+    'hSDGFuYWxpc2VNaWRpYYgBARIgCgtlbmNhbWluaGFkYRgTIAEoCFILZW5jYW1pbmhhZGFCDwoN'
+    'X3Jlc3Vtb19taWRpYUIICgZfbWlkaWFCEAoOX2RhdGFfZW50cmVndWVCDAoKX2RhdGFfbGlkYU'
+    'IVChNfbWVuc2FnZW1fY2l0YWRhX2lkQhMKEV9jaXRhZGFfcmVtZXRlbnRlQhEKD19jaXRhZGFf'
+    'cHJldmlld0IRCg9fbWV0YWRhZG9zX2pzb25CEAoOX2FuYWxpc2VfbWlkaWE=');
 
 @$core.Deprecated('Use reacaoDaMensagemDescriptor instead')
 const ReacaoDaMensagem$json = {
@@ -2436,6 +2437,129 @@ final $typed_data.Uint8List enviarMidiaAtendimentoResponseDescriptor =
     $convert.base64Decode(
         'Ch5FbnZpYXJNaWRpYUF0ZW5kaW1lbnRvUmVzcG9uc2USHQoKbWVzc2FnZV9pZBgBIAEoBVIJbW'
         'Vzc2FnZUlk');
+
+@$core.Deprecated('Use listarDestinosEncaminhamentoRequestDescriptor instead')
+const ListarDestinosEncaminhamentoRequest$json = {
+  '1': 'ListarDestinosEncaminhamentoRequest',
+  '2': [
+    {'1': 'mensagem_id', '3': 1, '4': 1, '5': 5, '10': 'mensagemId'},
+    {'1': 'busca', '3': 2, '4': 1, '5': 9, '10': 'busca'},
+    {'1': 'limit', '3': 3, '4': 1, '5': 5, '10': 'limit'},
+  ],
+};
+
+/// Descriptor for `ListarDestinosEncaminhamentoRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarDestinosEncaminhamentoRequestDescriptor =
+    $convert.base64Decode(
+        'CiNMaXN0YXJEZXN0aW5vc0VuY2FtaW5oYW1lbnRvUmVxdWVzdBIfCgttZW5zYWdlbV9pZBgBIA'
+        'EoBVIKbWVuc2FnZW1JZBIUCgVidXNjYRgCIAEoCVIFYnVzY2ESFAoFbGltaXQYAyABKAVSBWxp'
+        'bWl0');
+
+@$core.Deprecated('Use destinoDeEncaminhamentoDescriptor instead')
+const DestinoDeEncaminhamento$json = {
+  '1': 'DestinoDeEncaminhamento',
+  '2': [
+    {'1': 'atendimento_id', '3': 1, '4': 1, '5': 5, '10': 'atendimentoId'},
+    {'1': 'contato_nome', '3': 2, '4': 1, '5': 9, '10': 'contatoNome'},
+    {'1': 'contato_telefone', '3': 3, '4': 1, '5': 9, '10': 'contatoTelefone'},
+    {'1': 'contato_foto_url', '3': 4, '4': 1, '5': 9, '10': 'contatoFotoUrl'},
+    {'1': 'status', '3': 5, '4': 1, '5': 9, '10': 'status'},
+    {'1': 'atendente_nome', '3': 6, '4': 1, '5': 9, '10': 'atendenteNome'},
+    {
+      '1': 'data_ultima_mensagem',
+      '3': 7,
+      '4': 1,
+      '5': 3,
+      '10': 'dataUltimaMensagem'
+    },
+  ],
+};
+
+/// Descriptor for `DestinoDeEncaminhamento`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List destinoDeEncaminhamentoDescriptor = $convert.base64Decode(
+    'ChdEZXN0aW5vRGVFbmNhbWluaGFtZW50bxIlCg5hdGVuZGltZW50b19pZBgBIAEoBVINYXRlbm'
+    'RpbWVudG9JZBIhCgxjb250YXRvX25vbWUYAiABKAlSC2NvbnRhdG9Ob21lEikKEGNvbnRhdG9f'
+    'dGVsZWZvbmUYAyABKAlSD2NvbnRhdG9UZWxlZm9uZRIoChBjb250YXRvX2ZvdG9fdXJsGAQgAS'
+    'gJUg5jb250YXRvRm90b1VybBIWCgZzdGF0dXMYBSABKAlSBnN0YXR1cxIlCg5hdGVuZGVudGVf'
+    'bm9tZRgGIAEoCVINYXRlbmRlbnRlTm9tZRIwChRkYXRhX3VsdGltYV9tZW5zYWdlbRgHIAEoA1'
+    'ISZGF0YVVsdGltYU1lbnNhZ2Vt');
+
+@$core.Deprecated('Use listarDestinosEncaminhamentoResponseDescriptor instead')
+const ListarDestinosEncaminhamentoResponse$json = {
+  '1': 'ListarDestinosEncaminhamentoResponse',
+  '2': [
+    {
+      '1': 'destinos',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.DestinoDeEncaminhamento',
+      '10': 'destinos'
+    },
+  ],
+};
+
+/// Descriptor for `ListarDestinosEncaminhamentoResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listarDestinosEncaminhamentoResponseDescriptor =
+    $convert.base64Decode(
+        'CiRMaXN0YXJEZXN0aW5vc0VuY2FtaW5oYW1lbnRvUmVzcG9uc2USUAoIZGVzdGlub3MYASADKA'
+        'syNC5zbWFydGNvcmUuY29udHJhY3RzLnF1ZXJpZXMuRGVzdGlub0RlRW5jYW1pbmhhbWVudG9S'
+        'CGRlc3Rpbm9z');
+
+@$core.Deprecated('Use encaminharMidiaRequestDescriptor instead')
+const EncaminharMidiaRequest$json = {
+  '1': 'EncaminharMidiaRequest',
+  '2': [
+    {'1': 'mensagem_id', '3': 1, '4': 1, '5': 5, '10': 'mensagemId'},
+    {'1': 'atendimento_ids', '3': 2, '4': 3, '5': 5, '10': 'atendimentoIds'},
+    {'1': 'legenda', '3': 3, '4': 1, '5': 9, '10': 'legenda'},
+    {'1': 'action_id', '3': 4, '4': 1, '5': 9, '10': 'actionId'},
+  ],
+};
+
+/// Descriptor for `EncaminharMidiaRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMidiaRequestDescriptor = $convert.base64Decode(
+    'ChZFbmNhbWluaGFyTWlkaWFSZXF1ZXN0Eh8KC21lbnNhZ2VtX2lkGAEgASgFUgptZW5zYWdlbU'
+    'lkEicKD2F0ZW5kaW1lbnRvX2lkcxgCIAMoBVIOYXRlbmRpbWVudG9JZHMSGAoHbGVnZW5kYRgD'
+    'IAEoCVIHbGVnZW5kYRIbCglhY3Rpb25faWQYBCABKAlSCGFjdGlvbklk');
+
+@$core.Deprecated('Use resultadoDoEncaminhamentoDescriptor instead')
+const ResultadoDoEncaminhamento$json = {
+  '1': 'ResultadoDoEncaminhamento',
+  '2': [
+    {'1': 'atendimento_id', '3': 1, '4': 1, '5': 5, '10': 'atendimentoId'},
+    {'1': 'aceito', '3': 2, '4': 1, '5': 8, '10': 'aceito'},
+    {'1': 'message_id', '3': 3, '4': 1, '5': 5, '10': 'messageId'},
+    {'1': 'motivo', '3': 4, '4': 1, '5': 9, '10': 'motivo'},
+  ],
+};
+
+/// Descriptor for `ResultadoDoEncaminhamento`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resultadoDoEncaminhamentoDescriptor = $convert.base64Decode(
+    'ChlSZXN1bHRhZG9Eb0VuY2FtaW5oYW1lbnRvEiUKDmF0ZW5kaW1lbnRvX2lkGAEgASgFUg1hdG'
+    'VuZGltZW50b0lkEhYKBmFjZWl0bxgCIAEoCFIGYWNlaXRvEh0KCm1lc3NhZ2VfaWQYAyABKAVS'
+    'CW1lc3NhZ2VJZBIWCgZtb3Rpdm8YBCABKAlSBm1vdGl2bw==');
+
+@$core.Deprecated('Use encaminharMidiaResponseDescriptor instead')
+const EncaminharMidiaResponse$json = {
+  '1': 'EncaminharMidiaResponse',
+  '2': [
+    {
+      '1': 'resultados',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.smartcore.contracts.queries.ResultadoDoEncaminhamento',
+      '10': 'resultados'
+    },
+  ],
+};
+
+/// Descriptor for `EncaminharMidiaResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List encaminharMidiaResponseDescriptor = $convert.base64Decode(
+    'ChdFbmNhbWluaGFyTWlkaWFSZXNwb25zZRJWCgpyZXN1bHRhZG9zGAEgAygLMjYuc21hcnRjb3'
+    'JlLmNvbnRyYWN0cy5xdWVyaWVzLlJlc3VsdGFkb0RvRW5jYW1pbmhhbWVudG9SCnJlc3VsdGFk'
+    'b3M=');
 
 @$core.Deprecated('Use eventoDaTimelineDescriptor instead')
 const EventoDaTimeline$json = {

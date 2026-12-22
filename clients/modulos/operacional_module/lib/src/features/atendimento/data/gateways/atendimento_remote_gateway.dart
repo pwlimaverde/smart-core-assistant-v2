@@ -15,6 +15,7 @@ import '../../domain/model/midia_mensagem.dart';
 import '../../domain/model/quadro.dart';
 import '../../domain/model/evento_timeline.dart';
 import '../../domain/model/contato_da_conversa.dart';
+import '../../domain/model/encaminhamento.dart';
 
 /// Adapter Web do [AtendimentoGateway] via gRPC-Web (`AdminServiceClient`).
 ///
@@ -412,6 +413,56 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
   }
 
   @override
+  Future<List<DestinoDeEncaminhamento>> listarDestinosEncaminhamento({
+    required int mensagemId,
+    String busca = '',
+  }) async {
+    final resp = await _client.listarDestinosEncaminhamento(
+      proto.ListarDestinosEncaminhamentoRequest(
+        mensagemId: mensagemId,
+        busca: busca,
+      ),
+    );
+    return [
+      for (final d in resp.destinos)
+        DestinoDeEncaminhamento(
+          atendimentoId: d.atendimentoId,
+          nome: d.contatoNome,
+          telefone: d.contatoTelefone,
+          fotoUrl: d.contatoFotoUrl,
+          status: d.status,
+          atendente: d.atendenteNome,
+        ),
+    ];
+  }
+
+  @override
+  Future<List<ResultadoDoEncaminhamento>> encaminharMidia({
+    required int mensagemId,
+    required List<int> atendimentoIds,
+    required String actionId,
+    String legenda = '',
+  }) async {
+    final resp = await _client.encaminharMidia(
+      proto.EncaminharMidiaRequest(
+        mensagemId: mensagemId,
+        atendimentoIds: atendimentoIds,
+        legenda: legenda,
+        actionId: actionId,
+      ),
+    );
+    return [
+      for (final r in resp.resultados)
+        ResultadoDoEncaminhamento(
+          atendimentoId: r.atendimentoId,
+          aceito: r.aceito,
+          mensagemId: r.messageId,
+          motivo: r.motivo,
+        ),
+    ];
+  }
+
+  @override
   Stream<AtendimentoEvento> streamAtendimentos() {
     // O erro do stream sobe cru: quem trata queda de conexão é a apresentação
     // (backoff exponencial + jitter), e ela decide com base no erro original.
@@ -483,6 +534,7 @@ final class AtendimentoRemoteGateway implements AtendimentoGateway {
           for (final r in m.reacoes) ReacaoDaMensagem(emoji: r.emoji, de: r.de),
         ],
         metadados: _metadados(m),
+        encaminhada: m.encaminhada,
       );
 
   /// P8 — o JSON cru que acompanha enquete, lista, botões e contato.

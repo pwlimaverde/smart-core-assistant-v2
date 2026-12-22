@@ -5893,7 +5893,16 @@ fn corpo_envio_midia(
         "media_url": media_url,
         "caption": legenda_do_anexo(midia),
         "file_name": nome_arquivo,
+        "encaminhada": anexo_encaminhado(midia),
     })
+}
+
+/// A mídia deve chegar ao contato com o selo "Encaminhada".
+fn anexo_encaminhado(midia: &serde_json::Value) -> bool {
+    midia
+        .get("encaminhada")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
 /// Extrai o status HTTP do provedor da mensagem de erro do RPC
@@ -5919,6 +5928,7 @@ fn http_status_do_erro(mensagem: &str) -> Option<u16> {
         tenant_id = %tenant_id,
         mensagem_id = mensagem_id,
         categoria = tracing::field::Empty,
+        encaminhada = anexo_encaminhado(midia),
         tentativas = tracing::field::Empty,
         http_status = tracing::field::Empty,
         error_code = tracing::field::Empty
@@ -7239,6 +7249,11 @@ mod tests {
         });
         let corpo = corpo_envio_midia(7, "5511", &com_legenda, "https://r2/x");
         assert_eq!(corpo["caption"].as_str(), Some("Veja o orçamento"));
+        assert_eq!(corpo["encaminhada"], false, "envio comum sai sem selo");
+        let mut encaminhada = com_legenda.clone();
+        encaminhada["encaminhada"] = true.into();
+        let corpo = corpo_envio_midia(7, "5511", &encaminhada, "https://r2/x");
+        assert_eq!(corpo["encaminhada"], true);
         assert_eq!(corpo["media_type"].as_str(), Some("image"));
 
         let sem_legenda = serde_json::json!({

@@ -144,7 +144,8 @@ async fn main() -> anyhow::Result<()> {
     let state_for_presign = state_clone2.clone();
     let state_for_presign_files = state_clone2.clone();
     let state_for_presign_upload = state_clone2.clone();
-    let state_for_inspecionar = state_clone2;
+    let state_for_inspecionar = state_clone2.clone();
+    let state_for_copiar = state_clone2;
 
     let server = Server::from_env("DATA_STORAGE")
         .route("PutFile", move |env| {
@@ -175,6 +176,12 @@ async fn main() -> anyhow::Result<()> {
         .route("InspecionarMidia", move |env| {
             let state = state_for_inspecionar.clone();
             Box::pin(async move { handler_inspecionar_midia(state.client, env).await })
+        })
+        // Encaminhamento de mídia: cópia no próprio bucket, sem baixar o arquivo.
+        // Rota interna; não é exposta por gRPC-Web.
+        .route("CopiarObjeto", move |env| {
+            let state = state_for_copiar.clone();
+            Box::pin(async move { handler_copiar_objeto(state.client, env).await })
         });
 
     tracing::info!("Servidor RPC do data_storage configurado e pronto.");
@@ -989,6 +996,63 @@ async fn handler_inspecionar_midia(client: StorageClient, env: Envelope) -> Enve
     }
 }
 
+/// Chaves de `CopiarObjeto`: a origem só pode ser mídia da conversa e o destino
+/// só pode ser anexo de saída. O nome recusado não vai na mensagem de erro.
+fn validar_copia(payload: &serde_json::Value) -> Result<(String, String), error_core::AppError> {
+    let campo = |nome: &str| {
+        payload
+            .get(nome)
+            .and_then(|v| v.as_str())
+            .filter(|c| file_name_valido(c))
+            .map(String::from)
+    };
+    let origem = campo("origem")
+        .filter(|c| c.starts_with("media/") || c.starts_with("outbound/"))
+        .ok_or_else(|| error_core::AppError::Validation("origem da cópia inválida".into()))?;
+    let destino = campo("destino")
+        .filter(|c| c.starts_with("outbound/"))
+        .ok_or_else(|| error_core::AppError::Validation("destino da cópia inválido".into()))?;
+    Ok((origem, destino))
+}
+
+/// Encaminhamento de mídia — copia um objeto do tenant para um anexo de saída.
+///
+/// O uso de armazenamento **não** é contado aqui: quem conta é a gravação da
+/// mensagem, na mesma transação. Contar nos dois lugares cobraria em dobro.
+#[tracing::instrument(skip_all, fields(tenant_id = %env.tenant_id, bytes = tracing::field::Empty))]
+async fn handler_copiar_objeto(client: StorageClient, env: Envelope) -> Envelope {
+    const METODO: &str = "CopiarObjetoReply";
+    // Sem tenant válido não há prefixo: copiar no "tenant zero" misturaria dados.
+    let Ok(tenant_id) = Uuid::parse_str(&env.tenant_id) else {
+        return responder_erro(
+            error_core::AppError::Validation("tenant inválido".into()),
+            env,
+            METODO,
+        );
+    };
+    let payload: serde_json::Value = serde_json::from_slice(&env.payload).unwrap_or_default();
+    let (origem, destino) = match validar_copia(&payload) {
+        Ok(chaves) => chaves,
+        Err(e) => return responder_erro(e, env, METODO),
+    };
+    if let Some(bytes) = payload.get("bytes").and_then(|v| v.as_i64()) {
+        tracing::Span::current().record("bytes", bytes);
+    }
+
+    match client.copiar(tenant_id, &origem, &destino).await {
+        Ok(()) => Envelope {
+            kind: MessageKind::Reply as i32,
+            method: METODO.to_string(),
+            payload: serde_json::to_vec(&serde_json::json!({ "ok": true })).unwrap_or_default(),
+            error: None,
+            ..env
+        },
+        // `From` preserva o código: origem ausente chega à borda como
+        // `StorageNotFound`, distinta de uma falha do bucket.
+        Err(e) => responder_erro(e.into(), env, METODO),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1332,5 +1396,41 @@ mod tests {
         let resp = handler_put_file(client, env).await;
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert_eq!(resp.method, "PutFileReply");
+    }
+
+    #[test]
+    fn validar_copia_restringe_origem_e_destino() {
+        let v = |origem: &str, destino: &str| {
+            validar_copia(&serde_json::json!({ "origem": origem, "destino": destino }))
+        };
+        assert!(v("media/t/1/image/a", "outbound/2/b").is_ok());
+        assert!(v("outbound/1/a", "outbound/2/b").is_ok());
+        assert!(v("treinamento/doc.pdf", "outbound/2/b").is_err());
+        assert!(v("media/../segredo", "outbound/2/b").is_err());
+        assert!(v("media/t/1/image/a", "media/t/1/image/b").is_err());
+        assert!(v("media/t/1/image/a", "outbound/../media/b").is_err());
+        assert!(v("", "outbound/2/b").is_err());
+    }
+
+    #[tokio::test]
+    async fn handler_copiar_objeto_recusa_chave_indevida_sem_tocar_no_bucket() {
+        let env = env_com_payload(serde_json::json!({
+            "origem": "treinamento/doc.pdf",
+            "destino": "outbound/2/b",
+        }));
+        let resp = handler_copiar_objeto(dummy_storage_client(), env).await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+        assert_eq!(resp.method, "CopiarObjetoReply");
+    }
+
+    #[tokio::test]
+    async fn handler_copiar_objeto_sem_tenant_valido_e_recusado() {
+        let mut env = env_com_payload(serde_json::json!({
+            "origem": "media/t/1/image/a",
+            "destino": "outbound/2/b",
+        }));
+        env.tenant_id = "lixo".to_string();
+        let resp = handler_copiar_objeto(dummy_storage_client(), env).await;
+        assert_eq!(resp.kind, MessageKind::Error as i32);
     }
 }

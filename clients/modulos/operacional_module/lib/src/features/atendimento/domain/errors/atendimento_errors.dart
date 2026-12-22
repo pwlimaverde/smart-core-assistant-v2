@@ -539,6 +539,41 @@ final class EnviarMidiaInesperado extends EnviarMidiaError
     : super('Não foi possível enviar o arquivo. Tente novamente.');
 }
 
+/// Erros do encaminhamento de mídia: a lista de destinos e o envio falham pelos
+/// mesmos motivos e aparecem no mesmo diálogo.
+sealed class EncaminhamentoError extends AppError {
+  const EncaminhamentoError(super.message);
+}
+
+final class EncaminhamentoAcessoNegado extends EncaminhamentoError
+    with UnauthorizedFailure {
+  const EncaminhamentoAcessoNegado()
+    : super('Você não tem permissão para encaminhar esta mídia.');
+}
+
+final class EncaminhamentoSessaoExpirada extends EncaminhamentoError
+    with UnauthorizedFailure {
+  const EncaminhamentoSessaoExpirada()
+    : super('Sua sessão expirou. Entre de novo para continuar.');
+}
+
+final class EncaminhamentoRecusado extends EncaminhamentoError {
+  const EncaminhamentoRecusado(String? detalhe)
+    : super(detalhe ?? 'Esta mídia não pode ser encaminhada.');
+}
+
+final class EncaminhamentoIndisponivel extends EncaminhamentoError
+    with NetworkFailure {
+  const EncaminhamentoIndisponivel()
+    : super('Sem conexão com o servidor. Tente novamente.');
+}
+
+final class EncaminhamentoInesperado extends EncaminhamentoError
+    with UnexpectedFailure {
+  const EncaminhamentoInesperado()
+    : super('Não foi possível concluir o encaminhamento. Tente novamente.');
+}
+
 /// Erros das operações do quadro (P4): atribuir, prioridade, transferir e
 /// exportar. Um conjunto só porque as quatro falham pelos mesmos motivos e são
 /// tratadas no mesmo lugar — o menu do cartão.
