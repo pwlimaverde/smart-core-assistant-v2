@@ -66,6 +66,10 @@ final class ClienteDaConversa {
   final String site;
   final String segmento;
   final String cargoResponsavel;
+
+  /// E-mail da empresa. A ficha não o edita, mas o servidor grava todos os
+  /// campos: sem levá-lo de volta, salvar por aqui o apagaria.
+  final String email;
   final String observacoes;
   final String cep;
   final String logradouro;
@@ -89,6 +93,7 @@ final class ClienteDaConversa {
     this.site = '',
     this.segmento = '',
     this.cargoResponsavel = '',
+    this.email = '',
     this.observacoes = '',
     this.cep = '',
     this.logradouro = '',
@@ -99,4 +104,28 @@ final class ClienteDaConversa {
     this.uf = '',
     this.camposPelaIa = const [],
   });
+
+  /// O mesmo cliente, com o CNPJ que a conversa trouxe.
+  ClienteDaConversa comCnpj(String cnpj) => ClienteDaConversa(
+    id: id,
+    nomeFantasia: nomeFantasia,
+    razaoSocial: razaoSocial,
+    tipo: tipo,
+    cnpj: cnpj,
+    cpf: cpf,
+    telefone: telefone,
+    site: site,
+    segmento: segmento,
+    cargoResponsavel: cargoResponsavel,
+    email: email,
+    observacoes: observacoes,
+    cep: cep,
+    logradouro: logradouro,
+    numero: numero,
+    complemento: complemento,
+    bairro: bairro,
+    cidade: cidade,
+    uf: uf,
+    camposPelaIa: camposPelaIa,
+  );
 }

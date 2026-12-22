@@ -15,6 +15,10 @@ export 'src/shared/widgets/avisos_do_quadro.dart' show AvisosDoQuadro;
 // uma conversa, e cadastro de cliente é assunto deste módulo. Mesmo desenho do
 // menu e dos avisos — a dependência corre nesta direção.
 export 'src/shared/buscar_contatos_do_tenant.dart' show buscarContatosDoTenant;
+// C4: a ficha do atendimento completa o cliente pelo CNPJ com o formulário
+// deste módulo. Mesma direção de dependência da busca acima.
+export 'src/shared/completar_cliente_pelo_cnpj.dart'
+    show completarClientePeloCnpj;
 // B2: o treinamento mora noutro módulo, que não conhece a sessão; o app lhe
 // entrega esta pergunta pronta.
 export 'src/shared/permissoes.dart'

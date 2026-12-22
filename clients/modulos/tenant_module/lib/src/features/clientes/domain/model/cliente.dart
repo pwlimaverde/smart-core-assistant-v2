@@ -27,6 +27,10 @@ class DadosCliente {
   /// C2 (plano 44) — e-mail da empresa.
   final String email;
 
+  /// Cargo de quem responde pela empresa. Só a ficha do atendimento o edita;
+  /// viaja aqui porque o servidor grava todos os campos.
+  final String cargoResponsavel;
+
   /// C2 — o retrato do cartão CNPJ gravado no servidor (somente leitura);
   /// `null` quando nunca foi anexado.
   final CartaoCnpj? cartao;
@@ -51,6 +55,7 @@ class DadosCliente {
     this.cidade = '',
     this.uf = '',
     this.email = '',
+    this.cargoResponsavel = '',
     this.cartao,
     this.cartaoConsultadoEm,
     this.cartaoFonte = '',

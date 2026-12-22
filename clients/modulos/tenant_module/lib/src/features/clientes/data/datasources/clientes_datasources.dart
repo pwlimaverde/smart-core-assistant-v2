@@ -25,6 +25,7 @@ proto.DadosMyCliente _dadosParaProto(DadosCliente d) => proto.DadosMyCliente(
   cidade: d.cidade.trim(),
   uf: d.uf.trim(),
   email: d.email.trim(),
+  cargoResponsavel: d.cargoResponsavel.trim(),
   // O retrato do cartão não vai daqui: só o servidor o grava (C-D10).
 );
 
@@ -69,6 +70,7 @@ DadosCliente _dadosDoProto(proto.DadosMyCliente d) => DadosCliente(
   cidade: d.cidade,
   uf: d.uf,
   email: d.email,
+  cargoResponsavel: d.cargoResponsavel,
   cartao: d.hasCartao() ? _cartaoDoProto(d.cartao) : null,
   cartaoConsultadoEm: d.cartaoConsultadoEm.toInt() > 0
       ? DateTime.fromMillisecondsSinceEpoch(d.cartaoConsultadoEm.toInt())

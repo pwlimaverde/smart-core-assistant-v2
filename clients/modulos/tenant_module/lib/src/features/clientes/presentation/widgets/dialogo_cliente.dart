@@ -20,6 +20,23 @@ Future<void> abrirEdicaoDeCliente(
   ClientesController controller,
 ) => _abrir(context, controller, cliente);
 
+/// C4 (plano 44) — corrigir o cadastro com a busca do CNPJ já disparada.
+/// `true` quando foi salvo.
+Future<bool> abrirEdicaoComBuscaDeCnpj(
+  BuildContext context,
+  Cliente cliente,
+  ClientesController controller,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => FormularioDeCliente(
+        controller: controller,
+        existente: cliente,
+        buscarAoAbrir: true,
+      ),
+    ) ??
+    false;
+
 Future<void> _abrir(
   BuildContext context,
   ClientesController controller,
@@ -42,10 +59,14 @@ class FormularioDeCliente extends StatefulWidget {
   final ClientesController controller;
   final Cliente? existente;
 
+  /// Consulta o CNPJ assim que abre, se ele for válido.
+  final bool buscarAoAbrir;
+
   const FormularioDeCliente({
     super.key,
     required this.controller,
     this.existente,
+    this.buscarAoAbrir = false,
   });
 
   @override
@@ -135,6 +156,11 @@ class _FormularioDeClienteState extends State<FormularioDeCliente> {
     _tipo = d?.tipo.isNotEmpty == true ? d!.tipo : 'pj';
     // O botão "Buscar" acompanha o DV do que está digitado.
     _cnpj.addListener(_aoMudarCnpj);
+    if (widget.buscarAoAbrir) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _podeBuscar) _buscar();
+      });
+    }
   }
 
   @override
@@ -346,6 +372,7 @@ class _FormularioDeClienteState extends State<FormularioDeCliente> {
         cpf: _tipo == 'pf' ? _cpf.text : '',
         telefone: _telefone.text,
         email: _email.text,
+        cargoResponsavel: widget.existente?.dados.cargoResponsavel ?? '',
         site: _site.text,
         ramoAtividade: _ramo.text,
         observacoes: observacoes,
@@ -367,7 +394,7 @@ class _FormularioDeClienteState extends State<FormularioDeCliente> {
       }
       return;
     }
-    navigator.pop();
+    navigator.pop(true);
   }
 
   @override
