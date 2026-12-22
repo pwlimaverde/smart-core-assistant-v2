@@ -32,6 +32,9 @@ class _ConexaoWhatsappPageState extends State<ConexaoWhatsappPage> {
 
   Timer? _poll;
   bool _criando = false;
+
+  /// Um segundo toque durante a gravação avançaria o roteiro duas vezes.
+  bool _respondendoAgenda = false;
   String? _erro;
 
   @override
@@ -116,6 +119,8 @@ class _ConexaoWhatsappPageState extends State<ConexaoWhatsappPage> {
               // fica pendente na tela de contatos.
               perguntaDaAgenda: _controller.perguntaDaAgendaPendente,
               onResponderAgenda: (sincronizar) async {
+                if (_respondendoAgenda) return;
+                _respondendoAgenda = true;
                 await _controller.responderAgenda(sincronizar);
                 if (sincronizar && context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(

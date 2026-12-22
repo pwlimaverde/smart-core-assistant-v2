@@ -100,7 +100,9 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
           _qr = value.qrCode;
           _conectado = value.conectado;
           _perguntaDaAgenda =
-              value.conectado && value.agendaPerguntaPendente && _agenda != null;
+              value.conectado &&
+              value.agendaPerguntaPendente &&
+              _agenda != null;
           _erro = null;
         });
         if (value.conectado) {
@@ -121,12 +123,24 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
   Future<void> _responderAgenda(bool sincronizar) async {
     final agenda = _agenda;
     if (agenda == null) return;
-    setState(() => _respondendo = true);
-    await agenda.responderPergunta(
+    setState(() {
+      _respondendo = true;
+      _erro = null;
+    });
+    final res = await agenda.responderPergunta(
       instanceId: widget.id,
       sincronizar: sincronizar,
     );
     if (!mounted) return;
+    // Sem a resposta gravada a pergunta voltaria depois; mostra o motivo e
+    // deixa tentar de novo.
+    if (res case Failure(:final error)) {
+      setState(() {
+        _respondendo = false;
+        _erro = error.message;
+      });
+      return;
+    }
     if (!sincronizar) {
       setState(() {
         _respondendo = false;
@@ -163,13 +177,26 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
       return AlertDialog(
         key: const ValueKey('pergunta-agenda-pareamento'),
         title: const Text('Deseja sincronizar os contatos do celular?'),
-        content: const SizedBox(
+        content: SizedBox(
           width: 320,
-          child: Text(
-            'WhatsApp conectado. O sistema pode trazer os contatos da agenda '
-            'que o WhatsApp sincronizou com esta conexão (só nome e número). '
-            'Antes de gravar, você revisa uma prévia; nada é apagado e a IA '
-            'dos contatos novos começa desligada.',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'WhatsApp conectado. O sistema pode trazer os contatos da '
+                'agenda que o WhatsApp sincronizou com esta conexão (só nome '
+                'e número). Antes de gravar, você revisa uma prévia; nada é '
+                'apagado e a IA dos contatos novos começa desligada.',
+              ),
+              if (_erro case final erro?) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  erro,
+                  key: const ValueKey('erro-resposta-agenda'),
+                  style: textTheme.bodySmall?.copyWith(color: colors.danger),
+                ),
+              ],
+            ],
           ),
         ),
         actions: [

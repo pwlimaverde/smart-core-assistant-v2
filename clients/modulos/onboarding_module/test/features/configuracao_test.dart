@@ -35,6 +35,7 @@ void main() {
     registerFallbackValue(proto.CreateMyDepartamentoRequest());
     registerFallbackValue(proto.SetMyBotPersonaRequest());
     registerFallbackValue(proto.SetOnboardingProgressRequest());
+    registerFallbackValue(proto.ResponderPerguntaDaAgendaRequest());
   });
 
   setUp(() => client = _MockAdmin());
@@ -153,6 +154,11 @@ void main() {
           criar: criarConexao(),
           estado: estadoConexao(),
           progresso: progresso(),
+          responderAgenda: ResponderPerguntaAgendaUsecase(
+            repository: ResponderPerguntaAgendaRepository(
+              datasource: ResponderPerguntaAgendaDatasource(client: client),
+            ),
+          ),
         ),
       );
     }
@@ -260,6 +266,55 @@ void main() {
       expect(find.textContaining('WhatsApp conectado'), findsOneWidget);
       expect(find.text('Continuar'), findsOneWidget);
     });
+
+    for (final (botao, sincronizar) in [
+      ('onboarding-agenda-sim', true),
+      ('onboarding-agenda-agora-nao', false),
+    ]) {
+      // B3 (plano 44) — o roteiro não espera a agenda chegar: grava a
+      // resposta e segue. Com "Sim", a pendência aparece em Contatos.
+      testWidgets('pergunta da agenda: $botao grava e avança', (tester) async {
+        progressoResponde();
+        when(() => client.createMyWhatsappInstance(any())).thenAnswer(
+          (_) => respostaGrpc(
+            proto.CreateMyWhatsappInstanceResponse(id: 7, instanceName: 'c'),
+          ),
+        );
+        when(() => client.getMyWhatsappInstanceStatus(any())).thenAnswer(
+          (_) => respostaGrpc(
+            proto.GetMyWhatsappInstanceStatusResponse(
+              connectionState: 'connected',
+              agendaPerguntaPendente: true,
+            ),
+          ),
+        );
+        when(() => client.responderPerguntaDaAgenda(any())).thenAnswer(
+          (_) => respostaGrpc(proto.ResponderPerguntaDaAgendaResponse()),
+        );
+        registrar();
+        await montar(tester, const ConexaoWhatsappPage());
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Nome desta conexão'),
+          'Comercial',
+        );
+        await tester.tap(find.text('Gerar QR Code'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Continuar'), findsNothing);
+        await tester.tap(find.byKey(ValueKey(botao)));
+        await tester.pumpAndSettle();
+
+        final resposta =
+            verify(
+                  () => client.responderPerguntaDaAgenda(captureAny()),
+                ).captured.single
+                as proto.ResponderPerguntaDaAgendaRequest;
+        expect(resposta.instanceId, 7);
+        expect(resposta.sincronizar, sincronizar);
+        expect(find.text('passo setor'), findsOneWidget);
+      });
+    }
   });
 
   group('DepartamentoPage', () {

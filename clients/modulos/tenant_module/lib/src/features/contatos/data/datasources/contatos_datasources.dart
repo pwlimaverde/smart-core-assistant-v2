@@ -216,7 +216,8 @@ ContagensImportacao contagensDoProto(proto.ContagensDeImportacao c) =>
 
 /// D2 — prévia ou confirmação de um arquivo `.vcf`/`.csv`.
 final class ImportarArquivoDatasource
-    implements Datasource<ResultadoImportacaoArquivo, ImportarArquivoParameters> {
+    implements
+        Datasource<ResultadoImportacaoArquivo, ImportarArquivoParameters> {
   final proto.AdminServiceClient _client;
 
   const ImportarArquivoDatasource({

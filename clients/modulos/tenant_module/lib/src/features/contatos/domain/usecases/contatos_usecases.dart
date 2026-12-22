@@ -258,11 +258,22 @@ final class DesfazerImportacaoUsecase
 
 /// B3 (plano 44) — listar conexões com agenda.
 final class ListarConexoesComAgendaUsecase
-    extends UsecaseBaseCallData<List<ConexaoComAgenda>, List<ConexaoComAgenda>, ListarConexoesComAgendaParameters, ContatosError> {
+    extends
+        UsecaseBaseCallData<
+          List<ConexaoComAgenda>,
+          List<ConexaoComAgenda>,
+          ListarConexoesComAgendaParameters,
+          ContatosError
+        > {
   const ListarConexoesComAgendaUsecase({required super.repository});
 
   @override
-  ProcessData<List<ConexaoComAgenda>, List<ConexaoComAgenda>, ListarConexoesComAgendaParameters, ContatosError>
+  ProcessData<
+    List<ConexaoComAgenda>,
+    List<ConexaoComAgenda>,
+    ListarConexoesComAgendaParameters,
+    ContatosError
+  >
   get process =>
       (data, _) => Success(data);
 
@@ -273,11 +284,22 @@ final class ListarConexoesComAgendaUsecase
 
 /// B3 (plano 44) — sincronizar agenda.
 final class SincronizarAgendaUsecase
-    extends UsecaseBaseCallData<ResultadoSincronizacaoAgenda, ResultadoSincronizacaoAgenda, SincronizarAgendaParameters, ContatosError> {
+    extends
+        UsecaseBaseCallData<
+          ResultadoSincronizacaoAgenda,
+          ResultadoSincronizacaoAgenda,
+          SincronizarAgendaParameters,
+          ContatosError
+        > {
   const SincronizarAgendaUsecase({required super.repository});
 
   @override
-  ProcessData<ResultadoSincronizacaoAgenda, ResultadoSincronizacaoAgenda, SincronizarAgendaParameters, ContatosError>
+  ProcessData<
+    ResultadoSincronizacaoAgenda,
+    ResultadoSincronizacaoAgenda,
+    SincronizarAgendaParameters,
+    ContatosError
+  >
   get process =>
       (data, _) => Success(data);
 
@@ -288,11 +310,22 @@ final class SincronizarAgendaUsecase
 
 /// B3 (plano 44) — contar agenda.
 final class ContarAgendaUsecase
-    extends UsecaseBaseCallData<ContagemAgenda, ContagemAgenda, ConexaoAgendaParameters, ContatosError> {
+    extends
+        UsecaseBaseCallData<
+          ContagemAgenda,
+          ContagemAgenda,
+          ConexaoAgendaParameters,
+          ContatosError
+        > {
   const ContarAgendaUsecase({required super.repository});
 
   @override
-  ProcessData<ContagemAgenda, ContagemAgenda, ConexaoAgendaParameters, ContatosError>
+  ProcessData<
+    ContagemAgenda,
+    ContagemAgenda,
+    ConexaoAgendaParameters,
+    ContatosError
+  >
   get process =>
       (data, _) => Success(data);
 
@@ -303,7 +336,13 @@ final class ContarAgendaUsecase
 
 /// B3 (plano 44) — responder pergunta da agenda.
 final class ResponderPerguntaAgendaUsecase
-    extends UsecaseBaseCallData<bool, bool, ResponderPerguntaAgendaParameters, ContatosError> {
+    extends
+        UsecaseBaseCallData<
+          bool,
+          bool,
+          ResponderPerguntaAgendaParameters,
+          ContatosError
+        > {
   const ResponderPerguntaAgendaUsecase({required super.repository});
 
   @override
