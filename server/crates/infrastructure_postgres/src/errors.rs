@@ -56,6 +56,18 @@ impl DbError {
         Self::SqlxError(e)
     }
 
+    /// A transação perdeu para outra que corria junto (valor único gravado antes
+    /// ou deadlock): refeita desde o início, ela enxerga o que a outra gravou.
+    pub fn foi_corrida(&self) -> bool {
+        match self {
+            Self::UniqueViolation(_) => true,
+            Self::SqlxError(sqlx::Error::Database(e)) => {
+                matches!(e.code().as_deref(), Some("23505" | "40P01" | "40001"))
+            }
+            _ => false,
+        }
+    }
+
     /// Código estável do núcleo (`error_core`) que identifica este erro de forma
     /// rastreável em logs, métricas e alertas. É a fonte autoritativa da classificação
     /// (sem depender de casamento de string), e mantém-se coerente com a conversão
@@ -120,6 +132,13 @@ impl From<DbError> for AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn so_unicidade_e_deadlock_contam_como_corrida() {
+        assert!(DbError::UniqueViolation("telefone".into()).foi_corrida());
+        assert!(!DbError::NotFound.foi_corrida());
+        assert!(!DbError::SqlxError(sqlx::Error::RowNotFound).foi_corrida());
+    }
 
     #[test]
     fn db_error_formats_messages_correctly() {

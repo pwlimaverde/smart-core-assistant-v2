@@ -1118,21 +1118,37 @@ impl AtendimentoStore for PgAtendimentoStore {
         lid: Option<String>,
         push_name: Option<String>,
     ) -> Result<ConversaDaMensagem, DbError> {
-        let ctx = ctx.clone();
-        let tenant_id = ctx.tenant_id;
-        let telefone = telefone.to_string();
-        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let c = infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem(
-                &mut tx,
-                &ctx,
-                &telefone,
-                lid.as_deref(),
-                push_name.as_deref(),
-            )
-            .await?;
-            Ok((c, tx))
-        })
-        .await
+        let mut tentativa = 1;
+        loop {
+            let (ctx, telefone, lid, push_name) = (
+                ctx.clone(),
+                telefone.to_string(),
+                lid.clone(),
+                push_name.clone(),
+            );
+            let r = run_in_tenant_transaction(&self.pool, ctx.tenant_id, |mut tx| async move {
+                let c = infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem(
+                    &mut tx,
+                    &ctx,
+                    &telefone,
+                    lid.as_deref(),
+                    push_name.as_deref(),
+                )
+                .await?;
+                Ok((c, tx))
+            })
+            .await;
+            match r {
+                // Uma importação gravou o mesmo número neste instante. A
+                // mensagem não pode depender de reentrega: tenta de novo e acha
+                // o contato que a outra criou.
+                Err(e) if tentativa < 3 && e.foi_corrida() => {
+                    tracing::info!(tentativa, "contato gravado por outra operação; repetindo");
+                    tentativa += 1;
+                }
+                r => return r,
+            }
+        }
     }
 
     // `skip_all`: telefone e texto das mensagens são PII.
