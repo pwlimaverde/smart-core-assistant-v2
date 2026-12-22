@@ -73,6 +73,6 @@ lastUpdated: "2026-12-22T14:00:00.000Z"
 | F3 | Rotas, limites e cache | F1 | — |
 | F4 | Sugestão e controle no chat | F2, F3 | — |
 | F5 | Configuração da empresa | F1 | — |
-| F6 | Correção automática local | — | — |
-| F7 | Sublinhado de erros no Windows | — | — |
+| F6 | Correção automática local | F4 (mesmo campo de texto) | — |
+| F7 | Sublinhado de erros no Windows | F4 (mesmo campo de texto) | — |
 | F8 | Revisão, medição, CI e beta | F1 a F6 | — |
