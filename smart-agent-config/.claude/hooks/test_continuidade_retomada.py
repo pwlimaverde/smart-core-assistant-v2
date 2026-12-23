@@ -360,5 +360,219 @@ class RelatorioChegaASessaoOriginal(_ComEstadoTemporario):
         self.assertIn('sessão original df41 ("smart-agent-config-ae")', texto)
         self.assertIn("NÃO use SendMessage para a sessão original", texto)
 
+
+class SessaoAbertaEAcordada(_ComEstadoTemporario):
+    """Caso de 23/12: a retomada terminou às 02:58, mas a sessão aberta só mostrou o
+    relatório às 03:09, quando o dono escreveu. Agora o verificador grava um sinal e o
+    gancho `FileChanged` (`asyncRewake`) acorda a sessão com o relatório."""
+
+    RELATORIO = "Resultado da retomada automática\n- comparativo pronto"
+    OCIOSA = {"sessionId": "df41", "pid": 1, "status": "idle"}
+    LIMITE = {
+        "hook_event_name": "StopFailure",
+        "session_id": "df41",
+        "cwd": CWD,
+        "error": "rate_limit",
+        "last_assistant_message": "You've hit your limit",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.viva = dict(self.OCIOSA)
+        p = mock.patch.object(c, "sessao_viva", side_effect=lambda sid: self.viva if sid == "df41" else None)
+        p.start()
+        self.addCleanup(p.stop)
+        self.sinal = c.DIR_ESTADO / "sinais" / "df41"
+
+    def guardar(self, situacao: str = "continuada", texto: str | None = None, **extra) -> None:
+        with c.estado_travado() as estado:
+            s = estado["sessoes"].setdefault("df41", c.nova_sessao("df41"))
+            s.update(situacao=situacao, cwd=CWD, cwd_projeto=CWD, pedido="compare as APIs", **extra)
+            c.enfileirar_relatorio(estado, "df41", CWD, "cc51", texto or self.RELATORIO)
+
+    def estado(self) -> dict:
+        return json.loads(c.ARQ_ESTADO.read_text(encoding="utf-8"))
+
+    def mudou(self, sid: str = "df41", arquivo: str | None = None, event: str = "change") -> str:
+        return c.ao_evento(
+            {
+                "hook_event_name": "FileChanged",
+                "session_id": sid,
+                "cwd": CWD,
+                "file_path": arquivo or str(self.sinal),
+                "event": event,
+            }
+        )
+
+    def turno_do_despertar(self, texto: str) -> str:
+        # Formato observado no Claude Code 2.1.354 (stream-json, como o Remote Control).
+        prompt = (
+            "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n"
+            f'<system-reminder>\nStop hook blocking error from command "FileChanged": {texto}\n</system-reminder>'
+        )
+        return c.ao_evento(
+            {"hook_event_name": "UserPromptSubmit", "session_id": "df41", "cwd": CWD, "prompt": prompt}
+        )
+
+    def test_fim_da_retomada_grava_o_sinal(self):
+        with c.estado_travado() as estado:
+            estado["sessoes"]["df41"] = dict(
+                c.nova_sessao("df41"),
+                situacao="limite",
+                cwd=CWD,
+                cwd_projeto=CWD,
+                limite={"erro": "rate_limit", "detectado_em": c.iso(c.agora())},
+            )
+        self.viva["entrypoint"] = "sdk-cli"
+        retorno = {"ok": True, "codigo": 0, "subtype": "success", "sessao": "cc51", "texto": self.RELATORIO}
+        with mock.patch.object(c, "executar_retomada", return_value=retorno), mock.patch.object(
+            c, "escrever"
+        ), mock.patch.object(c, "notificar"):
+            c._tratar("df41", c.carregar_config(), seco=False)
+        self.assertTrue(self.sinal.is_file())
+        self.assertIn("- comparativo pronto", self.mudou())
+
+    def test_acorda_com_o_relatorio_uma_vez_e_sem_ordem_de_executar(self):
+        self.guardar()
+        texto = self.mudou()
+        self.assertTrue(texto.startswith(c.MARCA_DESPERTAR))
+        self.assertIn("- comparativo pronto", texto)
+        self.assertIn("NÃO é um pedido novo nem uma autorização", texto)
+        self.assertIn("não refaça push, merge ou deploy", texto)
+        self.assertEqual(self.mudou(), "")
+        self.assertIn("sessao_acordada", c.ARQ_LOG.read_text(encoding="utf-8"))
+        # Não aparece de novo na mensagem seguinte do dono.
+        self.assertNotIn("comparativo pronto", c.ao_evento(
+            {"hook_event_name": "UserPromptSubmit", "session_id": "df41", "cwd": CWD, "prompt": "e aí?"}
+        ))
+
+    def test_turno_do_despertar_nao_vira_pedido_nem_zera_os_tetos(self):
+        self.guardar(tentativas=3, primeira_deteccao="2026-12-23T00:54:53+00:00")
+        self.assertEqual(self.turno_do_despertar(self.mudou()), "")
+        s = self.estado()["sessoes"]["df41"]
+        self.assertEqual((s["situacao"], s["tentativas"], s["pedido"]), ("acordada", 3, "compare as APIs"))
+        self.assertEqual(s["primeira_deteccao"], "2026-12-23T00:54:53+00:00")
+        c.ao_evento({"hook_event_name": "Stop", "session_id": "df41", "cwd": CWD})
+        self.assertEqual(self.estado()["sessoes"]["df41"]["situacao"], "concluida")
+
+    def test_limite_no_despertar_devolve_o_relatorio_e_nao_abre_retomada(self):
+        self.guardar()
+        self.turno_do_despertar(self.mudou())
+        c.ao_evento(self.LIMITE)
+        estado = self.estado()
+        self.assertEqual(estado["sessoes"]["df41"]["situacao"], "concluida")
+        [rel] = estado["relatorios"]
+        self.assertIsNone(rel["entregue_em"])
+        # Espera antes de acordar de novo; a mensagem do dono entrega na hora.
+        self.assertEqual(self.mudou(), "")
+        self.assertIn("comparativo pronto", c.ao_evento(
+            {"hook_event_name": "UserPromptSubmit", "session_id": "df41", "cwd": CWD, "prompt": "e aí?"}
+        ))
+
+    def test_despertares_por_relatorio_tem_teto(self):
+        self.guardar()
+        cfg = c.carregar_config()
+        for _ in range(cfg["max_despertares_relatorio"]):
+            self.turno_do_despertar(self.mudou())
+            c.ao_evento(self.LIMITE)
+            with c.estado_travado() as estado:
+                estado["relatorios"][0]["nao_acordar_antes"] = None
+                estado["sessoes"]["df41"]["despertares"] = []
+        self.assertEqual(self.mudou(), "")
+        with c.estado_travado() as estado:
+            self.assertEqual(c.sessoes_a_sinalizar(estado, cfg), [])
+
+    def test_despertares_por_hora_tem_teto(self):
+        teto = c.PADRAO["max_despertares_hora"]
+        for i in range(teto):
+            self.guardar(texto=f"relatório {i}")
+            self.assertIn(f"relatório {i}", self.mudou())
+        self.guardar(texto="relatório a mais")
+        self.assertEqual(self.mudou(), "")
+        self.assertIn("despertar_suprimido", c.ARQ_LOG.read_text(encoding="utf-8"))
+        self.assertIsNone(self.estado()["relatorios"][-1]["entregue_em"])
+
+    def test_nao_acorda_sessao_ocupada_parada_por_limite_ou_retomando(self):
+        self.guardar()
+        self.viva["status"] = "busy"
+        self.assertEqual(self.mudou(), "")
+        self.viva["status"] = "idle"
+        for situacao in ("limite", "retomando"):
+            with self.subTest(situacao=situacao):
+                with c.estado_travado() as estado:
+                    estado["sessoes"]["df41"]["situacao"] = situacao
+                self.assertEqual(self.mudou(), "")
+        self.assertIsNone(self.estado()["relatorios"][0]["entregue_em"])
+
+    def test_so_a_sessao_de_destino_acorda(self):
+        self.guardar()
+        self.assertEqual(self.mudou(sid="outra", arquivo=str(self.sinal.with_name("outra"))), "")
+        self.assertEqual(self.mudou(arquivo="/tmp/outro-arquivo"), "")
+        self.assertEqual(self.mudou(event="unlink"), "")
+        with mock.patch.dict("os.environ", {c.ENV_ORIGEM: "df41"}):
+            self.assertEqual(self.mudou(), "")
+        self.assertIn("comparativo pronto", self.mudou())
+
+    def test_verificador_repete_o_sinal_so_para_sessao_viva_com_pendencia(self):
+        self.guardar()
+        with mock.patch.object(c, "escrever"):
+            c._verificar(c.carregar_config(), seco=True)
+            self.assertFalse(self.sinal.exists())
+            c._verificar(c.carregar_config(), seco=False)
+            self.assertTrue(self.sinal.is_file())
+            self.sinal.unlink()
+            self.mudou()
+            c._verificar(c.carregar_config(), seco=False)
+        self.assertFalse(self.sinal.exists())
+
+    def test_desligado_na_config_volta_ao_comportamento_antigo(self):
+        c.ARQ_CONFIG_LOCAL.write_text('{"acordar_sessao": false}', encoding="utf-8")
+        self.guardar()
+        self.assertEqual(self.mudou(), "")
+        self.assertEqual(c.caminhos_vigiados("df41"), [])
+
+    def test_id_que_nao_serve_de_nome_de_arquivo(self):
+        for sid in ("", "../fora", "a/b"):
+            self.assertIsNone(c.arquivo_sinal(sid))
+
+    def test_gancho_de_verdade_vigia_e_sai_com_codigo_2(self):
+        # Processo real: é o código de saída 2 com texto no stderr que acorda a sessão.
+        import os
+        import subprocess
+
+        self.guardar()
+        ambiente = dict(os.environ, ROTEADOR_CONTINUIDADE_DIR=str(c.DIR_ESTADO))
+        ambiente["CLAUDE_CONFIG_DIR"] = self._dir.name
+        ambiente.pop(c.ENV_ORIGEM, None)
+
+        def rodar(**entrada):
+            return subprocess.run(
+                [sys.executable, str(Path(c.__file__))],
+                input=json.dumps({"session_id": "df41", "cwd": CWD} | entrada).encode("utf-8"),
+                capture_output=True,
+                env=ambiente,
+                timeout=30,
+                check=False,
+            )
+
+        proc = rodar(hook_event_name="CwdChanged")
+        saida = json.loads(proc.stdout.decode("utf-8"))["hookSpecificOutput"]
+        self.assertEqual(saida, {"hookEventName": "CwdChanged", "watchPaths": [str(self.sinal)]})
+        proc = rodar(hook_event_name="FileChanged", file_path=str(self.sinal), event="add")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("- comparativo pronto", proc.stderr.decode("utf-8"))
+        proc = rodar(hook_event_name="FileChanged", file_path=str(self.sinal), event="change")
+        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
+
+    def test_ganchos_registrados_no_settings_do_projeto(self):
+        settings = Path(c.__file__).resolve().parents[1] / "settings.json"
+        ganchos = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
+        [grupo] = ganchos["FileChanged"]
+        self.assertNotIn("matcher", grupo)  # com matcher, o arquivo da sessão não casaria
+        self.assertTrue(grupo["hooks"][0]["asyncRewake"])
+        self.assertIn("continuidade.py", grupo["hooks"][0]["args"][0])
+        self.assertNotIn("asyncRewake", ganchos["CwdChanged"][0]["hooks"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
