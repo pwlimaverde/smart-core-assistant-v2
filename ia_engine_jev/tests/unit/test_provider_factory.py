@@ -14,8 +14,14 @@ from __future__ import annotations
 import pytest
 
 from ia_engine_jev.domain.models import LlmProviderSpec
+from ia_engine_jev.features.responder_jev import _spec
 from ia_engine_jev.llm.errors import ProviderConfigException
-from ia_engine_jev.llm.provider_factory import _coerce, _extra_params, build_chat_model
+from ia_engine_jev.llm.provider_factory import (
+    _coerce,
+    _extra_params,
+    build_chat_model,
+    modelo_do_provedor,
+)
 
 
 # --------------------------------------------------------------- validação
@@ -131,3 +137,59 @@ def test_extra_params_ignora_chaves_vazias():
         extra_params=(("", "ignorado"), ("top_p", "0.9")),
     )
     assert _extra_params(spec) == {"top_p": 0.9}
+
+
+# ----------------------------------------------------------------- Maritaca
+def test_maritaca_usa_o_cliente_openai_no_endereco_dela():
+    model = build_chat_model(
+        LlmProviderSpec("maritaca", "S5-br-sp", "chave-falsa", temperature=0.2)
+    )
+    assert type(model).__name__ == "ChatOpenAI"
+    assert model.openai_api_base == "https://chat.maritaca.ai/api"  # type: ignore[attr-defined]
+    assert model.openai_api_key.get_secret_value() == "chave-falsa"  # type: ignore[attr-defined]
+    assert model.use_responses_api is True  # type: ignore[attr-defined]
+    assert model.reasoning_effort == "none"  # type: ignore[attr-defined]
+
+
+def test_maritaca_geracao_anterior_nao_recebe_nivel_de_raciocinio():
+    model = build_chat_model(
+        LlmProviderSpec("maritaca", "sabiazinho-4-br-sp", "chave-falsa")
+    )
+    assert model.reasoning_effort is None  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("chave", ["", "   "])
+def test_maritaca_sem_chave_nao_usa_a_chave_da_openai_do_ambiente(
+    monkeypatch: pytest.MonkeyPatch, chave: str
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    with pytest.raises(ProviderConfigException, match="Maritaca"):
+        build_chat_model(LlmProviderSpec("maritaca", "S5-br-sp", chave))
+
+
+# ------------------------------------------------- modelo próprio da empresa
+@pytest.mark.parametrize(
+    ("provider", "modelo", "serve"),
+    [
+        ("google_genai", "gemini-2.5-flash", True),
+        ("maritaca", "gemini-2.5-flash", False),
+        ("maritaca", "S5-br-sp", True),
+        ("maritaca", "sabiazinho-4-br-sp", True),
+        ("maritaca", "gpt-4o-mini", False),
+        ("google_genai", "S5-br-sp", False),
+        ("groq", "openai/gpt-oss-20b", True),
+    ],
+)
+def test_modelo_do_provedor(provider: str, modelo: str, serve: bool):
+    assert modelo_do_provedor(provider, modelo) is serve
+
+
+def test_modelo_da_empresa_de_outro_provedor_vale_so_na_reserva():
+    reserva = LlmProviderSpec("google_genai", "gemini-2.5-flash-lite", "g")
+    base = LlmProviderSpec("maritaca", "S5-br-sp", "m", reserva=reserva)
+    trocado = _spec(base, "gemini-2.5-flash")
+    assert trocado.model == "S5-br-sp"
+    assert trocado.reserva is not None
+    assert trocado.reserva.model == "gemini-2.5-flash"
+    assert _spec(base, "") is base
+    assert _spec(reserva, "gemini-2.5-flash").model == "gemini-2.5-flash"

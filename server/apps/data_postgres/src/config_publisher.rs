@@ -72,6 +72,11 @@ pub struct RuntimeConfigDto {
     pub google_api_key: String,
     /// Reserva da transcrição (vazia = desligada). Lida pelos motores de IA.
     pub openai_fallback_api_key: String,
+    /// Chave da plataforma na Maritaca (vazia = provedor inativo).
+    pub maritaca_api_key: String,
+    /// Reserva do texto (vazias = sem reserva). Lidas pelos motores de IA.
+    pub llm_reserva_class: String,
+    pub llm_reserva_model: String,
     /// Prompts de sistema resolvidos pela mesma cascata (tenant > global).
     /// Chave ausente => o `ia_engine` usa o default versionado no código dele.
     pub prompts: HashMap<String, String>,
@@ -126,6 +131,9 @@ impl From<&RuntimeConfig> for RuntimeConfigDto {
             groq_api_key: cfg.groq_api_key.expose_secret().to_string(),
             google_api_key: cfg.google_api_key.expose_secret().to_string(),
             openai_fallback_api_key: cfg.openai_fallback_api_key.expose_secret().to_string(),
+            maritaca_api_key: cfg.maritaca_api_key.expose_secret().to_string(),
+            llm_reserva_class: cfg.llm_reserva_class.clone(),
+            llm_reserva_model: cfg.llm_reserva_model.clone(),
             prompts: cfg.prompts.clone(),
             typesafe_api_key: cfg.typesafe_api_key.expose_secret().to_string(),
             jev_modelo: cfg.jev_modelo.clone(),

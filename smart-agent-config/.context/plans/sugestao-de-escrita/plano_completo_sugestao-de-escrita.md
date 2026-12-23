@@ -309,6 +309,22 @@ Premissas: 2,5 pedidos por mensagem com 15 caracteres ou mais; 450 tokens de ent
 
 O cenário de dez vezes passa do teto de uma empresa só; vale para a soma de várias. O teto é por empresa.
 
+### Opção Maritaca (2026-12-23)
+
+> Atualização: o plano 48 torna a Maritaca o padrão de texto da dev. Com isso a sugestão a herda quando for ligada, sem preencher as chaves próprias.
+
+O dono escolheu a Maritaca como provedor. Ela passou a ser selecionável, mas **o padrão não mudou**: só vale depois de cadastrar `MARITACA_API_KEY` e escolher `ChatMaritaca`. Modelo indicado: `S5-br-sp`, com raciocínio desligado pelo código. Mesmas premissas da tabela acima; preços oficiais em reais (docs.maritaca.ai/pt/precos).
+
+| Cenário | Pedidos/mês | `S5` | `S5-br-sp` | `sabiazinho-4-br-sp` |
+|---|---|---|---|---|
+| Uso medido na dev | 4.600 | R$ 1,73 | R$ 2,24 | R$ 4,13 |
+| Dez vezes esse uso | 46.000 | R$ 17,25 | R$ 22,43 | R$ 41,26 |
+| Teto (650 + 300 tokens) | 30.000 | R$ 32,25 | R$ 41,93 | R$ 72,15 |
+
+- **Para ligar na sugestão:** Configurações globais → `MARITACA_API_KEY`; depois `SUGESTAO_ESCRITA_LLM_CLASS=ChatMaritaca` e `SUGESTAO_ESCRITA_MODEL=S5-br-sp`. As duas últimas valem para todas as empresas com o recurso ligado.
+- **Temperatura:** a família S5 ignora o valor enviado e usa 0,7 sem raciocínio, então a mesma frase pode voltar diferente. A conferência em código continua valendo.
+- **Falta medir:** latência e qualidade nesta tarefa. Repetir a medição da F8 com a chave cadastrada.
+
 ## 10. Riscos
 
 | Risco | Tratamento |

@@ -103,6 +103,7 @@ from ia_engine_jev.features.responder_jev.geracao import (
     montar_prompt_sistema,
 )
 from ia_engine_jev.jev import erro_de_dominio
+from ia_engine_jev.llm.provider_factory import modelo_do_provedor
 from ia_engine_jev.perguntas import conferencia as pc
 from ia_engine_jev.perguntas import trechos as ptr
 from ia_engine_jev.perguntas.leitura import PedidoDeLeitura
@@ -185,7 +186,16 @@ def _ms(inicio: float) -> int:
 
 
 def _spec(base: LlmProviderSpec, modelo: str) -> LlmProviderSpec:
-    return replace(base, model=modelo) if modelo.strip() else base
+    """Modelo próprio da empresa, só no provedor que o oferece.
+
+    A empresa escolhe o nome do modelo, não o provedor: um `gemini-*` guardado
+    na configuração não pode ir à Maritaca, mas continua valendo na reserva.
+    """
+    if not modelo.strip():
+        return base
+    reserva = _spec(base.reserva, modelo) if base.reserva else None
+    nome = modelo if modelo_do_provedor(base.provider, modelo) else base.model
+    return replace(base, model=nome, reserva=reserva)
 
 
 def _trechos_avaliaveis(p: ResponderJevParameters, plano: Plano) -> list[Trecho]:

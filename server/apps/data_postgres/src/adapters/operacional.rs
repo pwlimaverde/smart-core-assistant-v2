@@ -73,7 +73,7 @@ fn resultado(ok: bool, motivo_se_falhou: &str) -> serde_json::Value {
 /// ("ChatOpenAI"/"ChatGroq"/"ChatGoogleGenerativeAI") quanto para embeddings
 /// ("OpenAIEmbeddings"/"GoogleGenerativeAIEmbeddings"): mapeia o nome da classe para
 /// o SLUG de provedor que o `ia_engine` passa a `init_chat_model`/`init_embeddings`
-/// ("openai"/"groq"/"google_genai") e decide qual api_key resolvida usar. Sem
+/// ("openai"/"groq"/"google_genai"/"maritaca") e decide qual api_key resolvida usar. Sem
 /// correspondência, cai em "openai" (provedor mais comum).
 fn provider_e_api_key_de(
     class_name: &str,
@@ -89,6 +89,11 @@ fn provider_e_api_key_de(
         (
             "google_genai".to_string(),
             cfg.google_api_key.expose_secret().to_string(),
+        )
+    } else if lower.contains("maritaca") {
+        (
+            "maritaca".to_string(),
+            cfg.maritaca_api_key.expose_secret().to_string(),
         )
     } else {
         (

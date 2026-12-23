@@ -280,6 +280,21 @@ def contar_reserva(motivo: str) -> None:
     _reserva.add(1, {"motivo": motivo})
 
 
+_reserva_llm: Any = None
+
+
+def contar_reserva_llm(provedor: str, reserva: str) -> None:
+    """`smartcore_ia_llm_reserva_total{provedor,reserva}`: o provedor de texto
+    falhou e outro respondeu."""
+    global _reserva_llm
+    if _reserva_llm is None:
+        _reserva_llm = metrics.get_meter(_SERVICE_NAME).create_counter(
+            "smartcore_ia_llm_reserva_total",
+            description="Chamadas de LLM que foram para o provedor de reserva",
+        )
+    _reserva_llm.add(1, {"provedor": provedor, "reserva": reserva})
+
+
 # -------------------------------------------------------- transferências
 _transferencias: Any = None
 
