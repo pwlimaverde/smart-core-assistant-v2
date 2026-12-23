@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import grpc
+import httpx
 import pytest
 from loguru import logger
 
 from ia_engine.contracts import ai_engine_pb2 as pb
 from ia_engine.contracts import ai_engine_pb2_grpc as pbg
+from ia_engine.domain.models import LlmProviderSpec
+from ia_engine.llm.provider_factory import build_chat_model
 from ia_engine.servicer import IaEngineServicer
 from tests.conftest import FakeConfigCache, runtime_config
 from tests.unit.test_sugerir_escrita import FakeLlm
@@ -20,11 +24,13 @@ SEGREDO = "o orçamento do hospital ficou pronto"
 
 
 @asynccontextmanager
-async def _stub(llm: FakeLlm) -> AsyncIterator[pbg.IaEngineServiceStub]:
+async def _stub(llm: Any, **config: str) -> AsyncIterator[pbg.IaEngineServiceStub]:
     servicer = IaEngineServicer(
         chat_model_factory=llm,
         config_cache=FakeConfigCache(  # type: ignore[arg-type]
-            runtime_config(sugestao_escrita_model="gemini-3.5-flash-lite")
+            runtime_config(
+                **{"sugestao_escrita_model": "gemini-3.5-flash-lite", **config}
+            )
         ),
     )
     server = grpc.aio.server()
@@ -90,3 +96,83 @@ async def test_falha_nao_vaza_o_texto(
     assert erro.value.code() == codigo
     assert "hospital" not in str(erro.value.details())
     assert not any("hospital" in linha for linha in log)
+
+
+async def test_maritaca_com_o_cliente_real_e_a_rede_simulada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confere endereço, chave e corpo que sairiam para a Maritaca."""
+    pedidos: list[httpx.Request] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido)
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_1",
+                "object": "response",
+                "created_at": 0,
+                "status": "completed",
+                "model": "S5-br-sp",
+                "parallel_tool_calls": True,
+                "tool_choice": "auto",
+                "tools": [],
+                "output": [
+                    {
+                        "type": "message",
+                        "id": "msg_1",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [
+                            {
+                                "type": "output_text",
+                                "annotations": [],
+                                "text": json.dumps(
+                                    {"texto": "O orçamento do hospital ficou pronto."}
+                                ),
+                            }
+                        ],
+                    }
+                ],
+                "usage": {
+                    "input_tokens": 300,
+                    "output_tokens": 20,
+                    "total_tokens": 320,
+                    "input_tokens_details": {"cached_tokens": 0},
+                    "output_tokens_details": {"reasoning_tokens": 0},
+                },
+            },
+        )
+
+    def fabrica(spec: LlmProviderSpec) -> Any:
+        modelo: Any = build_chat_model(spec)
+        monkeypatch.setattr(
+            modelo.root_async_client,
+            "_client",
+            httpx.AsyncClient(transport=httpx.MockTransport(responder)),
+        )
+        return modelo
+
+    config = {
+        "sugestao_escrita_llm_class": "ChatMaritaca",
+        "sugestao_escrita_model": "S5-br-sp",
+    }
+    async with _stub(fabrica, **config, maritaca_api_key="chave-falsa") as stub:
+        resposta = await stub.SugerirEscrita(_pedido())
+
+    assert resposta.sugestao == "O orçamento do hospital ficou pronto."
+    assert (resposta.tokens_entrada, resposta.tokens_saida) == (300, 20)
+    (pedido,) = pedidos
+    assert str(pedido.url) == "https://chat.maritaca.ai/api/responses"
+    assert pedido.headers["authorization"] == "Bearer chave-falsa"
+    corpo = json.loads(pedido.content)
+    assert corpo["model"] == "S5-br-sp"
+    assert corpo["reasoning"] == {"effort": "none"}
+    assert corpo["text"]["format"]["type"] == "json_schema"
+    assert corpo["max_output_tokens"] > 0
+
+    # Sem a chave: falha antes da rede, e a sugestão apenas não aparece.
+    async with _stub(fabrica, **config) as stub:
+        with pytest.raises(grpc.aio.AioRpcError):
+            await stub.SugerirEscrita(_pedido())
+    assert len(pedidos) == 1

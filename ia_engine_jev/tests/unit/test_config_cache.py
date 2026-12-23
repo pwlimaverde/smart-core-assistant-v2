@@ -302,3 +302,50 @@ def test_prompt_em_branco_nao_apaga_o_default():
     )
 
     assert config.prompt("PROMPT_REGRAS_RESPOSTA", "default") == "default"
+
+
+def test_maritaca_so_vale_quando_escolhida_e_usa_a_chave_da_plataforma():
+    padrao = RuntimeConfig.model_validate_json(_payload(maritaca_api_key="mar"))
+    assert padrao.spec_llm().provider == "google_genai"
+    assert "maritaca_api_key" not in repr(padrao)
+
+    escolhida = RuntimeConfig.model_validate_json(
+        _payload(llm_class="ChatMaritaca", model="S5-br-sp", maritaca_api_key="mar")
+    ).spec_llm()
+    assert (escolhida.provider, escolhida.model, escolhida.api_key) == (
+        "maritaca",
+        "S5-br-sp",
+        "mar",
+    )
+
+
+def test_maritaca_sem_chave_publicada_nao_herda_a_de_outro_provedor():
+    """Servidor anterior ao recurso não publica o campo."""
+    spec = RuntimeConfig.model_validate_json(
+        _payload(llm_class="ChatMaritaca", model="S5-br-sp")
+    ).spec_llm()
+    assert (spec.provider, spec.api_key) == ("maritaca", "")
+
+
+def test_reserva_do_texto_so_vale_de_outro_provedor_com_chave():
+    def reserva(**campos: Any) -> Any:
+        base = {
+            "llm_class": "ChatMaritaca",
+            "model": "S5-br-sp",
+            "maritaca_api_key": "mar",
+            "llm_reserva_class": "ChatGoogleGenerativeAI",
+            "llm_reserva_model": "gemini-2.5-flash-lite",
+        }
+        config = RuntimeConfig.model_validate_json(_payload(**{**base, **campos}))
+        return config.spec_llm().reserva
+
+    ativa = reserva()
+    assert (ativa.provider, ativa.model, ativa.api_key) == (
+        "google_genai",
+        "gemini-2.5-flash-lite",
+        "goog-key",
+    )
+    assert reserva(google_api_key="") is None
+    assert reserva(llm_reserva_model="") is None
+    assert reserva(llm_reserva_class="") is None
+    assert reserva(llm_class="ChatGoogleGenerativeAI", model="gemini-x") is None

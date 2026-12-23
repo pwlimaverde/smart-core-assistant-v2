@@ -27,6 +27,7 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
     ("groq", "groq"),
     ("google", "google_genai"),
     ("gemini", "google_genai"),
+    ("maritaca", "maritaca"),
 )
 _SLUG_PADRAO = "openai"
 
@@ -96,6 +97,13 @@ class RuntimeConfig(BaseModel):
     # Reserva da transcrição (CoreSetting `TRANSCRICAO_OPENAI_RESERVA_API_KEY`).
     # Vazia = sem reserva: usá-la gera cobrança, então só vale se cadastrada.
     openai_fallback_api_key: str = Field(default="", repr=False)
+    # Chave da PLATAFORMA na Maritaca (CoreSetting `MARITACA_API_KEY`), sem
+    # override por tenant. Vazia = o provedor recusa a chamada antes da rede.
+    maritaca_api_key: str = Field(default="", repr=False)
+    # Reserva do texto (CoreSettings `LLM_RESERVA_CLASS`/`LLM_RESERVA_MODEL`):
+    # assume quando o provedor da empresa falha. Vazias = sem reserva.
+    llm_reserva_class: str = ""
+    llm_reserva_model: str = ""
 
     # Sugestão de escrita (plano 46): provedor e modelo já com a troca só desta
     # função. Vazios num servidor anterior ao recurso => os da empresa.
@@ -123,6 +131,22 @@ class RuntimeConfig(BaseModel):
             provider=provider,
             model=self.model,
             api_key=self._api_key_de(provider),
+            temperature=self.llm_temperature,
+            reserva=self._reserva_do_llm(provider),
+        )
+
+    def _reserva_do_llm(self, principal: str) -> LlmProviderSpec | None:
+        """Outro provedor, com chave e modelo; senão, sem reserva."""
+        if not self.llm_reserva_class.strip() or not self.llm_reserva_model.strip():
+            return None
+        provider = _slug_provedor(self.llm_reserva_class)
+        api_key = self._api_key_de(provider)
+        if provider == principal or not api_key:
+            return None
+        return LlmProviderSpec(
+            provider=provider,
+            model=self.llm_reserva_model.strip(),
+            api_key=api_key,
             temperature=self.llm_temperature,
         )
 
@@ -179,5 +203,7 @@ class RuntimeConfig(BaseModel):
                 return self.groq_api_key
             case "google_genai":
                 return self.google_api_key
+            case "maritaca":
+                return self.maritaca_api_key
             case _:
                 return self.openai_api_key

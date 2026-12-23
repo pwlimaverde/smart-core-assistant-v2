@@ -77,6 +77,13 @@ pub struct RuntimeConfig {
     /// Reserva da transcrição (CoreSetting `TRANSCRICAO_OPENAI_RESERVA_API_KEY`).
     /// Só global e vazia por padrão: usá-la gera cobrança na OpenAI.
     pub openai_fallback_api_key: SecretString,
+    /// Chave da PLATAFORMA na Maritaca (CoreSetting `MARITACA_API_KEY`). Só
+    /// global e vazia por padrão: sem ela o provedor fica inativo.
+    pub maritaca_api_key: SecretString,
+    /// Provedor de reserva do texto (CoreSettings `LLM_RESERVA_CLASS` e
+    /// `LLM_RESERVA_MODEL`): assume quando o da empresa falha. Vazios = sem.
+    pub llm_reserva_class: String,
+    pub llm_reserva_model: String,
     /// Overrides de prompt de sistema resolvidos pela mesma cascata
     /// (`tenants_tenantconfig.prompts` > CoreSetting `PROMPT_*`).
     ///
@@ -332,6 +339,9 @@ mod tests {
             google_api_key: SecretString::from(String::new()),
             prompts: std::collections::HashMap::new(),
             openai_fallback_api_key: SecretString::from(String::new()),
+            maritaca_api_key: SecretString::from(String::new()),
+            llm_reserva_class: String::new(),
+            llm_reserva_model: String::new(),
             typesafe_api_key: SecretString::from(String::new()),
             jev_modelo: "jev-1.13.0".to_string(),
             motor_analise: "llm".to_string(),
@@ -550,9 +560,11 @@ mod tests {
         let mut cfg = config_teste(Uuid::nil(), "");
         cfg.typesafe_api_key = SecretString::from(chave.to_string());
         cfg.openai_fallback_api_key = SecretString::from(chave.to_string());
+        cfg.maritaca_api_key = SecretString::from(chave.to_string());
         let depurado = format!("{cfg:?}");
         assert!(depurado.contains("typesafe_api_key"));
         assert!(depurado.contains("openai_fallback_api_key"));
+        assert!(depurado.contains("maritaca_api_key"));
         assert!(!depurado.contains(chave));
     }
 }

@@ -299,3 +299,8 @@ def test_chave_de_reserva_fora_do_repr():
 
     assert "sk-reserva" not in repr(config)
     assert "sk-reserva" not in repr(config.spec_transcription())
+
+
+def test_maritaca_nao_transcreve_e_a_chave_dela_nao_vai_a_groq():
+    spec = LlmProviderSpec(provider="maritaca", model="S5", api_key="chave-falsa")
+    assert build_transcriber(spec)._attempts == ()

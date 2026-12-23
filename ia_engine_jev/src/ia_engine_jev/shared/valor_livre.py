@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
+from ia_engine_jev.shared.saida import texto_da_saida
+
 _LIMITE = 200
 _OBJETO = re.compile(r"\{.*\}", re.DOTALL)
 
@@ -71,7 +73,6 @@ async def copiar_valores(
     if not campos:
         return {}
     saida = await llm.ainvoke(_prompt(mensagem, campos, normalizar))
-    conteudo = getattr(saida, "content", saida)
-    valores = _ler_json(conteudo if isinstance(conteudo, str) else str(conteudo))
+    valores = _ler_json(texto_da_saida(saida))
     pedidas = {c.chave for c in campos}
     return {k: v for k, v in valores.items() if k in pedidas}

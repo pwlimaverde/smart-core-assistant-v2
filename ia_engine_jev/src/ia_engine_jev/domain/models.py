@@ -26,6 +26,8 @@ class LlmProviderSpec:
     temperature: float = 0.0
     # Fora do `repr`: pode levar a chave de reserva da transcrição.
     extra_params: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    # Quem responde se este provedor falhar; `None` = sem reserva.
+    reserva: LlmProviderSpec | None = None
 
 
 class CampoExtraidoItem(BaseModel):
