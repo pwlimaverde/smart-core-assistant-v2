@@ -161,6 +161,27 @@ class TratarPassaForkENome(_ComEstadoTemporario):
         self.assertEqual(args[4], "Smart vps")
 
 
+class EsperaPorSegundoPlano(_ComEstadoTemporario):
+    """Caso de 22/12: o fork abriu o subagente em segundo plano e o `claude -p` o
+    encerrou 10 min depois do último turno, com código 0."""
+
+    def ambiente(self, timeout_min: int) -> dict:
+        proc = mock.Mock(stdout=b'{"subtype": "success", "result": "feito"}', stderr=b"", returncode=0)
+        cfg = dict(c.carregar_config(), timeout_retomada_min=timeout_min)
+        with mock.patch.object(c, "localizar_claude", return_value="/bin/claude"), mock.patch.object(
+            c.subprocess, "run", return_value=proc
+        ) as rodar:
+            c.executar_retomada("df41", {"cwd": CWD, "limite": {}}, cfg, fork=True)
+        self.assertEqual(rodar.call_args.kwargs["timeout"], timeout_min * 60)
+        return rodar.call_args.kwargs["env"]
+
+    def test_espera_quase_ate_o_timeout_da_retomada(self):
+        self.assertEqual(self.ambiente(240)[c.ENV_ESPERA_SEGUNDO_PLANO], str(230 * 60_000))
+
+    def test_timeout_curto_mantem_o_padrao_de_dez_minutos(self):
+        self.assertEqual(self.ambiente(15)[c.ENV_ESPERA_SEGUNDO_PLANO], str(10 * 60_000))
+
+
 class RelatorioChegaASessaoOriginal(_ComEstadoTemporario):
     """Casos de 16/12 e 17/12: o fork mandou o relatório à sessão original com
     SendMessage. Em 16/12 o envio pelo ID foi recusado; em 17/12, pelo nome

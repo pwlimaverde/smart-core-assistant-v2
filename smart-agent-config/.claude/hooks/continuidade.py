@@ -75,6 +75,10 @@ DIR_SESSOES = DIR_CLAUDE_USUARIO / "sessions"
 MARCA = "[continuidade]"
 # Presente no ambiente do `claude -p` que o verificador dispara.
 ENV_ORIGEM = "ROTEADOR_CONTINUIDADE_ORIGEM"
+# Depois do último turno, o `claude -p` espera 10 min pelo que ficou em segundo plano e
+# então o encerra, ainda com código 0 (22/12: subagente morto às 17:05, retomada "ok").
+ENV_ESPERA_SEGUNDO_PLANO = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
+MARGEM_ESPERA_MIN = 10
 # Mesmo limite (sessão, reset) relatado de novo dentro desta janela não vira outro aviso.
 JANELA_DEDUP_AVISO_S = 60
 # Relatório da retomada guardado para a sessão original (fila do gancho). O Claude
@@ -523,8 +527,8 @@ def _bloco_execucoes(execucoes: list[dict]) -> str:
         "Para cada linha: se o subagente original ainda existir nesta sessão, use SendMessage; senão "
         "abra um novo com o especialista e o modelo indicados, EM PRIMEIRO PLANO "
         "(run_in_background: false; vários na mesma mensagem rodam em paralelo), porque esta retomada "
-        "roda em `claude -p` e o que fica em segundo plano morre quando o turno termina (caso de 10/12, "
-        "subagente interrompido às 04:25). No prompt do subagente passe o slug, o plano registrado, o "
+        "roda em `claude -p` e o que fica em segundo plano pode ser encerrado depois que o turno termina "
+        "(casos de 10/12 e 22/12, subagente interrompido no meio). No prompt do subagente passe o slug, o plano registrado, o "
         "último passo concluído e a frase \"continue do próximo passo sem refazer push, merge ou deploy\", "
         "e mande que a PRIMEIRA ação dele seja "
         f"`python3 {script} retomada <slug> --especialista \"<especialista>\" --modelo "
@@ -1174,6 +1178,10 @@ def executar_retomada(sid: str, s: dict, cfg: dict, fork: bool, nome: str | None
     )
     ambiente = dict(os.environ)
     ambiente[ENV_ORIGEM] = sid
+    # A instrução pede primeiro plano, mas nem sempre é seguida: a espera vai até pouco
+    # antes do timeout da retomada, para o subagente terminar e o relatório sair.
+    espera = max(MARGEM_ESPERA_MIN, cfg["timeout_retomada_min"] - MARGEM_ESPERA_MIN)
+    ambiente[ENV_ESPERA_SEGUNDO_PLANO] = str(int(espera * 60_000))
     try:
         proc = subprocess.run(
             comando,

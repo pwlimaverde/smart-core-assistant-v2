@@ -487,7 +487,13 @@ def vigiar_execucoes(
         anterior = estado["execucoes"].get(slug) or {}
         sinalizado = de_iso(anterior.get("sinalizado_em"))
         mesma_parada = anterior.get("ultima_atividade") == iso(ultima)
-        if mesma_parada and sinalizado and momento - sinalizado < timedelta(hours=RELEMBRAR_H):
+        # "coberta" não avisou ninguém: reavalia a cada ciclo, porque a retomada pode
+        # terminar sem mexer na execução e aí o aviso é devido.
+        coberta = mesma_parada and anterior.get("canal") == "coberta"
+        if (
+            mesma_parada and not coberta and sinalizado
+            and momento - sinalizado < timedelta(hours=RELEMBRAR_H)
+        ):
             continue
         texto = (
             f"[vigia] execução `{slug}` sem progresso desde {hora_local(ultima)} ({minutos} min): "
@@ -503,6 +509,8 @@ def vigiar_execucoes(
             canal = sinalizar(execucao, texto)
         except Exception as exc:  # noqa: BLE001 - o aviso não pode derrubar o ciclo
             canal = f"erro:{type(exc).__name__}"
+        if coberta and canal == "coberta":
+            continue  # nada mudou: sem linha nova no log
         estado["execucoes"][slug] = {"ultima_atividade": iso(ultima), "sinalizado_em": iso(momento), "canal": canal}
         registrar(
             "execucao_parada",

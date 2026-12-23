@@ -298,7 +298,9 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   execução `em_andamento` (não `bloqueado`, `aguardando_dono` nem `concluido`) e manda
   reabrir um subagente por execução, ou por `grupo` (`execucao.py grupo <slug> <grupo>
   --especialista … --modelo …`), com o mesmo especialista e modelo, **em primeiro plano**:
-  o `claude -p` da retomada encerra o que ficou em segundo plano quando o turno acaba.
+  o `claude -p` encerra o que ficou em segundo plano 10 min depois do último turno, com
+  código 0. Como a instrução nem sempre é seguida (22/12), o verificador também estende essa
+  espera (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`) até 10 min antes do timeout da retomada.
   A primeira ação do subagente é `execucao.py retomada <slug> --especialista … --modelo …
   --sessao …`, a prova de que a instrução chegou. Se a sessão termina "ok" sem esse
   registro para alguma execução listada, o verificador avisa "NÃO encaminhou" e tenta de

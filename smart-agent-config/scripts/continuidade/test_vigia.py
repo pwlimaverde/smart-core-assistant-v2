@@ -321,6 +321,22 @@ class VigiarExecucoes(BaseComDiretorio):
         self.vigiar(estado)
         self.assertEqual(len(self.sinais), 2)
 
+    def test_coberta_vira_aviso_quando_a_retomada_acaba_sem_mexer_nela(self):
+        self.gravar("parada", "em_andamento", 45)
+        estado = vigia.ler_estado()
+        canais = iter(["coberta", "coberta", "avisado"])
+        chamadas: list[str] = []
+
+        def sinalizar(execucao: dict, texto: str) -> str:
+            chamadas.append(next(canais))
+            return chamadas[-1]
+
+        self.sinalizar = sinalizar
+        for _ in range(4):
+            self.vigiar(estado)
+        self.assertEqual(chamadas, ["coberta", "coberta", "avisado"])
+        self.assertEqual([e["canal"] for e in self.eventos()], ["coberta", "avisado"])
+
     def test_transcript_do_subagente_recente_conta_como_progresso(self):
         self.gravar("aguardando-ci", "em_andamento", 90, subagente={"id": "abc123"})
         transcript = self.dir_proj / "-projeto" / "sessao-x" / "subagents" / "agent-abc123.jsonl"
