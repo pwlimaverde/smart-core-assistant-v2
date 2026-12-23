@@ -44,6 +44,9 @@ python3 $X grupo <slug> <grupo> --especialista "<tipo>" --modelo <modelo>   # en
 python3 $X retomada <slug> --especialista "<tipo>" --modelo <modelo> --sessao <id>   # 1ª ação do subagente reaberto
 ```
 
+- **Um slug por branch.** Plano com fatias em branches separadas: um `iniciar` por fatia
+  (`<plano>-f1`, `<plano>-f2`…) e o mesmo `grupo` em todas. Um registro só para o plano
+  inteiro fica preso na primeira fatia e esconde o andamento das outras.
 - Grave o passo **logo depois de concluí-lo e antes de começar o próximo**.
 - Numa retomada (mensagem `[continuidade]`, sessão nova, subagente novo): rode
   `pendentes` e `verificar <slug>` e continue do `proximo_passo`. **Nunca** refaça

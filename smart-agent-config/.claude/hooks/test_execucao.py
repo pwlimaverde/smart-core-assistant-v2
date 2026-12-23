@@ -121,6 +121,20 @@ class Passos(ComDiretorio):
         self.assertNotIn("`b`", texto)
         self.assertIn("execucao.py verificar", texto)
 
+    def test_em_andamento_vem_primeiro_e_nunca_e_cortada(self):
+        # Caso de 23/12: 50 esperando o dono e a execução em curso, no fim do alfabeto, sumia.
+        for i in range(8):
+            espera, _ = e.iniciar(f"a{i}", "p", f"feature/a{i}")
+            e.gravar(e.aplicar_passo(espera, "relatorio"))
+        e.iniciar("z-em-curso", "p", "feature/z")
+        curto = e.resumo_pendentes(limite=5)
+        self.assertLess(curto.index("`z-em-curso`"), curto.index("8 aguardando o dono"))
+        self.assertIn("e mais 4", curto)
+        self.assertIn("`z-em-curso`", e.resumo_pendentes(limite=0))
+        completo = e.resumo_pendentes(limite=None)
+        self.assertNotIn("e mais", completo)
+        self.assertTrue(all(f"`a{i}`" in completo for i in range(8)))
+
     def test_sem_pendentes_texto_vazio(self):
         self.assertEqual(e.resumo_pendentes(), "")
 

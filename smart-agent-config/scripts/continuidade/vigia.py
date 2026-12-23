@@ -18,8 +18,10 @@ termina em segundos. Três frentes:
    continuidade (`continuidade.avisar`: entra na próxima mensagem/`SessionStart` das
    sessões do projeto, no log dela e no journal). **Não** há retomada aqui: quem reabre
    conversa é só o `roteador-continuidade` (duas escritas no mesmo transcript perdem
-   mensagens). Progresso = o mais recente entre `atualizado_em` e a última escrita nos
-   transcripts da sessão e do subagente registrados na execução.
+   mensagens). Progresso = o mais recente entre `atualizado_em`, a última escrita nos
+   transcripts da sessão e do subagente registrados na execução e a dos transcripts de
+   quem a conduz (`_condutores_ativos`): quase nenhuma execução registra esses ids, e a
+   retomada automática conduz por outra sessão.
 
 Instalado por `instalar-vigia-vps.sh` em `/usr/local/lib/smartcore-vigia/vigia.py`.
 Pausa: `touch /var/lib/smartcore-vigia/pausado` (registra, mas não reinicia nada).
@@ -341,12 +343,78 @@ def ultima_atividade(execucao: dict, dir_projetos: Path = DIR_PROJETOS) -> datet
     return max(validas) if validas else None
 
 
-def execucao_parada(execucao: dict, momento: datetime, dir_projetos: Path = DIR_PROJETOS) -> datetime | None:
-    """Devolve a última atividade se a execução está `em_andamento` e parada; senão None."""
+def _conduz(transcript: Path, slugs: set[str]) -> bool:
+    """O dono deste transcript gravou passo de alguma destas execuções?
+
+    Só vale comando de terminal com `iniciar`/`passo`/`retomada` e o slug: quem apenas
+    cita a execução (coordenador, auditoria, `verificar`) não a faz andar.
+    """
+    nome = rf"(?:{'|'.join(re.escape(s) for s in sorted(slugs))})(?![\w-])"
+    verbo = r"(?<![\w-])(?:iniciar|passo|retomada)\s+[\"']?"
+    citado = re.compile(rf"(?<![\w-]){nome}")
+    direto = re.compile(verbo + nome)
+    # Por variável: `for s in a b; do … passo "$s"` ou `S=a; … passo $S`.
+    por_variavel = re.compile(verbo + r"\$")
+    atribuido = re.compile(rf"(?:\bfor\s+\w+\s+in\s(?:[^;\n]*[\s\"'])?|\b\w+=[\"']?){nome}")
+    try:
+        with transcript.open(encoding="utf-8", errors="replace") as arq:
+            for linha in arq:
+                if '"tool_use"' not in linha or not citado.search(linha):
+                    continue
+                try:
+                    conteudo = json.loads(linha)["message"]["content"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                for bloco in conteudo if isinstance(conteudo, list) else []:
+                    if not isinstance(bloco, dict) or bloco.get("type") != "tool_use":
+                        continue
+                    entrada = bloco.get("input")
+                    comando = entrada.get("command") if isinstance(entrada, dict) else None
+                    if not isinstance(comando, str) or "execucao" not in comando:
+                        continue
+                    if direto.search(comando) or (por_variavel.search(comando) and atribuido.search(comando)):
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+def _condutores_ativos(slugs: set[str], desde: datetime, dir_projetos: Path) -> datetime | None:
+    """Última escrita de um transcript, mexido depois de `desde`, que conduz os `slugs`.
+
+    Do mais novo para o mais antigo: o primeiro que conduz já é a resposta, e só são
+    lidos arquivos recentes (o ciclo segue em segundos).
+    """
+    recentes = []
+    for modelo in ("*/*.jsonl", "*/*/subagents/agent-*.jsonl"):
+        for caminho in dir_projetos.glob(modelo):
+            quando = _mtime(caminho)
+            if quando and quando > desde:
+                recentes.append((quando, caminho))
+    for quando, caminho in sorted(recentes, reverse=True):
+        if _conduz(caminho, slugs):
+            return quando
+    return None
+
+
+def execucao_parada(
+    execucao: dict,
+    momento: datetime,
+    dir_projetos: Path = DIR_PROJETOS,
+    slugs: set[str] | None = None,
+) -> datetime | None:
+    """Devolve a última atividade se a execução está `em_andamento` e parada; senão None.
+
+    `slugs`: a execução e as que dividem a branch com ela (um pipeline só).
+    """
     if execucao.get("situacao") != "em_andamento":
         return None  # aguardando_dono, concluido e bloqueado esperam o dono, não o vigia
     ultima = ultima_atividade(execucao, dir_projetos)
-    if ultima is None or momento - ultima <= timedelta(minutes=PARADA_MIN):
+    limite = momento - timedelta(minutes=PARADA_MIN)
+    if ultima is None or ultima >= limite:
+        return None
+    # Só procura quem conduz quando o resto diz "parada": é a parte que lê transcripts.
+    if slugs and _condutores_ativos(slugs, limite, dir_projetos):
         return None
     return ultima
 
@@ -373,6 +441,13 @@ def sinalizar_pela_continuidade(execucao: dict, texto: str) -> str:
         sessao = estado["sessoes"].get(sid) if sid else None
         if sessao and sessao.get("situacao") in ("limite", "retomando"):
             return "coberta"
+        # Sem sessão gravada (o comum), quem decide se a execução entra na retomada de
+        # uma sessão parada por limite é a própria continuidade.
+        for outra in estado["sessoes"].values() if not sid else ():
+            if outra.get("situacao") in ("limite", "retomando") and any(
+                e.get("slug") == execucao.get("slug") for e in mod.execucoes_para_retomar(outra)
+            ):
+                return "coberta"
         cwd = (sessao or {}).get("cwd_projeto") or (sessao or {}).get("cwd") or str(RAIZ)
         mod.avisar(estado, mod.carregar_config(), cwd, texto)
     return "avisado"
@@ -390,13 +465,20 @@ def vigiar_execucoes(
     pasta = dir_execucao or DIR_EXECUCAO
     resumo: list[str] = []
     vistos: set[str] = set()
+    execucoes: list[tuple[str, dict]] = []
+    por_branch: dict[str, set[str]] = {}
     for caminho in sorted(pasta.glob("*.json")):
         try:
             execucao = json.loads(caminho.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         slug = str(execucao.get("slug") or caminho.stem)
-        ultima = execucao_parada(execucao, momento, dir_projetos or DIR_PROJETOS)
+        execucoes.append((slug, execucao))
+        if execucao.get("situacao") == "em_andamento" and execucao.get("branch"):
+            por_branch.setdefault(execucao["branch"], set()).add(slug)
+    for slug, execucao in execucoes:
+        slugs = {slug} | por_branch.get(execucao.get("branch") or "", set())
+        ultima = execucao_parada(execucao, momento, dir_projetos or DIR_PROJETOS, slugs)
         if ultima is None:
             continue
         vistos.add(slug)
@@ -405,7 +487,13 @@ def vigiar_execucoes(
         anterior = estado["execucoes"].get(slug) or {}
         sinalizado = de_iso(anterior.get("sinalizado_em"))
         mesma_parada = anterior.get("ultima_atividade") == iso(ultima)
-        if mesma_parada and sinalizado and momento - sinalizado < timedelta(hours=RELEMBRAR_H):
+        # "coberta" não avisou ninguém: reavalia a cada ciclo, porque a retomada pode
+        # terminar sem mexer na execução e aí o aviso é devido.
+        coberta = mesma_parada and anterior.get("canal") == "coberta"
+        if (
+            mesma_parada and not coberta and sinalizado
+            and momento - sinalizado < timedelta(hours=RELEMBRAR_H)
+        ):
             continue
         texto = (
             f"[vigia] execução `{slug}` sem progresso desde {hora_local(ultima)} ({minutos} min): "
@@ -421,6 +509,8 @@ def vigiar_execucoes(
             canal = sinalizar(execucao, texto)
         except Exception as exc:  # noqa: BLE001 - o aviso não pode derrubar o ciclo
             canal = f"erro:{type(exc).__name__}"
+        if coberta and canal == "coberta":
+            continue  # nada mudou: sem linha nova no log
         estado["execucoes"][slug] = {"ultima_atividade": iso(ultima), "sinalizado_em": iso(momento), "canal": canal}
         registrar(
             "execucao_parada",
@@ -436,8 +526,14 @@ def vigiar_execucoes(
     return resumo
 
 
-def continuidade_atrasada(momento: datetime) -> str | None:
-    """O timer da continuidade pode estar `active` e mesmo assim não rodar: confere a marca."""
+def continuidade_atrasada(momento: datetime, rodar: Rodar = rodar_padrao) -> str | None:
+    """O timer da continuidade pode estar `active` e mesmo assim não rodar: confere a marca.
+
+    A retomada roda dentro do próprio serviço e pode levar horas; nesse tempo ele fica
+    `activating` e a marca não anda. Não é atraso: o `TimeoutStartSec` da unit limita.
+    """
+    if propriedades("roteador-continuidade.service", rodar).get("ActiveState") in ESTADOS_TRANSITORIOS:
+        return None
     mod = _continuidade()
     if mod is None:
         return None
@@ -460,7 +556,7 @@ def ciclo(rodar: Rodar = rodar_padrao, *, seco: bool = False) -> int:
     units = vigiar_unidades(estado, rodar, seco=seco, pausado=pausado)
     containers = vigiar_containers(estado, rodar)
     execucoes = vigiar_execucoes(estado, seco=seco)
-    atraso = continuidade_atrasada(momento)
+    atraso = continuidade_atrasada(momento, rodar)
     if atraso and _avisar_uma_vez_por_hora(estado, "continuidade_atrasada", momento):
         registrar("continuidade_atrasada", ultima_verificacao=atraso)
     estado["ultimo_ciclo"] = iso(momento)

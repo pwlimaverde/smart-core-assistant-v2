@@ -244,15 +244,18 @@ local (systemctl, `docker ps`, leitura de JSON), leva segundos e não chama a AP
   (aparece/normaliza). O vigia **nunca** reinicia nem derruba container, nem de prod nem
   de dev: quem age é o deploy ou o dono.
 - **Execuções ponta a ponta — avisa, não retoma**: `execucao/*.json` em `em_andamento` sem
-  progresso há mais de **30 min** (progresso = o mais recente entre `atualizado_em` e a
-  última escrita nos transcripts da sessão e do subagente registrados) vira aviso pelo
+  progresso há mais de **30 min** (progresso = o mais recente entre `atualizado_em`, a
+  última escrita nos transcripts da sessão e do subagente registrados e a de qualquer
+  transcript que tenha gravado passo da execução, ou de outra na mesma branch, com
+  `iniciar`/`passo`/`retomada`; só citar ou `verificar` não conta) vira aviso pelo
   canal da continuidade (`continuidade.avisar`: próxima mensagem/`SessionStart` das sessões
   do projeto, `log.jsonl` dela e journal). Um aviso por parada, relembrado a cada 6 h.
   Se a sessão da execução já está em `limite`/`retomando`, fica com a continuidade, que
   é o **único retomador** (dois processos escrevendo no mesmo transcript perdem mensagens).
   `aguardando_dono`, `bloqueado` e `concluido` não são vigiados.
 - **Continuidade atrasada**: timer `active` mas `ultima_verificacao` com mais de 20 min
-  vira evento `continuidade_atrasada`.
+  vira evento `continuidade_atrasada`. Com o serviço em `activating` (retomada em curso,
+  que pode levar horas) não há atraso.
 - **Onde ver**: `python3 /usr/local/lib/smartcore-vigia/vigia.py --status` (resumo do último ciclo +
   últimos eventos), `/var/lib/smartcore-vigia/log.jsonl` (eventos, 600, rotação em 1 MB),
   `journalctl -u smartcore-vigia -n 50` e `systemctl list-timers smartcore-vigia.timer`.
@@ -295,7 +298,9 @@ A continuidade reabre a *conversa*; `.claude/hooks/execucao.py` guarda o estado 
   execução `em_andamento` (não `bloqueado`, `aguardando_dono` nem `concluido`) e manda
   reabrir um subagente por execução, ou por `grupo` (`execucao.py grupo <slug> <grupo>
   --especialista … --modelo …`), com o mesmo especialista e modelo, **em primeiro plano**:
-  o `claude -p` da retomada encerra o que ficou em segundo plano quando o turno acaba.
+  o `claude -p` encerra o que ficou em segundo plano 10 min depois do último turno, com
+  código 0. Como a instrução nem sempre é seguida (22/12), o verificador também estende essa
+  espera (`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`) até 10 min antes do timeout da retomada.
   A primeira ação do subagente é `execucao.py retomada <slug> --especialista … --modelo …
   --sessao …`, a prova de que a instrução chegou. Se a sessão termina "ok" sem esse
   registro para alguma execução listada, o verificador avisa "NÃO encaminhou" e tenta de
