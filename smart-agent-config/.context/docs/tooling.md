@@ -163,12 +163,13 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
     O dono acompanha a sessão original, não o fork: a instrução manda o fork abrir
     subagente novo (os da original não são retomáveis de lá) e terminar com o relatório
     final completo. **O relatório não vai por `SendMessage`**: em 16/12 o envio pelo ID
-    foi recusado e em 17/12 o envio pelo nome voltou `success: true` ("in that session's
-    inbox, not yet read"), mas a mensagem nunca apareceu na original. Agora o verificador
+    foi recusado e em 17/12 o envio pelo nome voltou `success: true`, mas a original
+    **reteve** a mensagem: o fork roda em `bypassPermissions`, ela em outro modo, e o Claude
+    Code segura o envio entre modos diferentes até o dono aprovar. O verificador
     guarda a resposta final do fork (`result` do `claude -p`, mascarada, até 5.000
     caracteres) em `estado.json` → `relatorios` (log `relatorio_enfileirado`), e o gancho
     `UserPromptSubmit`/`SessionStart` da sessão original o injeta na próxima mensagem do
-    dono, antes dos avisos, e marca como entregue (`relatorio_entregue`). Se a original
+    dono (se ela ainda não tiver sido acordada, ver abaixo), antes dos avisos, e marca como entregue (`relatorio_entregue`). Se a original
     não tiver mais processo vivo, a próxima sessão aberta no mesmo projeto recebe. Vale
     também para a nova tentativa no lugar de uma sessão nascida de fork (destino =
     `origem`). Reenvio à mão: `continuidade.py --entregar-relatorio <sessão> <arquivo>`;
@@ -176,6 +177,16 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
     para identificação.
     Retorno de subagente, notificação de tarefa e mensagem de outra sessão não
     substituem o "último pedido" registrado.
+  - **A sessão aberta é acordada** ao fim da retomada: o verificador grava
+    `sinais/<sessão>`, e o gancho `FileChanged` com `asyncRewake` (registrado no
+    `.claude/settings.json` do projeto) sai com código 2 e abre um turno que só apresenta o
+    relatório (log `sessao_acordada`). A lista vigiada (`watchPaths`) vem do `SessionStart`
+    e do `CwdChanged`, porque um `cd` a esvazia. O sinal se repete a cada verificação
+    enquanto houver relatório pendente (até 24 h). Não acorda sessão ocupada
+    (`despertar_adiado`), parada por limite ou retomando. Tetos: 4 despertares por hora e
+    3 por relatório; limite nesse turno devolve o relatório à fila (`despertar_falhou`) e
+    **não** abre retomada. Desligar: `{"acordar_sessao": false}` no `config.json`.
+    Sessão aberta antes desta versão só passa a vigiar depois de reaberta ou compactada.
   - **Sessão interativa viva** (`entrypoint` `cli`): primeiro uma carência de 20 min
     para o auto-continue nativo. A notificação `quota_auto_resume_fired` ou o
     transcript andando cancelam a nossa retomada.
@@ -211,7 +222,7 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
 
 **Limites conhecidos**: depende de o host estar ligado (o PC dormindo não retoma, e o
 `StartWhenAvailable` roda no despertar). No fork, a conversa do Remote Control não mostra a
-continuação ao vivo, mas o aviso chega na próxima mensagem com o id da sessão nova. A
+continuação ao vivo; ao fim, a sessão é acordada com o relatório. A
 retomada consome o limite renovado.
 
 ### Vigia dos serviços críticos do VPS

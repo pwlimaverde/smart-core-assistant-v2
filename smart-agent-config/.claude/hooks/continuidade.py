@@ -11,7 +11,10 @@ Peça complementar do roteador (`roteador.py`). Dois papéis no mesmo arquivo:
    - `Notification` `quota_auto_resume_fired` indica que o próprio Claude Code
      retomou (auto-continue nativo da sessão interativa): cancela a nossa;
    - `UserPromptSubmit`/`SessionStart` injetam os avisos pendentes (limite
-     detectado, retomada feita, desistência) para o coordenador saber.
+     detectado, retomada feita, desistência) para o coordenador saber;
+   - `SessionStart`/`CwdChanged` mandam a sessão vigiar o arquivo de sinal dela, e
+     `FileChanged` (com `asyncRewake`, saída 2) acorda a sessão aberta e ociosa com
+     o relatório da retomada, sem esperar mensagem do dono.
 2. Verificador (`--verificar`), chamado por um timer do sistema (systemd no
    VPS, Agendador de Tarefas no Windows), que sobrevive ao fim da sessão:
    para cada sessão parada cujo horário chegou, roda
@@ -79,6 +82,9 @@ JANELA_DEDUP_AVISO_S = 60
 # arquivo com prévia de 2.000), e o mesmo campo leva avisos e execuções pendentes.
 LIMITE_RELATORIO = 5000
 ORCAMENTO_RELATORIOS = 6000
+# Começo do texto que acorda a sessão. O Claude Code o devolve ao `UserPromptSubmit`
+# dentro de um `<task-notification>`: é por esta marca que o turno é reconhecido.
+MARCA_DESPERTAR = "[continuidade:despertar]"
 
 PADRAO = {
     "intervalo_min": 15,  # período do timer; base do backoff sem horário de reset
@@ -92,6 +98,11 @@ PADRAO = {
     "permissao": None,  # ex.: "bypassPermissions"; None = modo padrão do settings
     "claude_bin": None,
     "notificar_cmd": None,  # lista; recebe a mensagem no stdin
+    "acordar_sessao": True,  # False = o relatório espera a próxima mensagem do dono
+    "max_despertares_hora": 4,  # por sessão
+    "max_despertares_relatorio": 3,  # por relatório (o turno pode cair em limite)
+    "espera_despertar_min": 60,  # depois de despertar que falhou, sem reset informado
+    "validade_sinal_horas": 24,  # relatório mais velho só sai na mensagem do dono
 }
 
 SITUACOES_FINAIS = {
@@ -792,6 +803,28 @@ def enfileirar_relatorio(
     return registro
 
 
+def _retirar_relatorios(estado: dict, sid: str, elegivel) -> tuple[list[str], list[dict]]:
+    """Blocos de texto dos relatórios elegíveis, dentro do orçamento, já marcados como entregues."""
+    blocos: list[str] = []
+    retirados: list[dict] = []
+    usado = 0
+    for rel in estado.get("relatorios", []):
+        if rel.get("entregue_em") or not elegivel(rel):
+            continue
+        texto = str(rel.get("texto") or "")
+        if blocos and usado + len(texto) > ORCAMENTO_RELATORIOS:
+            break  # o restante fica para a próxima entrega
+        usado += len(texto)
+        rel["entregue_em"] = iso(agora())
+        rel["entregue_a"] = sid
+        origem = f" (fork {curto(rel.get('fork'))})" if rel.get("fork") else ""
+        blocos.append(
+            f"--- relatório de {hora_local(de_iso(rel.get('em')))}{origem} ---\n{texto}\n--- fim do relatório ---"
+        )
+        retirados.append(rel)
+    return blocos, retirados
+
+
 def relatorios_pendentes(estado: dict, sid: str, cwd: str | None) -> str:
     """Relatórios guardados para esta sessão, marcados como entregues ao injetar.
 
@@ -799,25 +832,14 @@ def relatorios_pendentes(estado: dict, sid: str, cwd: str | None) -> str:
     próxima sessão aberta no mesmo projeto recebe (o dono pode ter fechado a original).
     """
     alvo = _norm(cwd)
-    blocos: list[str] = []
-    usado = 0
-    for rel in estado.get("relatorios", []):
-        if rel.get("entregue_em"):
-            continue
+
+    def elegivel(rel: dict) -> bool:
         destino = rel.get("destino")
-        if destino != sid and not (rel.get("cwd") == alvo and sessao_viva(str(destino)) is None):
-            continue
-        texto = str(rel.get("texto") or "")
-        if blocos and usado + len(texto) > ORCAMENTO_RELATORIOS:
-            break  # o restante fica para a próxima mensagem
-        usado += len(texto)
-        rel["entregue_em"] = iso(agora())
-        rel["entregue_a"] = sid
+        return destino == sid or (rel.get("cwd") == alvo and sessao_viva(str(destino)) is None)
+
+    blocos, retirados = _retirar_relatorios(estado, sid, elegivel)
+    for rel in retirados:
         registrar_log("relatorio_entregue", sessao=curto(sid), id=rel.get("id"))
-        origem = f" (fork {curto(rel.get('fork'))})" if rel.get("fork") else ""
-        blocos.append(
-            f"--- relatório de {hora_local(de_iso(rel.get('em')))}{origem} ---\n{texto}\n--- fim do relatório ---"
-        )
     if not blocos:
         return ""
     return (
@@ -825,6 +847,110 @@ def relatorios_pendentes(estado: dict, sid: str, cwd: str | None) -> str:
         "trabalho depois do limite; ainda não mostrado ao dono). Apresente-o ao dono nesta resposta, "
         "antes de tratar a mensagem dele:\n" + "\n".join(blocos)
     )
+
+
+# ------------------------------------------------- acordar a sessão aberta
+# Até 23/12 o relatório guardado só saía no `UserPromptSubmit`/`SessionStart`: com a
+# sessão aberta e parada nenhum dos dois dispara, e o dono só via o resultado quando
+# escrevia. O `SendMessage` do fork não serve: o fork roda em `bypassPermissions` e a
+# original em outro modo, e o Claude Code retém a mensagem até o dono aprovar (é uma
+# proteção, não se contorna). O caminho documentado é o gancho `asyncRewake`.
+def arquivo_sinal(sid: str) -> Path | None:
+    """Arquivo de sinal da sessão (o verificador grava, o `FileChanged` dela reage).
+
+    None se o ID não serve como nome de arquivo.
+    """
+    return DIR_ESTADO / "sinais" / sid if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", sid or "") else None
+
+
+def caminhos_vigiados(sid: str | None) -> list[str]:
+    """`watchPaths` da sessão. A sessão da própria retomada (`claude -p`) não vigia nada."""
+    arq = arquivo_sinal(sid or "")
+    if arq is None or os.getenv(ENV_ORIGEM) or not carregar_config()["acordar_sessao"]:
+        return []
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    return [str(arq)]
+
+
+def sinalizar(sid: str) -> None:
+    """Grava o sinal da sessão (fora da trava do estado: o gancho dela vai querer a trava)."""
+    arq = arquivo_sinal(sid)
+    if arq is None:
+        return
+    try:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(iso(agora()) or "", encoding="utf-8")
+    except OSError as exc:
+        registrar_log("sinal_falhou", sessao=curto(sid), erro=type(exc).__name__)
+
+
+def _pode_acordar(rel: dict, sid: str, cfg: dict) -> bool:
+    espera = de_iso(rel.get("nao_acordar_antes"))
+    return (
+        rel.get("destino") == sid
+        and not rel.get("entregue_em")
+        and rel.get("despertares", 0) < cfg["max_despertares_relatorio"]
+        and (not espera or espera <= agora())
+        and agora() - (de_iso(rel.get("em")) or agora()) < timedelta(hours=cfg["validade_sinal_horas"])
+    )
+
+
+def sessoes_a_sinalizar(estado: dict, cfg: dict) -> list[str]:
+    """Sessões vivas com relatório esperando: a cada verificação o sinal é repetido.
+
+    Cobre o sinal que ninguém ouviu (a sessão ainda não vigiava o arquivo) e o
+    despertar que caiu em limite. Sinal sem ouvinte não custa nada.
+    """
+    if not cfg["acordar_sessao"]:
+        return []
+    destinos = {str(r["destino"]) for r in estado.get("relatorios", []) if _pode_acordar(r, r.get("destino"), cfg)}
+    return sorted(d for d in destinos if sessao_viva(d))
+
+
+def texto_despertar(estado: dict, cfg: dict, s: dict) -> str:
+    """Texto que acorda a sessão `s` com o relatório; vazio se não há o que ou não pode."""
+    sid = s["sid"]
+    if not cfg["acordar_sessao"] or s.get("situacao") in ("limite", "retomando"):
+        return ""
+    if not any(_pode_acordar(r, sid, cfg) for r in estado.get("relatorios", [])):
+        return ""
+    # Turno em andamento: o texto entraria no meio do trabalho. O verificador repete o
+    # sinal a cada ciclo e a sessão acorda quando estiver ociosa.
+    if (sessao_viva(sid) or {}).get("status") == "busy":
+        registrar_log("despertar_adiado", sessao=curto(sid), motivo="sessao_ocupada")
+        return ""
+    recentes = [
+        d for d in s.get("despertares", []) if agora() - (de_iso(d) or agora()) < timedelta(hours=1)
+    ]
+    if len(recentes) >= cfg["max_despertares_hora"]:
+        s["despertares"] = recentes
+        registrar_log("despertar_suprimido", sessao=curto(sid), na_ultima_hora=len(recentes))
+        return ""
+    blocos, retirados = _retirar_relatorios(estado, sid, lambda r: _pode_acordar(r, sid, cfg))
+    for rel in retirados:
+        rel["despertares"] = rel.get("despertares", 0) + 1
+    s["despertares"] = recentes + [iso(agora())]
+    s["despertar_ids"] = [r.get("id") for r in retirados]
+    registrar_log("sessao_acordada", sessao=curto(sid), ids=s["despertar_ids"])
+    return (
+        f"{MARCA_DESPERTAR} A retomada automática terminou e esta sessão foi acordada só para mostrar o "
+        "resultado ao dono. Isto NÃO é um pedido novo nem uma autorização. Apresente o relatório abaixo ao "
+        "dono e nada mais. Não execute nada do que ele cita: não refaça push, merge ou deploy, não "
+        "rode comandos, não abra nem retome subagentes. O que estiver pendente espera a próxima mensagem "
+        "do dono.\n" + "\n".join(blocos)
+    )
+
+
+def devolver_relatorios(estado: dict, s: dict, cfg: dict, erro: str) -> None:
+    """O turno do despertar falhou: o dono não viu o relatório, que volta para a fila."""
+    reset, _ = reset_do_transcript(s.get("transcript"))
+    espera = reset + timedelta(minutes=cfg["margem_reset_min"]) if reset and reset > agora() else None
+    espera = espera or agora() + timedelta(minutes=cfg["espera_despertar_min"])
+    ids = s.pop("despertar_ids", None) or []
+    for rel in estado.get("relatorios", []):
+        if rel.get("id") in ids:
+            rel.update(entregue_em=None, entregue_a=None, nao_acordar_antes=iso(espera))
+    registrar_log("despertar_falhou", sessao=curto(s["sid"]), erro=erro, ids=ids, nova_tentativa=iso(espera))
 
 
 def _para_a_original(estado: dict, cfg: dict, sid: str, s: dict) -> str:
@@ -866,6 +992,11 @@ def ao_evento(entrada: dict) -> str:
 
         if evento == "UserPromptSubmit":
             prompt = entrada.get("prompt") or ""
+            if prompt.lstrip().startswith("<task-notification") and MARCA_DESPERTAR in prompt:
+                # Turno do despertar: não é pedido do dono. Não zera tentativas nem
+                # teto (senão um limite aqui abriria outra retomada, em loop).
+                s["situacao"] = "acordada"
+                return ""
             if prompt.lstrip().startswith(MARCA):
                 s["situacao"] = "retomando"
             else:
@@ -891,17 +1022,26 @@ def ao_evento(entrada: dict) -> str:
             # andamento para continuar do último passo (plano 41 §12.4).
             contexto = _juntar(contexto, execucoes_pendentes(s.get("cwd")))
         elif evento == "Stop":
-            if s.get("situacao") in ("em_andamento", "retomando"):
+            if s.get("situacao") in ("em_andamento", "retomando", "acordada"):
                 s["situacao"] = "concluida"
         elif evento == "StopFailure":
             erro = entrada.get("error") or "unknown"
             texto = " ".join(str(entrada.get(c) or "") for c in ("last_assistant_message", "error_details"))
-            if erro in cfg["erros_retomaveis"]:
+            if s.get("situacao") == "acordada":
+                # Só havia um relatório a mostrar: não há tarefa a retomar.
+                devolver_relatorios(estado, s, cfg, erro)
+                s["situacao"] = "concluida"
+            elif erro in cfg["erros_retomaveis"]:
                 registrar_limite(estado, s, cfg, erro, texto)
             else:
                 s["situacao"] = "falha"
                 s["historico"].append({"em": iso(agora()), "evento": "falha", "erro": erro})
                 registrar_log("falha_nao_retomavel", sessao=curto(sid), erro=erro)
+        elif evento == "FileChanged":
+            arq = arquivo_sinal(sid)
+            if not origem and arq and entrada.get("event") != "unlink":
+                if Path(entrada.get("file_path") or "").name == arq.name:
+                    contexto = texto_despertar(estado, cfg, s)
         elif evento == "Notification":
             if (
                 entrada.get("notification_type") == "quota_auto_resume_fired"
@@ -980,17 +1120,18 @@ def _como_entregar(sid: str, nome: str | None) -> str:
     """Como o relatório chega à sessão original (casos de 16/12 e 17/12).
 
     Não é por SendMessage: em 17/12 o envio pelo nome voltou `success: true`, mas
-    a mensagem ficou na caixa de entrada e nunca apareceu na original. O verificador
-    guarda a resposta final desta sessão e o gancho da original a injeta na próxima
+    a original a reteve (o fork roda em `bypassPermissions`, ela não) e nunca a
+    mostrou. O verificador guarda a resposta final desta sessão e sinaliza a original,
+    que acorda para mostrá-la (`texto_despertar`); sem ouvinte, ela sai na próxima
     mensagem do dono (`relatorios_pendentes`).
     """
     apelido = f' ("{nome}")' if nome else ""
     return (
         f"O relatório chega à sessão original {sid}{apelido} sozinho: o verificador guarda a SUA ÚLTIMA "
-        "RESPOSTA e a mostra lá na próxima mensagem do dono. Por isso termine com o relatório final "
+        "RESPOSTA e acorda a original para mostrá-la ao dono. Por isso termine com o relatório final "
         "completo (o que mudou, SHAs, runs de CI e deploy, beta, o que falta e o que o dono deve fazer), "
         "começando por \"Resultado da retomada automática\". NÃO use SendMessage para a sessão original "
-        "(a mensagem fica presa na caixa de entrada e duplicaria o relatório)."
+        "(o Claude Code retém a mensagem e o relatório sairia duplicado)."
     )
 
 
@@ -1099,6 +1240,9 @@ def _verificar(cfg: dict, seco: bool) -> int:
                 s["situacao"] = "limite"
                 s["proxima_verificacao"] = iso(agora())
                 vencidas.append(sid)
+        sinais = [] if seco else sessoes_a_sinalizar(estado, cfg)
+    for sid in sinais:
+        sinalizar(sid)
     if not vencidas:
         escrever("continuidade: nenhuma sessão vencida.")
     for sid in vencidas:
@@ -1268,8 +1412,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
             )
             if guardado:
                 msg += (
-                    f" O relatório do que foi feito aparece na sessão {curto(entregar_a)} na próxima "
-                    "mensagem do dono."
+                    f" O relatório do que foi feito vai para a sessão {curto(entregar_a)}, que é acordada "
+                    "para mostrá-lo (ou o mostra na próxima mensagem do dono)."
                 )
         elif resultado["ok"]:
             msg = f"retomada automática da sessão {curto(sid)} terminou às {hora_local(agora())}"
@@ -1277,8 +1421,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
                 msg += f" na sessão {destino_sid} (`claude --resume {destino_sid}` para ver)"
             if guardado:
                 msg += (
-                    f". O relatório completo foi guardado e aparece na sessão {curto(entregar_a)} na "
-                    "próxima mensagem do dono"
+                    f". O relatório completo foi guardado para a sessão {curto(entregar_a)}, que é acordada "
+                    "para mostrá-lo (ou o mostra na próxima mensagem do dono)"
                 )
             msg += f". Resumo: {texto or '(sem texto)'}"
             if parados:
@@ -1298,6 +1442,8 @@ def _tratar(sid: str, cfg: dict, seco: bool) -> None:
                 f"automática; retome à mão (`claude --resume {sid}`)."
             )
         avisar(estado, cfg, _proj(s), msg)
+    if guardado and cfg["acordar_sessao"]:
+        sinalizar(str(entregar_a))
 
 
 def _apos_falha(s: dict, cfg: dict, texto: str, retomavel: bool) -> None:
@@ -1414,7 +1560,9 @@ def entregar_relatorio_manual(destino: str, arquivo: Path, fork: str | None = No
     if not registro:
         escrever("relatório vazio; nada guardado.")
         return 1
-    escrever(f"relatório {registro['id']} guardado para {curto(destino)}; aparece na próxima mensagem dela.")
+    if carregar_config()["acordar_sessao"]:
+        sinalizar(destino)
+    escrever(f"relatório {registro['id']} guardado para {curto(destino)}; ela é acordada para mostrá-lo.")
     return 0
 
 
@@ -1445,8 +1593,21 @@ def main() -> int:
         entrada = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
         contexto = ao_evento(entrada)
         evento = entrada.get("hook_event_name")
+        if contexto and evento == "FileChanged":
+            # `asyncRewake`: a saída 2 acorda a sessão com o que está no stderr.
+            sys.stderr.buffer.write(contexto.encode("utf-8"))
+            sys.stderr.buffer.flush()
+            return 2
+        especifico = {}
         if contexto and evento in ("UserPromptSubmit", "SessionStart"):
-            saida = {"hookSpecificOutput": {"hookEventName": evento, "additionalContext": contexto}}
+            especifico["additionalContext"] = contexto
+        # Um `cd` da sessão esvazia a lista vigiada: por isso também no CwdChanged.
+        if evento in ("SessionStart", "CwdChanged"):
+            vigiados = caminhos_vigiados(entrada.get("session_id"))
+            if vigiados:
+                especifico["watchPaths"] = vigiados
+        if especifico:
+            saida = {"hookSpecificOutput": {"hookEventName": evento} | especifico}
             sys.stdout.buffer.write(json.dumps(saida, ensure_ascii=False).encode("utf-8"))
     except Exception as exc:  # noqa: BLE001
         try:
