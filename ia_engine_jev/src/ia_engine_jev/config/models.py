@@ -29,6 +29,7 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
     ("groq", "groq"),
     ("google", "google_genai"),
     ("gemini", "google_genai"),
+    ("maritaca", "maritaca"),
 )
 _SLUG_PADRAO = "openai"
 
@@ -122,6 +123,9 @@ class RuntimeConfig(BaseModel):
     # Reserva da transcrição (CoreSetting `TRANSCRICAO_OPENAI_RESERVA_API_KEY`).
     # Vazia = sem reserva: usá-la gera cobrança, então só vale se cadastrada.
     openai_fallback_api_key: str = Field(default="", repr=False)
+    # Chave da PLATAFORMA na Maritaca (CoreSetting `MARITACA_API_KEY`), sem
+    # override por tenant. Vazia = o provedor recusa a chamada antes da rede.
+    maritaca_api_key: str = Field(default="", repr=False)
 
     # Overrides de prompt (chave ausente => default do código, ver `prompt()`)
     prompts: dict[str, str] = Field(default_factory=dict)
@@ -210,5 +214,7 @@ class RuntimeConfig(BaseModel):
                 return self.groq_api_key
             case "google_genai":
                 return self.google_api_key
+            case "maritaca":
+                return self.maritaca_api_key
             case _:
                 return self.openai_api_key

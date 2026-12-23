@@ -47,7 +47,10 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **O que sai:** o texto da mensagem em digitação, depois da pausa, para o provedor configurado.
   Telefone, documento, número de 5 dígitos ou mais, e-mail e link viram marcadores antes do envio.
   **Nome de pessoa, endereço por extenso e assunto da conversa não são mascarados.**
-- **O que fica:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
+- **Maritaca (opcional):** o DPA dela veda treino e guarda entrada e saída por até 30 dias. Só os
+  modelos com sufixo `-br-sp` têm inferência e logs no Brasil; use-os para dado de cliente. A chave
+  é global (`MARITACA_API_KEY`), cifrada, e vazia deixa o provedor inativo.
+- **O que fica no nosso lado:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
   Redis. O cache é memória do `runtime_api`, com 10 minutos de validade e chave em SHA-256.
 - **Aviso:** no primeiro uso em cada aparelho a pessoa lê que o texto vai à IA antes do primeiro
   envio, e pode desligar ali mesmo.

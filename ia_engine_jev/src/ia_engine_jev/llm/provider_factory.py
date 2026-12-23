@@ -17,6 +17,11 @@ if TYPE_CHECKING:
     from langchain_core.language_models.chat_models import BaseChatModel
 
 
+# API compatível com a da OpenAI (docs.maritaca.ai/pt/api/openai-compatibilidade).
+_MARITACA_PROVIDER = "maritaca"
+_MARITACA_BASE_URL = "https://chat.maritaca.ai/api"
+
+
 # Coerção leve dos `extra_params` (string no proto) para tipos usuais.
 def _coerce(value: str) -> Any:
     low = value.strip().lower()
@@ -32,6 +37,28 @@ def _coerce(value: str) -> Any:
 
 def _extra_params(spec: LlmProviderSpec) -> dict[str, Any]:
     return {key: _coerce(value) for key, value in spec.extra_params if key}
+
+
+def _kwargs_maritaca(spec: LlmProviderSpec) -> dict[str, Any]:
+    """Parâmetros do `ChatOpenAI` para falar com a Maritaca.
+
+    Usa a Responses API: é a que a Maritaca documenta com `max_output_tokens` e
+    saída estruturada; em Chat Completions o LangChain manda
+    `max_completion_tokens`, que ela não documenta.
+    """
+    if not spec.api_key.strip():
+        # Sem a chave, o SDK usaria a `OPENAI_API_KEY` do ambiente e a
+        # entregaria a outro provedor.
+        raise ProviderConfigException("chave da Maritaca não cadastrada")
+    kwargs: dict[str, Any] = {
+        "base_url": _MARITACA_BASE_URL,
+        "use_responses_api": True,
+    }
+    if spec.model.strip().lower().startswith("s5"):
+        # O padrão do S5 é o raciocínio máximo: cobrado como saída e demorado
+        # demais para quem espera a resposta.
+        kwargs["reasoning_effort"] = "none"
+    return kwargs
 
 
 def build_chat_model(spec: LlmProviderSpec) -> BaseChatModel:
@@ -52,9 +79,13 @@ def build_chat_model(spec: LlmProviderSpec) -> BaseChatModel:
     kwargs["temperature"] = spec.temperature
     if spec.api_key:
         kwargs["api_key"] = spec.api_key
+    integracao = provider
+    if provider == _MARITACA_PROVIDER:
+        integracao = "openai"
+        kwargs = {**_kwargs_maritaca(spec), **kwargs}
 
     try:
-        return init_chat_model(model, model_provider=provider, **kwargs)
+        return init_chat_model(model, model_provider=integracao, **kwargs)
     except Exception as exc:
         # Não propaga detalhes do provedor (podem conter fragmentos sensíveis).
         raise ProviderConfigException(

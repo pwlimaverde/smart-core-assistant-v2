@@ -131,3 +131,31 @@ def test_extra_params_ignora_chaves_vazias():
         extra_params=(("", "ignorado"), ("top_p", "0.9")),
     )
     assert _extra_params(spec) == {"top_p": 0.9}
+
+
+# ----------------------------------------------------------------- Maritaca
+def test_maritaca_usa_o_cliente_openai_no_endereco_dela():
+    model = build_chat_model(
+        LlmProviderSpec("maritaca", "S5-br-sp", "chave-falsa", temperature=0.2)
+    )
+    assert type(model).__name__ == "ChatOpenAI"
+    assert model.openai_api_base == "https://chat.maritaca.ai/api"  # type: ignore[attr-defined]
+    assert model.openai_api_key.get_secret_value() == "chave-falsa"  # type: ignore[attr-defined]
+    assert model.use_responses_api is True  # type: ignore[attr-defined]
+    assert model.reasoning_effort == "none"  # type: ignore[attr-defined]
+
+
+def test_maritaca_geracao_anterior_nao_recebe_nivel_de_raciocinio():
+    model = build_chat_model(
+        LlmProviderSpec("maritaca", "sabiazinho-4-br-sp", "chave-falsa")
+    )
+    assert model.reasoning_effort is None  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("chave", ["", "   "])
+def test_maritaca_sem_chave_nao_usa_a_chave_da_openai_do_ambiente(
+    monkeypatch: pytest.MonkeyPatch, chave: str
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    with pytest.raises(ProviderConfigException, match="Maritaca"):
+        build_chat_model(LlmProviderSpec("maritaca", "S5-br-sp", chave))

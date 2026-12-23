@@ -22,6 +22,7 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
 from ia_engine_jev.domain.jev import Dado
 from ia_engine_jev.shared.history import ChatTurnTuple, to_lc_messages
+from ia_engine_jev.shared.saida import texto_da_saida
 
 CHAVE_REGRAS_RESPOSTA = "PROMPT_REGRAS_RESPOSTA_JEV"
 
@@ -161,5 +162,4 @@ async def gerar_texto(
     saida = await (prompt | llm).ainvoke(
         {"chat_history": to_lc_messages(historico), "input": mensagem}
     )
-    conteudo = getattr(saida, "content", saida)
-    return (conteudo if isinstance(conteudo, str) else str(conteudo)).strip()
+    return texto_da_saida(saida).strip()

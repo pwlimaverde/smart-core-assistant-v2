@@ -157,7 +157,7 @@ serviços `data_*`** acessados via **RPC sobre Unix Domain Sockets com FlatBuffe
 - **PostgreSQL + pgvector**: banco unificado com RLS. `tenant_id` obrigatório em todas as tabelas.
 - **Redis Streams**: event bus com consumer groups. Namespace por tenant para cache/presença.
 - **Cloudflare R2 (S3-compatible)**: storage transitório de mídia (TTL curto; cache permanente no cliente). Acesso HTTPS direto, sem MinIO/túnel.
-- **OpenAI / Groq / Ollama**: provedores de LLM abstraídos pelo LangChain no `ia_engine`.
+- **OpenAI / Groq / Google / Ollama / Maritaca**: provedores de LLM abstraídos pelo LangChain no `ia_engine`. A Maritaca (`ChatMaritaca`) usa o cliente da OpenAI no endereço dela, pela Responses API; não transcreve áudio e lê imagem só por OCR, então transcrição e visão ficam em outro provedor.
 
 ## Ambientes e pipeline de entrega
 

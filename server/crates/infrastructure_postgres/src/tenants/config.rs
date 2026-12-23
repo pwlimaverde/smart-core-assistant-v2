@@ -328,6 +328,11 @@ pub async fn resolve_runtime_config(
                 .map(|v| v.trim().to_string())
                 .unwrap_or_default(),
         ),
+        maritaca_api_key: SecretString::from(
+            core.get("MARITACA_API_KEY")
+                .map(|v| v.trim().to_string())
+                .unwrap_or_default(),
+        ),
         prompts,
         // Só o global: a chave do Jev é da plataforma. Ler o JSONB do tenant
         // aqui deixaria um tenant usar outra conta TypeSafe.
