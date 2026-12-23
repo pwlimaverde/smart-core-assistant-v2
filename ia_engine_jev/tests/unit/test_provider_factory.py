@@ -184,12 +184,11 @@ def test_modelo_do_provedor(provider: str, modelo: str, serve: bool):
     assert modelo_do_provedor(provider, modelo) is serve
 
 
-def test_modelo_da_empresa_de_outro_provedor_vale_so_na_reserva():
+def test_modelo_da_empresa_so_vale_no_provedor_dele_e_nao_muda_a_reserva():
     reserva = LlmProviderSpec("google_genai", "gemini-2.5-flash-lite", "g")
     base = LlmProviderSpec("maritaca", "S5-br-sp", "m", reserva=reserva)
-    trocado = _spec(base, "gemini-2.5-flash")
-    assert trocado.model == "S5-br-sp"
-    assert trocado.reserva is not None
-    assert trocado.reserva.model == "gemini-2.5-flash"
+    assert _spec(base, "gemini-2.5-flash") is base
     assert _spec(base, "") is base
+    trocado = _spec(base, "sabiazinho-4-br-sp")
+    assert (trocado.model, trocado.reserva) == ("sabiazinho-4-br-sp", reserva)
     assert _spec(reserva, "gemini-2.5-flash").model == "gemini-2.5-flash"
