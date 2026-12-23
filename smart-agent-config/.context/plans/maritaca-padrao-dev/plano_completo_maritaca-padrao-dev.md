@@ -3,6 +3,10 @@
 Slug: `maritaca-padrao-dev` · revisão 1 em 2026-12-23 · base: `dev` em `95919afc` · branch `feature/maritaca-provedor`.
 Referências externas: `.context/plans/maritaca-padrao-dev/info_aux_maritaca-padrao-dev.md`.
 
+> **Estado em 2026-12-23:** F1 a F6 concluídas na dev (`v0.2.5-beta.60` e `v0.2.5-beta.61`). Padrão de texto e reserva gravados e conferidos na configuração publicada.
+> **Medido:** RPC `Responder` inteira pelo motor Jev em 3,1 s na primeira chamada depois do deploy (leitura 0,27 s, redação 0,64 s, conferência 0,18 s), com uma saudação sintética. Reserva em 0,8 s, com o principal inacessível de propósito.
+> **Não medido:** qualidade das respostas em conversa real, escalada, latência em horário de pico e a sugestão de escrita (plano 46, F8).
+
 ## 1. Pedido
 
 1. Maritaca como provedor selecionável, com o Jev mantido.

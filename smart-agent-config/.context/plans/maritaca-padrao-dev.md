@@ -5,7 +5,7 @@ planSlug: maritaca-padrao-dev
 description: "Maritaca como provedor selecionável e padrão de texto da dev, com reserva automática em outro provedor, Jev mantido e mídia no Google e na Groq."
 summary: "F1 provedor, F2 reserva automática, F3 modelo por empresa, F4 entrega, F5 configuração da dev, F6 validação."
 status: filled
-progress: 60
+progress: 100
 generated: "2026-12-23"
 scaffoldVersion: "2.0.0"
 agents:
@@ -28,12 +28,12 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "ai-specialist"
-    status: "in_progress"
+    status: "completed"
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "code-reviewer"
-    status: "pending"
+    status: "completed"
 lastUpdated: "2026-12-23T04:00:00.000Z"
 ---
 
