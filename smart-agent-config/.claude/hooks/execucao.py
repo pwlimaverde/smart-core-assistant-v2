@@ -295,10 +295,12 @@ def aplicar_passo(estado: dict, passo: str, **campos) -> dict:
             estado["runs"][chave] = campos[f"run_{chave}"]
     if campos.get("review_sha"):
         estado["review"] = {"sha": campos["review_sha"], "achados_abertos": campos.get("achados_abertos", 0)}
-    for texto in campos.get("pendencias") or []:
-        estado["pendencias"].append(mascarar(texto)[:300])
+    # Limpa antes de anotar: juntas, as duas opções trocam as pendências antigas
+    # pelas novas. Ao contrário, a nova sumia sem aviso.
     if campos.get("limpar_pendencias"):
         estado["pendencias"] = []
+    for texto in campos.get("pendencias") or []:
+        estado["pendencias"].append(mascarar(texto)[:300])
     if campos.get("tentativa_ci"):
         estado["tentativas_ci"] = int(estado.get("tentativas_ci") or 0) + 1
         if estado["tentativas_ci"] > MAX_TENTATIVAS_CI:
