@@ -189,13 +189,12 @@ def _spec(base: LlmProviderSpec, modelo: str) -> LlmProviderSpec:
     """Modelo próprio da empresa, só no provedor que o oferece.
 
     A empresa escolhe o nome do modelo, não o provedor: um `gemini-*` guardado
-    na configuração não pode ir à Maritaca, mas continua valendo na reserva.
+    na configuração não pode ir à Maritaca. A reserva fica com o modelo dela, que
+    é escolhido para ter cota separada da leitura de mídia.
     """
-    if not modelo.strip():
+    if not modelo.strip() or not modelo_do_provedor(base.provider, modelo):
         return base
-    reserva = _spec(base.reserva, modelo) if base.reserva else None
-    nome = modelo if modelo_do_provedor(base.provider, modelo) else base.model
-    return replace(base, model=nome, reserva=reserva)
+    return replace(base, model=modelo)
 
 
 def _trechos_avaliaveis(p: ResponderJevParameters, plano: Plano) -> list[Trecho]:
