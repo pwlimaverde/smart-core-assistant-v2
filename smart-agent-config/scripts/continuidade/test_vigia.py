@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 # A continuidade lê o diretório de estado na importação: aponta para um temporário
 # antes de qualquer import, para o teste nunca tocar no ~/.claude real.
@@ -338,6 +339,54 @@ class VigiarExecucoes(BaseComDiretorio):
         self.vigiar(vigia.ler_estado())
         self.assertEqual([s for s, _ in self.sinais], ["parada"])
 
+    def transcript(self, nome: str, comando: str, minutos_atras: int = 0, ferramenta: str = "tool_use") -> None:
+        """Transcript com um comando de terminal (ou um texto, se `ferramenta` for "text")."""
+        bloco = {"type": ferramenta, "name": "Bash", "input": {"command": comando}, "text": comando}
+        caminho = self.dir_proj / "-projeto" / nome
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        linha = {"type": "assistant", "message": {"content": [bloco]}}
+        caminho.write_text("não é json\n" + json.dumps(linha) + "\n", encoding="utf-8")
+        quando = (vigia.agora() - timedelta(minutes=minutos_atras)).timestamp()
+        os.utime(caminho, (quando, quando))
+
+    def test_condutor_ativo_sem_id_registrado_conta_como_progresso(self):
+        # Caso real (22/12): a retomada conduzia por outra sessão, sem id na execução.
+        self.gravar("sugestao", "em_andamento", 45)
+        self.transcript("fork/subagents/agent-z9.jsonl", "X=.claude/hooks/execucao.py; python3 $X passo sugestao push")
+        self.vigiar(vigia.ler_estado())
+        self.assertEqual(self.sinais, [])
+
+    def test_condutor_em_laco_conta_como_progresso(self):
+        for slug in ("fatia-a", "fatia-b", "fatia-c"):
+            self.gravar(slug, "em_andamento", 45)
+        self.transcript("s.jsonl", 'for s in fatia-a fatia-b; do python3 execucao.py passo "$s" merge; done')
+        self.transcript("t.jsonl", "S=fatia-c; python3 execucao.py passo $S merge")
+        self.vigiar(vigia.ler_estado())
+        self.assertEqual(self.sinais, [])
+
+    def test_condutor_que_parou_nao_esconde_a_parada(self):
+        self.gravar("parada", "em_andamento", 90)
+        self.transcript("s/subagents/agent-a.jsonl", "python3 execucao.py passo parada push", minutos_atras=60)
+        self.vigiar(vigia.ler_estado())
+        self.assertEqual([s for s, _ in self.sinais], ["parada"])
+
+    def test_quem_so_cita_a_execucao_nao_esconde_a_parada(self):
+        self.gravar("parada", "em_andamento", 45)
+        self.transcript("a.jsonl", "python3 execucao.py verificar parada")
+        self.transcript("b.jsonl", "python3 execucao.py passo parada-outra push")
+        self.transcript("d.jsonl", 'python3 execucao.py passo "$s" push  # parada')
+        self.transcript("c.jsonl", "rode execucao.py passo parada push", ferramenta="text")
+        self.vigiar(vigia.ler_estado())
+        self.assertEqual([s for s, _ in self.sinais], ["parada"])
+
+    def test_execucoes_da_mesma_branch_dividem_o_condutor(self):
+        self.gravar("provedor", "em_andamento", 45, branch="feature/maritaca")
+        self.gravar("padrao", "em_andamento", 45, branch="feature/maritaca")
+        self.gravar("alheia", "em_andamento", 45)
+        self.transcript("s/subagents/agent-a.jsonl", "python3 execucao.py passo padrao push")
+        self.vigiar(vigia.ler_estado())
+        self.assertEqual([s for s, _ in self.sinais], ["alheia"])
+
     def test_execucao_que_voltou_a_andar_sai_do_estado(self):
         self.gravar("parada", "em_andamento", 45)
         estado = vigia.ler_estado()
@@ -381,6 +430,14 @@ class CanalDaContinuidade(BaseComDiretorio):
         self.assertEqual(canal, "coberta")
         self.assertEqual(self.cont.ler_estado()["avisos"], [])
 
+    def test_execucao_sem_sessao_fica_com_a_retomada_que_a_cobre(self):
+        with self.cont.estado_travado() as estado:
+            estado["sessoes"]["sess-3"] = {"sid": "sess-3", "situacao": "limite", "historico": []}
+        with mock.patch.object(self.cont, "execucoes_para_retomar", return_value=[{"slug": "x"}]):
+            coberta = vigia.sinalizar_pela_continuidade({"slug": "x", "session_id": None}, "[vigia] teste")
+            outra = vigia.sinalizar_pela_continuidade({"slug": "y", "session_id": None}, "[vigia] teste")
+        self.assertEqual((coberta, outra), ("coberta", "avisado"))
+
     def test_aviso_usa_a_pasta_da_sessao_registrada(self):
         with self.cont.estado_travado() as estado:
             estado["sessoes"]["sess-2"] = {
@@ -388,6 +445,22 @@ class CanalDaContinuidade(BaseComDiretorio):
             }
         vigia.sinalizar_pela_continuidade({"slug": "x", "session_id": "sess-2"}, "[vigia] teste")
         self.assertEqual(self.cont.ler_estado()["avisos"][-1]["cwd"], self.cont._norm("/tmp/projeto"))
+
+
+class ContinuidadeAtrasada(BaseComDiretorio):
+    def atraso(self, ativo: str) -> str | None:
+        units = saudaveis()
+        units["roteador-continuidade.service"]["ActiveState"] = ativo
+        falsa = mock.Mock()
+        falsa.ler_estado.return_value = {"ultima_verificacao": vigia.iso(vigia.agora() - timedelta(minutes=90))}
+        with mock.patch.object(vigia, "_continuidade", return_value=falsa):
+            return vigia.continuidade_atrasada(vigia.agora(), FalsoSistema(units))
+
+    def test_retomada_em_curso_nao_e_atraso(self):
+        self.assertIsNone(self.atraso("activating"))
+
+    def test_servico_parado_com_marca_velha_e_atraso(self):
+        self.assertIsNotNone(self.atraso("inactive"))
 
 
 class Ciclo(BaseComDiretorio):
