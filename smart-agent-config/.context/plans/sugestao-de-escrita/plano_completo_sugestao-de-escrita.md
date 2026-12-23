@@ -311,6 +311,8 @@ O cenário de dez vezes passa do teto de uma empresa só; vale para a soma de v�
 
 ### Opção Maritaca (2026-12-23)
 
+> Atualização: o plano 48 torna a Maritaca o padrão de texto da dev. Com isso a sugestão a herda quando for ligada, sem preencher as chaves próprias.
+
 O dono escolheu a Maritaca como provedor. Ela passou a ser selecionável, mas **o padrão não mudou**: só vale depois de cadastrar `MARITACA_API_KEY` e escolher `ChatMaritaca`. Modelo indicado: `S5-br-sp`, com raciocínio desligado pelo código. Mesmas premissas da tabela acima; preços oficiais em reais (docs.maritaca.ai/pt/precos).
 
 | Cenário | Pedidos/mês | `S5` | `S5-br-sp` | `sabiazinho-4-br-sp` |

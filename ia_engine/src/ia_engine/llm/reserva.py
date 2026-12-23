@@ -1,0 +1,100 @@
+"""Reserva automática do provedor de chat.
+
+O principal tem um prazo curto e uma tentativa; se falhar, a mesma conversa vai
+ao provedor de reserva. A reserva é um `BaseChatModel` como outro qualquer, então
+nenhuma feature precisa saber que ela existe.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForLLMRun,
+    CallbackManagerForLLMRun,
+)
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable, RunnableLambda
+from loguru import logger
+
+from ia_engine.llm.falha_provedor import status_http
+from ia_engine.telemetry import contar_reserva_llm
+
+# O worker espera 8 s pela resposta inteira: o principal precisa desistir com
+# tempo de a reserva responder.
+PRAZO_DO_PRINCIPAL_S = 4.0
+
+
+class ChatComReserva(BaseChatModel):
+    """Chama `principal`; em qualquer falha dele, `reserva`."""
+
+    principal: BaseChatModel
+    reserva: BaseChatModel
+    nome_principal: str
+    nome_reserva: str
+    prazo_s: float = PRAZO_DO_PRINCIPAL_S
+
+    @property
+    def _llm_type(self) -> str:
+        return "chat_com_reserva"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        raise NotImplementedError("o motor só usa a chamada assíncrona")
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        try:
+            async with asyncio.timeout(self.prazo_s):
+                mensagem = await self.principal.ainvoke(messages, stop=stop, **kwargs)
+        except Exception as exc:  # noqa: BLE001 — a reserva responde
+            self._avisar(exc)
+            mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
+        return ChatResult(generations=[ChatGeneration(message=mensagem)])
+
+    def with_structured_output(
+        self, schema: Any, *, include_raw: bool = False, **kwargs: Any
+    ) -> Runnable[Any, Any]:
+        """Cada provedor monta o schema do jeito dele; saída fora do schema
+        também aciona a reserva."""
+        principal = self.principal.with_structured_output(
+            schema, include_raw=include_raw, **kwargs
+        )
+        reserva = self.reserva.with_structured_output(
+            schema, include_raw=include_raw, **kwargs
+        )
+
+        async def chamar(entrada: Any) -> Any:
+            try:
+                async with asyncio.timeout(self.prazo_s):
+                    return await principal.ainvoke(entrada)
+            except Exception as exc:  # noqa: BLE001 — a reserva responde
+                self._avisar(exc)
+                return await reserva.ainvoke(entrada)
+
+        return RunnableLambda(chamar)
+
+    def _avisar(self, exc: Exception) -> None:
+        # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
+        erro = type(exc).__name__
+        contar_reserva_llm(self.nome_principal, self.nome_reserva)
+        logger.warning(
+            "provedor de LLM falhou; usando a reserva",
+            provider=self.nome_principal,
+            reserva=self.nome_reserva,
+            error_code=erro,
+            http_status=status_http(exc),
+        )

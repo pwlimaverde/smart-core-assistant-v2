@@ -50,6 +50,9 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **Maritaca (opcional):** o DPA dela veda treino e guarda entrada e saída por até 30 dias. Só os
   modelos com sufixo `-br-sp` têm inferência e logs no Brasil; use-os para dado de cliente. A chave
   é global (`MARITACA_API_KEY`), cifrada, e vazia deixa o provedor inativo.
+- **Reserva do robô:** com `LLM_RESERVA_CLASS` preenchida, a conversa vai a um segundo provedor quando o
+  primeiro falha. Na cota gratuita do Google o conteúdo pode ser usado para melhorar os produtos dele.
+  O texto da sugestão de escrita nunca vai à reserva.
 - **O que fica no nosso lado:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
   Redis. O cache é memória do `runtime_api`, com 10 minutos de validade e chave em SHA-256.
 - **Aviso:** no primeiro uso em cada aparelho a pessoa lê que o texto vai à IA antes do primeiro

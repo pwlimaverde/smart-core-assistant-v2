@@ -80,6 +80,10 @@ pub struct RuntimeConfig {
     /// Chave da PLATAFORMA na Maritaca (CoreSetting `MARITACA_API_KEY`). Só
     /// global e vazia por padrão: sem ela o provedor fica inativo.
     pub maritaca_api_key: SecretString,
+    /// Provedor de reserva do texto (CoreSettings `LLM_RESERVA_CLASS` e
+    /// `LLM_RESERVA_MODEL`): assume quando o da empresa falha. Vazios = sem.
+    pub llm_reserva_class: String,
+    pub llm_reserva_model: String,
     /// Overrides de prompt de sistema resolvidos pela mesma cascata
     /// (`tenants_tenantconfig.prompts` > CoreSetting `PROMPT_*`).
     ///
@@ -336,6 +340,8 @@ mod tests {
             prompts: std::collections::HashMap::new(),
             openai_fallback_api_key: SecretString::from(String::new()),
             maritaca_api_key: SecretString::from(String::new()),
+            llm_reserva_class: String::new(),
+            llm_reserva_model: String::new(),
             typesafe_api_key: SecretString::from(String::new()),
             jev_modelo: "jev-1.13.0".to_string(),
             motor_analise: "llm".to_string(),

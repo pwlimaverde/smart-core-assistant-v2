@@ -167,6 +167,8 @@ async fn prewarm_publica_config_do_tenant_ativo() {
         "openai_api_key",
         "openai_fallback_api_key",
         "maritaca_api_key",
+        "llm_reserva_class",
+        "llm_reserva_model",
         "prompts",
     ] {
         assert!(

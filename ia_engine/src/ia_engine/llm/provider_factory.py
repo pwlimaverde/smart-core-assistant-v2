@@ -10,9 +10,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from langchain.chat_models import init_chat_model
+from loguru import logger
 
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.reserva import ChatComReserva
+from ia_engine.telemetry import contar_reserva_llm
 
 if TYPE_CHECKING:
     from langchain_core.language_models.chat_models import BaseChatModel
@@ -20,6 +23,7 @@ if TYPE_CHECKING:
 
 # API compatível com a da OpenAI (docs.maritaca.ai/pt/api/openai-compatibilidade).
 _MARITACA_PROVIDER = "maritaca"
+_GOOGLE_PROVIDER = "google_genai"
 _MARITACA_BASE_URL = "https://chat.maritaca.ai/api"
 
 
@@ -90,13 +94,64 @@ def _kwargs_maritaca(spec: LlmProviderSpec) -> dict[str, Any]:
     return kwargs
 
 
+def _uma_tentativa(spec: LlmProviderSpec) -> LlmProviderSpec:
+    """Sem repetição dentro do SDK: ela consumiria o prazo do worker.
+
+    O valor que desliga a repetição é `1` no Google, porque `0` volta ao padrão
+    dele, e `0` nos demais.
+    """
+    tentativas = "1" if spec.provider == _GOOGLE_PROVIDER else "0"
+    return replace(
+        spec,
+        reserva=None,
+        extra_params=(*spec.extra_params, ("max_retries", tentativas)),
+    )
+
+
+def _com_reserva(spec: LlmProviderSpec, reserva: LlmProviderSpec) -> BaseChatModel:
+    """Principal com a reserva pronta para assumir."""
+    try:
+        segundo = build_chat_model(_uma_tentativa(reserva))
+    except ProviderConfigException as exc:
+        # Reserva mal configurada não pode derrubar o principal.
+        logger.warning(
+            "reserva do LLM mal configurada; seguindo sem ela",
+            reserva=reserva.provider,
+            motivo=str(exc),
+        )
+        return build_chat_model(replace(spec, reserva=None))
+    try:
+        primeiro = build_chat_model(_uma_tentativa(spec))
+    except ProviderConfigException as exc:
+        # Chave ou modelo ausente no principal: a conversa segue na reserva.
+        logger.warning(
+            "provedor de LLM mal configurado; usando a reserva",
+            provider=spec.provider,
+            reserva=reserva.provider,
+            motivo=str(exc),
+        )
+        contar_reserva_llm(spec.provider, reserva.provider)
+        return segundo
+    return ChatComReserva(
+        principal=primeiro,
+        reserva=segundo,
+        nome_principal=spec.provider,
+        nome_reserva=reserva.provider,
+    )
+
+
 def build_chat_model(spec: LlmProviderSpec) -> BaseChatModel:
     """Instancia o chat model do provedor informado no request.
+
+    Com `spec.reserva`, devolve um modelo que troca de provedor quando o
+    principal falha.
 
     Raises:
         ProviderConfigException: `provider`/`model` vazios ou falha na
             inicialização (mensagem sanitizada, sem detalhes do provedor).
     """
+    if spec.reserva is not None:
+        return _com_reserva(spec, spec.reserva)
     provider = (spec.provider or "").strip()
     model = (spec.model or "").strip()
     if not provider:

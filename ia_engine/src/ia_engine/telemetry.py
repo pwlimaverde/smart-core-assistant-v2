@@ -182,6 +182,10 @@ class _Metricas:
             "smartcore_ia_tokens_total",
             description="Tokens de LLM cobrados, por RPC, modelo e direção",
         )
+        self.reserva_llm = medidor.create_counter(
+            "smartcore_ia_llm_reserva_total",
+            description="Chamadas de LLM que foram para o provedor de reserva",
+        )
 
 
 _metricas: _Metricas | None = None
@@ -265,6 +269,11 @@ def registrar_tokens(rpc: str, modelo: str, entrada: int, saida: int) -> None:
             contador.add(
                 quantidade, {"rpc": rpc, "modelo": modelo, "direcao": direcao}
             )
+
+
+def contar_reserva_llm(provedor: str, reserva: str) -> None:
+    """O provedor de texto falhou e outro respondeu."""
+    _obter_metricas().reserva_llm.add(1, {"provedor": provedor, "reserva": reserva})
 
 
 def anotar_span(**atributos: str | int) -> None:
