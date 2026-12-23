@@ -215,23 +215,42 @@ def registrar_retomada(estado: dict, *, especialista: str | None = None, modelo:
     return estado
 
 
-def resumo_pendentes(limite: int = 5) -> str:
-    """Texto curto para o SessionStart (usado pelo `continuidade.py`)."""
+def resumo_pendentes(limite: int | None = 5) -> str:
+    """Texto curto para o SessionStart (usado pelo `continuidade.py`). `None`: todas.
+
+    As que estão em curso vêm primeiro e nunca são cortadas: em ordem alfabética, as
+    dezenas que só esperam o dono escondiam a que estava parada.
+    """
     itens = pendentes()
     if not itens:
         return ""
-    linhas = [
-        f"- `{e.get('slug')}` ({e.get('situacao')}): concluído `{e.get('passo_concluido')}`, "
-        f"próximo `{e.get('proximo_passo')}`, branch `{e.get('branch')}`"
-        for e in itens[:limite]
-    ]
-    if len(itens) > limite:
-        linhas.append(f"- … e mais {len(itens) - limite}")
-    return (
-        "[execução] Tarefas ponta a ponta em andamento (plano 41 §12). Antes de agir, rode "
-        "`python3 .claude/hooks/execucao.py verificar <slug>` e continue do próximo passo, "
-        "sem refazer push, merge ou deploy:\n" + "\n".join(linhas)
-    )
+    em_curso = [e for e in itens if e.get("situacao") != "aguardando_dono"]
+    com_dono = [e for e in itens if e.get("situacao") == "aguardando_dono"]
+    com_dono.sort(key=lambda e: str(e.get("atualizado_em") or ""), reverse=True)
+    blocos = []
+    if em_curso:
+        blocos.append(
+            "[execução] Tarefas ponta a ponta em andamento (plano 41 §12). Antes de agir, rode "
+            "`python3 .claude/hooks/execucao.py verificar <slug>` e continue do próximo passo, "
+            "sem refazer push, merge ou deploy:\n"
+            + "\n".join(
+                f"- `{e.get('slug')}` ({e.get('situacao')}): concluído `{e.get('passo_concluido')}`, "
+                f"próximo `{e.get('proximo_passo')}`, branch `{e.get('branch')}`"
+                for e in em_curso
+            )
+        )
+    if com_dono:
+        vagas = len(com_dono) if limite is None else max(0, limite - len(em_curso))
+        linhas = [
+            f"- `{e.get('slug')}`: concluído `{e.get('passo_concluido')}`, branch `{e.get('branch')}`"
+            for e in com_dono[:vagas]
+        ]
+        if len(com_dono) > vagas:
+            linhas.append(f"- … e mais {len(com_dono) - vagas} (`execucao.py pendentes`)")
+        blocos.append(
+            f"[execução] {len(com_dono)} aguardando o dono (não reabra nem refaça):\n" + "\n".join(linhas)
+        )
+    return "\n".join(blocos)
 
 
 # --------------------------------------------------------------- comandos
@@ -555,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.comando == "status":
             _imprimir(ler(args.slug) if args.slug else listar())
         elif args.comando == "pendentes":
-            texto = resumo_pendentes(limite=50)
+            texto = resumo_pendentes(limite=None)
             print(texto or "nenhuma execução pendente")
         elif args.comando in ("grupo", "retomada"):
             estado = ler(args.slug)
