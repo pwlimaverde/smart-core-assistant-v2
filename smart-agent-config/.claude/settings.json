@@ -190,35 +190,6 @@
           }
         ]
       }
-    ],
-    "CwdChanged": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/continuidade.py"
-            ],
-            "timeout": 15
-          }
-        ]
-      }
-    ],
-    "FileChanged": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/continuidade.py"
-            ],
-            "asyncRewake": true,
-            "timeout": 15
-          }
-        ]
-      }
     ]
   }
 }
