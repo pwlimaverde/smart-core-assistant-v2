@@ -34,6 +34,7 @@ This directory contains plans for coordinating work across documentation and pla
 - Run "dotcontext plan <name> --fill" to have an LLM refresh the plan using the latest repository context.
 
 ## Related Resources
+- [Pendências do projeto (check-list)](../../doc_dev/PENDENCIAS.md)
 - [Agent Handbook](../agents/README.md)
 - [Documentation Index](../docs/README.md)
 - [Agent Knowledge Base](../../AGENTS.md)
