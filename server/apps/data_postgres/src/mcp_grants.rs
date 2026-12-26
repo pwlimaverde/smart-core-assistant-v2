@@ -414,6 +414,139 @@ pub async fn handler_revoke_mcp_grant_por_reuso(
     }
 }
 
+/// B3 — "o que o agente fez": a trilha do próprio tenant, para a aba
+/// "Atividade" dos aplicativos conectados.
+///
+/// Quem é `tenant:admin` vê o tenant inteiro e escolhe a origem. Quem não é vê
+/// **só o que os próprios agentes fizeram** — origem forçada para `mcp` e
+/// `user_id` forçado para o da sessão, seja qual for o pedido. É o princípio da
+/// tela de aplicativos conectados: o agente é meu, o rastro dele é meu; o dos
+/// colegas, não.
+pub async fn handler_list_my_audit_log(
+    store: &dyn ports::McpGrantStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    use infrastructure_postgres::auditoria::audit_log::FiltroAtividade;
+
+    let payload = payload_de(&env);
+    let ctx = contexto_do_envelope(&env);
+    let admin = env.auth_is_superuser
+        || env
+            .auth_scopes
+            .iter()
+            .any(|s| s == "tenant:admin" || s == "*");
+
+    let origem = payload.get("origem").and_then(|v| v.as_str()).unwrap_or("");
+    if !matches!(origem, "" | "mcp" | "painel") {
+        return erro(
+            error_core::AppError::Validation("origem inválida".to_string()),
+            &env,
+        );
+    }
+    // Validado como UUID antes de chegar à consulta: o id entra num LIKE, e um
+    // `%` vindo de fora alargaria o filtro em vez de estreitá-lo.
+    let grant_id = match payload
+        .get("grant_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        Some(bruto) => match Uuid::parse_str(bruto) {
+            Ok(id) => Some(id),
+            Err(_) => {
+                return erro(
+                    error_core::AppError::Validation("grant_id inválido".to_string()),
+                    &env,
+                )
+            }
+        },
+        None => None,
+    };
+    let desde = payload
+        .get("desde")
+        .and_then(|v| v.as_i64())
+        .filter(|ms| *ms > 0)
+        .and_then(chrono::DateTime::from_timestamp_millis);
+    let limit = payload
+        .get("limit")
+        .and_then(|v| v.as_i64())
+        .filter(|l| *l > 0)
+        .unwrap_or(50)
+        .min(200);
+    let offset = payload
+        .get("offset")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+        .max(0);
+
+    // Plano ia-engine-jev: filtro por tipo de evento (só transferências, só
+    // mudanças de regra). Só letras, dígitos, ponto e sublinhado — o prefixo
+    // vai para a consulta, e nada ali pode alargar o filtro.
+    let evento_prefixo = payload
+        .get("evento_prefixo")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if evento_prefixo.len() > 80
+        || !evento_prefixo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+    {
+        return erro(
+            error_core::AppError::Validation("evento_prefixo inválido".to_string()),
+            &env,
+        );
+    }
+
+    let filtro = if admin {
+        FiltroAtividade {
+            origem: origem.to_string(),
+            user_id: None,
+            grant_id,
+            desde,
+            limit,
+            offset,
+            evento_prefixo: evento_prefixo.clone(),
+        }
+    } else {
+        FiltroAtividade {
+            origem: "mcp".to_string(),
+            user_id: Some(ctx.user_id),
+            grant_id,
+            desde,
+            limit,
+            offset,
+            evento_prefixo: evento_prefixo.clone(),
+        }
+    };
+
+    match store.listar_atividade(&ctx, filtro).await {
+        Ok(itens) => {
+            // Ler a trilha é auditável como no QueryAuditLog do superusuário —
+            // e a própria consulta não volta nesta lista (ver o repositório).
+            audit
+                .publish(
+                    &env,
+                    "audit_log_consultado",
+                    "Atividade do tenant consultada".to_string(),
+                    serde_json::json!({
+                        "origem": origem,
+                        "alcance": if admin { "tenant" } else { "proprios_agentes" },
+                        "retornadas": itens.len(),
+                    }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "ListMyAuditLogReply",
+                serde_json::json!({ "entries": itens }),
+            )
+        }
+        Err(err) => erro(err.into(), &env),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,139 +737,6 @@ mod tests {
         );
         let resp = handler_revoke_mcp_grant(&store, &AuditNulo, env).await;
         assert_eq!(resp.kind, MessageKind::Error as i32);
-    }
-}
-
-/// B3 — "o que o agente fez": a trilha do próprio tenant, para a aba
-/// "Atividade" dos aplicativos conectados.
-///
-/// Quem é `tenant:admin` vê o tenant inteiro e escolhe a origem. Quem não é vê
-/// **só o que os próprios agentes fizeram** — origem forçada para `mcp` e
-/// `user_id` forçado para o da sessão, seja qual for o pedido. É o princípio da
-/// tela de aplicativos conectados: o agente é meu, o rastro dele é meu; o dos
-/// colegas, não.
-pub async fn handler_list_my_audit_log(
-    store: &dyn ports::McpGrantStore,
-    audit: &dyn ports::AuditPort,
-    env: Envelope,
-) -> Envelope {
-    use infrastructure_postgres::auditoria::audit_log::FiltroAtividade;
-
-    let payload = payload_de(&env);
-    let ctx = contexto_do_envelope(&env);
-    let admin = env.auth_is_superuser
-        || env
-            .auth_scopes
-            .iter()
-            .any(|s| s == "tenant:admin" || s == "*");
-
-    let origem = payload.get("origem").and_then(|v| v.as_str()).unwrap_or("");
-    if !matches!(origem, "" | "mcp" | "painel") {
-        return erro(
-            error_core::AppError::Validation("origem inválida".to_string()),
-            &env,
-        );
-    }
-    // Validado como UUID antes de chegar à consulta: o id entra num LIKE, e um
-    // `%` vindo de fora alargaria o filtro em vez de estreitá-lo.
-    let grant_id = match payload
-        .get("grant_id")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-    {
-        Some(bruto) => match Uuid::parse_str(bruto) {
-            Ok(id) => Some(id),
-            Err(_) => {
-                return erro(
-                    error_core::AppError::Validation("grant_id inválido".to_string()),
-                    &env,
-                )
-            }
-        },
-        None => None,
-    };
-    let desde = payload
-        .get("desde")
-        .and_then(|v| v.as_i64())
-        .filter(|ms| *ms > 0)
-        .and_then(chrono::DateTime::from_timestamp_millis);
-    let limit = payload
-        .get("limit")
-        .and_then(|v| v.as_i64())
-        .filter(|l| *l > 0)
-        .unwrap_or(50)
-        .min(200);
-    let offset = payload
-        .get("offset")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0)
-        .max(0);
-
-    // Plano ia-engine-jev: filtro por tipo de evento (só transferências, só
-    // mudanças de regra). Só letras, dígitos, ponto e sublinhado — o prefixo
-    // vai para a consulta, e nada ali pode alargar o filtro.
-    let evento_prefixo = payload
-        .get("evento_prefixo")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if evento_prefixo.len() > 80
-        || !evento_prefixo
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
-    {
-        return erro(
-            error_core::AppError::Validation("evento_prefixo inválido".to_string()),
-            &env,
-        );
-    }
-
-    let filtro = if admin {
-        FiltroAtividade {
-            origem: origem.to_string(),
-            user_id: None,
-            grant_id,
-            desde,
-            limit,
-            offset,
-            evento_prefixo: evento_prefixo.clone(),
-        }
-    } else {
-        FiltroAtividade {
-            origem: "mcp".to_string(),
-            user_id: Some(ctx.user_id),
-            grant_id,
-            desde,
-            limit,
-            offset,
-            evento_prefixo: evento_prefixo.clone(),
-        }
-    };
-
-    match store.listar_atividade(&ctx, filtro).await {
-        Ok(itens) => {
-            // Ler a trilha é auditável como no QueryAuditLog do superusuário —
-            // e a própria consulta não volta nesta lista (ver o repositório).
-            audit
-                .publish(
-                    &env,
-                    "audit_log_consultado",
-                    "Atividade do tenant consultada".to_string(),
-                    serde_json::json!({
-                        "origem": origem,
-                        "alcance": if admin { "tenant" } else { "proprios_agentes" },
-                        "retornadas": itens.len(),
-                    }),
-                )
-                .await;
-            ok_reply(
-                &env,
-                "ListMyAuditLogReply",
-                serde_json::json!({ "entries": itens }),
-            )
-        }
-        Err(err) => erro(err.into(), &env),
     }
 }
 

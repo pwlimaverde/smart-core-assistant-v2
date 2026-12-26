@@ -341,57 +341,6 @@ pub async fn marcar_uso(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escopos_do_json_extrai_array_de_strings() {
-        let valor = serde_json::json!(["atendimentos:read", "clientes:read"]);
-        assert_eq!(
-            escopos_do_json(&valor),
-            vec!["atendimentos:read".to_string(), "clientes:read".to_string()]
-        );
-    }
-
-    #[test]
-    fn escopos_do_json_descarta_entradas_nao_texto() {
-        // Um jsonb corrompido à mão não deve virar escopo `null` ou `42`.
-        let valor = serde_json::json!(["atendimentos:read", 42, null]);
-        assert_eq!(
-            escopos_do_json(&valor),
-            vec!["atendimentos:read".to_string()]
-        );
-    }
-
-    #[test]
-    fn escopos_do_json_de_valor_nao_array_e_lista_vazia() {
-        assert!(escopos_do_json(&serde_json::json!({})).is_empty());
-        assert!(escopos_do_json(&serde_json::Value::Null).is_empty());
-    }
-
-    #[test]
-    fn mcp_grant_serializado_nao_carrega_refresh_hash() {
-        // Blindagem contra regressão: se alguém acrescentar o campo ao struct
-        // por conveniência, este teste cai antes de o hash chegar a uma tela.
-        let grant = McpGrant {
-            id: Uuid::nil(),
-            tenant_id: Uuid::nil(),
-            user_id: 1,
-            client_id: "https://claude.ai/mcp-client".to_string(),
-            client_name: "Claude".to_string(),
-            redirect_uri: "https://claude.ai/api/mcp/auth_callback".to_string(),
-            scopes: vec!["atendimentos:read".to_string()],
-            last_used_at: None,
-            revoked_at: None,
-            created_at: Utc::now(),
-        };
-        let json = serde_json::to_string(&grant).unwrap();
-        assert!(!json.contains("refresh"));
-        assert!(!json.contains("hash"));
-    }
-}
-
 /// B7 (doc 35-agentes F4) — resultado de ajustar as permissões de um grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AjusteDeEscopos {
@@ -458,6 +407,57 @@ pub async fn reduzir_escopos(
         .execute(&mut **tx)
         .await?;
     Ok(AjusteDeEscopos::Ajustado(novos))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escopos_do_json_extrai_array_de_strings() {
+        let valor = serde_json::json!(["atendimentos:read", "clientes:read"]);
+        assert_eq!(
+            escopos_do_json(&valor),
+            vec!["atendimentos:read".to_string(), "clientes:read".to_string()]
+        );
+    }
+
+    #[test]
+    fn escopos_do_json_descarta_entradas_nao_texto() {
+        // Um jsonb corrompido à mão não deve virar escopo `null` ou `42`.
+        let valor = serde_json::json!(["atendimentos:read", 42, null]);
+        assert_eq!(
+            escopos_do_json(&valor),
+            vec!["atendimentos:read".to_string()]
+        );
+    }
+
+    #[test]
+    fn escopos_do_json_de_valor_nao_array_e_lista_vazia() {
+        assert!(escopos_do_json(&serde_json::json!({})).is_empty());
+        assert!(escopos_do_json(&serde_json::Value::Null).is_empty());
+    }
+
+    #[test]
+    fn mcp_grant_serializado_nao_carrega_refresh_hash() {
+        // Blindagem contra regressão: se alguém acrescentar o campo ao struct
+        // por conveniência, este teste cai antes de o hash chegar a uma tela.
+        let grant = McpGrant {
+            id: Uuid::nil(),
+            tenant_id: Uuid::nil(),
+            user_id: 1,
+            client_id: "https://claude.ai/mcp-client".to_string(),
+            client_name: "Claude".to_string(),
+            redirect_uri: "https://claude.ai/api/mcp/auth_callback".to_string(),
+            scopes: vec!["atendimentos:read".to_string()],
+            last_used_at: None,
+            revoked_at: None,
+            created_at: Utc::now(),
+        };
+        let json = serde_json::to_string(&grant).unwrap();
+        assert!(!json.contains("refresh"));
+        assert!(!json.contains("hash"));
+    }
 }
 
 #[cfg(test)]

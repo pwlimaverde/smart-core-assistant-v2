@@ -11,7 +11,7 @@ um `sync exportContext` sem `skipSkills: true`; apague-as.
 
 - **MCP dotcontext** — caminho fixo no código (`SKILLS_DIR = '.context/skills'`):
   `skill list`, `skill getContent`, `getForPhase` e as fases PREVC.
-- **Seletor de skill** (`.claude/hooks/roteador.py`) — a cada mensagem o Jev escolhe a
+- **Seletor de skill** (plugin `roteador@roteador-claude`) — a cada mensagem o Jev escolhe a
   skill e o gancho injeta só o **caminho** dela; o Claude (ou o subagente) lê o arquivo.
   O Claude Code não carrega mais a lista de skills na sessão.
 - **Comandos `/slug`** — `.claude/commands/<slug>.md` são stubs gerados por

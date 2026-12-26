@@ -1210,90 +1210,6 @@ fn payload_da_edicao_do_contato(req: &UpdateMyContatoRequest) -> serde_json::Val
     payload
 }
 
-#[cfg(test)]
-mod tests_edicao_de_contato {
-    use super::{payload_da_edicao_do_contato, UpdateMyContatoRequest};
-
-    #[test]
-    fn campo_que_a_tela_nao_mandou_nao_viaja() {
-        // A mensagem do app já instalado: só nome e e-mail.
-        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
-            id: 7,
-            nome_contato: Some("Ana".into()),
-            email: Some(String::new()),
-            ..Default::default()
-        });
-        assert_eq!(
-            p,
-            serde_json::json!({ "id": 7, "nome_contato": "Ana", "email": "" })
-        );
-    }
-
-    #[test]
-    fn campo_em_branco_de_proposito_viaja_para_limpar() {
-        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
-            id: 7,
-            observacoes: Some(String::new()),
-            ..Default::default()
-        });
-        assert_eq!(p, serde_json::json!({ "id": 7, "observacoes": "" }));
-    }
-
-    #[test]
-    fn telefone_vazio_nunca_apaga_o_numero() {
-        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
-            id: 7,
-            telefone: "  ".into(),
-            ..Default::default()
-        });
-        assert_eq!(p, serde_json::json!({ "id": 7 }));
-    }
-}
-
-#[cfg(test)]
-mod tests_transferencia {
-    use super::*;
-
-    #[test]
-    fn regra_ida_e_volta_sem_destino_vira_null() {
-        let r = q::RegraTransferencia {
-            id: 4,
-            nome: "Fechar".into(),
-            condicao: "o cliente quer fechar".into(),
-            exemplos_sim: vec!["pode fechar".into()],
-            destino_fluxo_id: 0,
-            ..Default::default()
-        };
-        let j = regra_para_json(&r);
-        assert!(j["destino_fluxo_id"].is_null());
-        let volta = regra_do_json(&j);
-        assert_eq!(volta.nome, "Fechar");
-        assert_eq!(volta.exemplos_sim, vec!["pode fechar"]);
-    }
-
-    #[test]
-    fn config_e_transferencias_do_json() {
-        let c = config_transferencia_do_json(&serde_json::json!({
-            "sinais": [{ "nome": "pede_humano", "ativo": true, "sensibilidade": "alta" }],
-            "fluxo_padrao_id": null,
-            "motor_analise": "sombra",
-        }));
-        assert_eq!(c.sinais[0].sensibilidade, "alta");
-        assert_eq!(c.fluxo_padrao_id, 0);
-        assert_eq!(c.motor_analise, "sombra");
-        let t = transferencia_do_json(&serde_json::json!({
-            "id": 1, "motivo": "regra:Fechar", "sinais": [{ "nome": "pede_humano", "valor": 0.9, "limiar": 0.8 }],
-        }));
-        assert_eq!(t.motivo, "regra:Fechar");
-        assert_eq!(t.sinais[0].valor, 0.9);
-        let intents = intents_do_catalogo(
-            &serde_json::json!({ "intents": [{ "tag": " a " }, { "tag": "" }] }),
-        );
-        assert_eq!(intents.len(), 1);
-        assert_eq!(intents[0].tag, "a");
-    }
-}
-
 /// Os fluxos do tenant no formato que o `Responder` espera: chave
 /// "Setor - descrição" (na falta da descrição, o nome do fluxo) e o id como
 /// valor — a mesma convenção do worker, para o ensaio e a conversa real
@@ -14579,6 +14495,90 @@ fn valor_campo_do_json(v: &serde_json::Value) -> ValorCampoDoAtendimento {
             .get("editado_por_humano")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false),
+    }
+}
+
+#[cfg(test)]
+mod tests_edicao_de_contato {
+    use super::{payload_da_edicao_do_contato, UpdateMyContatoRequest};
+
+    #[test]
+    fn campo_que_a_tela_nao_mandou_nao_viaja() {
+        // A mensagem do app já instalado: só nome e e-mail.
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            nome_contato: Some("Ana".into()),
+            email: Some(String::new()),
+            ..Default::default()
+        });
+        assert_eq!(
+            p,
+            serde_json::json!({ "id": 7, "nome_contato": "Ana", "email": "" })
+        );
+    }
+
+    #[test]
+    fn campo_em_branco_de_proposito_viaja_para_limpar() {
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            observacoes: Some(String::new()),
+            ..Default::default()
+        });
+        assert_eq!(p, serde_json::json!({ "id": 7, "observacoes": "" }));
+    }
+
+    #[test]
+    fn telefone_vazio_nunca_apaga_o_numero() {
+        let p = payload_da_edicao_do_contato(&UpdateMyContatoRequest {
+            id: 7,
+            telefone: "  ".into(),
+            ..Default::default()
+        });
+        assert_eq!(p, serde_json::json!({ "id": 7 }));
+    }
+}
+
+#[cfg(test)]
+mod tests_transferencia {
+    use super::*;
+
+    #[test]
+    fn regra_ida_e_volta_sem_destino_vira_null() {
+        let r = q::RegraTransferencia {
+            id: 4,
+            nome: "Fechar".into(),
+            condicao: "o cliente quer fechar".into(),
+            exemplos_sim: vec!["pode fechar".into()],
+            destino_fluxo_id: 0,
+            ..Default::default()
+        };
+        let j = regra_para_json(&r);
+        assert!(j["destino_fluxo_id"].is_null());
+        let volta = regra_do_json(&j);
+        assert_eq!(volta.nome, "Fechar");
+        assert_eq!(volta.exemplos_sim, vec!["pode fechar"]);
+    }
+
+    #[test]
+    fn config_e_transferencias_do_json() {
+        let c = config_transferencia_do_json(&serde_json::json!({
+            "sinais": [{ "nome": "pede_humano", "ativo": true, "sensibilidade": "alta" }],
+            "fluxo_padrao_id": null,
+            "motor_analise": "sombra",
+        }));
+        assert_eq!(c.sinais[0].sensibilidade, "alta");
+        assert_eq!(c.fluxo_padrao_id, 0);
+        assert_eq!(c.motor_analise, "sombra");
+        let t = transferencia_do_json(&serde_json::json!({
+            "id": 1, "motivo": "regra:Fechar", "sinais": [{ "nome": "pede_humano", "valor": 0.9, "limiar": 0.8 }],
+        }));
+        assert_eq!(t.motivo, "regra:Fechar");
+        assert_eq!(t.sinais[0].valor, 0.9);
+        let intents = intents_do_catalogo(
+            &serde_json::json!({ "intents": [{ "tag": " a " }, { "tag": "" }] }),
+        );
+        assert_eq!(intents.len(), 1);
+        assert_eq!(intents[0].tag, "a");
     }
 }
 
