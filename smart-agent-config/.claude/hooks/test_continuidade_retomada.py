@@ -585,14 +585,16 @@ class SessaoAbertaEAcordada(_ComEstadoTemporario):
         proc = rodar(hook_event_name="FileChanged", file_path=str(self.sinal), event="change")
         self.assertEqual((proc.returncode, proc.stderr), (0, b""))
 
-    def test_ganchos_registrados_no_settings_do_projeto(self):
+    def test_ganchos_do_roteador_ficam_no_plugin(self):
+        # Os ganchos do roteador e da continuidade vêm do plugin `roteador-claude`. Registrados
+        # também no settings do projeto, cada evento seria tratado duas vezes.
         settings = Path(c.__file__).resolve().parents[1] / "settings.json"
         ganchos = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
-        [grupo] = ganchos["FileChanged"]
-        self.assertNotIn("matcher", grupo)  # com matcher, o arquivo da sessão não casaria
-        self.assertTrue(grupo["hooks"][0]["asyncRewake"])
-        self.assertIn("continuidade.py", grupo["hooks"][0]["args"][0])
-        self.assertNotIn("asyncRewake", ganchos["CwdChanged"][0]["hooks"][0])
+        texto = json.dumps(ganchos)
+        self.assertNotIn("roteador.py", texto)
+        self.assertNotIn("continuidade.py", texto)
+        # O guardrails é do projeto e não pode sair junto.
+        self.assertIn("guardrails.py", json.dumps(ganchos["PreToolUse"]))
 
 
 if __name__ == "__main__":
