@@ -5868,39 +5868,6 @@ fn ids_de_origem(payload: &serde_json::Value) -> (Option<i32>, Vec<i32>) {
     (ultima.or_else(|| rajada.last().copied()), rajada)
 }
 
-#[cfg(test)]
-mod tests_ids_de_origem {
-    use super::ids_de_origem;
-
-    #[test]
-    fn rajada_vem_na_ordem_do_worker_sem_repeticao() {
-        let p = serde_json::json!({
-            "mensagem_origem_id": 12,
-            "mensagens_origem_ids": [10, 11, 11, 12],
-        });
-        assert_eq!(ids_de_origem(&p), (Some(12), vec![10, 11, 12]));
-    }
-
-    #[test]
-    fn worker_antigo_so_com_a_ultima_cai_nela_sozinha() {
-        let p = serde_json::json!({ "mensagem_origem_id": 7 });
-        assert_eq!(ids_de_origem(&p), (Some(7), vec![7]));
-        let vazia = serde_json::json!({ "mensagem_origem_id": 7, "mensagens_origem_ids": [] });
-        assert_eq!(ids_de_origem(&vazia), (Some(7), vec![7]));
-    }
-
-    #[test]
-    fn so_a_lista_define_a_ultima() {
-        let p = serde_json::json!({ "mensagens_origem_ids": [3, 4] });
-        assert_eq!(ids_de_origem(&p), (Some(4), vec![3, 4]));
-    }
-
-    #[test]
-    fn sem_mensagem_nenhuma_nada_e_verificavel() {
-        assert_eq!(ids_de_origem(&serde_json::json!({})), (None, vec![]));
-    }
-}
-
 /// C1 — write-back do que a IA extraiu.
 ///
 /// Chamado pelo worker depois de responder. As guardas ficam no adaptador; o
@@ -7425,30 +7392,6 @@ fn mascarar_telefone(telefone: &str) -> String {
     }
     let visiveis: String = caracteres[caracteres.len() - 4..].iter().collect();
     format!("{}{}", "*".repeat(caracteres.len() - 4), visiveis)
-}
-
-#[cfg(test)]
-mod tests_mascarar_login {
-    use super::mascarar_login;
-
-    #[test]
-    fn guarda_o_comeco_e_o_dominio() {
-        assert_eq!(mascarar_login("maria@exemplo.com"), "ma***@exemplo.com");
-        assert_eq!(mascarar_login("maria"), "ma***");
-        assert_eq!(mascarar_login(""), "***");
-    }
-}
-
-#[cfg(test)]
-mod tests_mascarar_telefone {
-    use super::mascarar_telefone;
-
-    #[test]
-    fn so_os_quatro_ultimos_digitos_ficam_a_mostra() {
-        assert_eq!(mascarar_telefone("5511999998888"), "*********8888");
-        assert_eq!(mascarar_telefone("123"), "***");
-        assert_eq!(mascarar_telefone(""), "");
-    }
 }
 
 /// V3 — um CEP no texto do cliente, só quando vem com hífen (`50000-000`) ou
@@ -11607,56 +11550,6 @@ async fn publicar_auditoria(
     }
 }
 
-#[cfg(test)]
-mod tests_auditoria_unit {
-    use super::*;
-
-    fn envelope_com(tenant_id: &str, auth_user_id: i32) -> Envelope {
-        Envelope {
-            tenant_id: tenant_id.to_string(),
-            auth_user_id,
-            ..Default::default()
-        }
-    }
-
-    // --- tenant_id_para_auditoria: regressao do audit_log_tenant_id_fkey ---
-
-    #[test]
-    fn tenant_id_para_auditoria_vazio_e_none() {
-        assert!(tenant_id_para_auditoria(&envelope_com("", 0)).is_none());
-    }
-
-    #[test]
-    fn tenant_id_para_auditoria_nil_e_none() {
-        let env = envelope_com(&Uuid::nil().to_string(), 0);
-        assert!(tenant_id_para_auditoria(&env).is_none());
-    }
-
-    #[test]
-    fn tenant_id_para_auditoria_invalido_e_none_sem_falhar() {
-        assert!(tenant_id_para_auditoria(&envelope_com("nao-e-um-uuid", 0)).is_none());
-    }
-
-    #[test]
-    fn tenant_id_para_auditoria_valido_e_some() {
-        let id = Uuid::now_v7();
-        let env = envelope_com(&id.to_string(), 0);
-        assert_eq!(tenant_id_para_auditoria(&env), Some(id));
-    }
-
-    // --- user_id_para_auditoria: regressao do audit_log_user_id_fkey ---
-
-    #[test]
-    fn user_id_para_auditoria_zero_e_none() {
-        assert!(user_id_para_auditoria(&envelope_com("", 0)).is_none());
-    }
-
-    #[test]
-    fn user_id_para_auditoria_positivo_e_some() {
-        assert_eq!(user_id_para_auditoria(&envelope_com("", 42)), Some(42));
-    }
-}
-
 // --- Novos Handlers Admin e Identidade ---
 
 /// P18 — a chave do fallback de escopos, para o login decidir. Superusuário
@@ -14236,6 +14129,113 @@ async fn handler_is_phone_whitelisted(store: &dyn ports::WhatsappStore, env: Env
             serde_json::json!({ "whitelisted": whitelisted }),
         ),
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
+    }
+}
+
+#[cfg(test)]
+mod tests_ids_de_origem {
+    use super::ids_de_origem;
+
+    #[test]
+    fn rajada_vem_na_ordem_do_worker_sem_repeticao() {
+        let p = serde_json::json!({
+            "mensagem_origem_id": 12,
+            "mensagens_origem_ids": [10, 11, 11, 12],
+        });
+        assert_eq!(ids_de_origem(&p), (Some(12), vec![10, 11, 12]));
+    }
+
+    #[test]
+    fn worker_antigo_so_com_a_ultima_cai_nela_sozinha() {
+        let p = serde_json::json!({ "mensagem_origem_id": 7 });
+        assert_eq!(ids_de_origem(&p), (Some(7), vec![7]));
+        let vazia = serde_json::json!({ "mensagem_origem_id": 7, "mensagens_origem_ids": [] });
+        assert_eq!(ids_de_origem(&vazia), (Some(7), vec![7]));
+    }
+
+    #[test]
+    fn so_a_lista_define_a_ultima() {
+        let p = serde_json::json!({ "mensagens_origem_ids": [3, 4] });
+        assert_eq!(ids_de_origem(&p), (Some(4), vec![3, 4]));
+    }
+
+    #[test]
+    fn sem_mensagem_nenhuma_nada_e_verificavel() {
+        assert_eq!(ids_de_origem(&serde_json::json!({})), (None, vec![]));
+    }
+}
+
+#[cfg(test)]
+mod tests_mascarar_login {
+    use super::mascarar_login;
+
+    #[test]
+    fn guarda_o_comeco_e_o_dominio() {
+        assert_eq!(mascarar_login("maria@exemplo.com"), "ma***@exemplo.com");
+        assert_eq!(mascarar_login("maria"), "ma***");
+        assert_eq!(mascarar_login(""), "***");
+    }
+}
+
+#[cfg(test)]
+mod tests_mascarar_telefone {
+    use super::mascarar_telefone;
+
+    #[test]
+    fn so_os_quatro_ultimos_digitos_ficam_a_mostra() {
+        assert_eq!(mascarar_telefone("5511999998888"), "*********8888");
+        assert_eq!(mascarar_telefone("123"), "***");
+        assert_eq!(mascarar_telefone(""), "");
+    }
+}
+
+#[cfg(test)]
+mod tests_auditoria_unit {
+    use super::*;
+
+    fn envelope_com(tenant_id: &str, auth_user_id: i32) -> Envelope {
+        Envelope {
+            tenant_id: tenant_id.to_string(),
+            auth_user_id,
+            ..Default::default()
+        }
+    }
+
+    // --- tenant_id_para_auditoria: regressao do audit_log_tenant_id_fkey ---
+
+    #[test]
+    fn tenant_id_para_auditoria_vazio_e_none() {
+        assert!(tenant_id_para_auditoria(&envelope_com("", 0)).is_none());
+    }
+
+    #[test]
+    fn tenant_id_para_auditoria_nil_e_none() {
+        let env = envelope_com(&Uuid::nil().to_string(), 0);
+        assert!(tenant_id_para_auditoria(&env).is_none());
+    }
+
+    #[test]
+    fn tenant_id_para_auditoria_invalido_e_none_sem_falhar() {
+        assert!(tenant_id_para_auditoria(&envelope_com("nao-e-um-uuid", 0)).is_none());
+    }
+
+    #[test]
+    fn tenant_id_para_auditoria_valido_e_some() {
+        let id = Uuid::now_v7();
+        let env = envelope_com(&id.to_string(), 0);
+        assert_eq!(tenant_id_para_auditoria(&env), Some(id));
+    }
+
+    // --- user_id_para_auditoria: regressao do audit_log_user_id_fkey ---
+
+    #[test]
+    fn user_id_para_auditoria_zero_e_none() {
+        assert!(user_id_para_auditoria(&envelope_com("", 0)).is_none());
+    }
+
+    #[test]
+    fn user_id_para_auditoria_positivo_e_some() {
+        assert_eq!(user_id_para_auditoria(&envelope_com("", 42)), Some(42));
     }
 }
 

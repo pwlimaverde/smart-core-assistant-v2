@@ -1364,105 +1364,6 @@ pub async fn buscar_ativo_por_telefone(
     Ok(row.map(|(id,)| id))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A regra que decide o desfecho de um atendimento encerrado.
-    ///
-    /// Vale a pena travar: um fluxo nasce com duas colunas de finalização
-    /// ("Resolvido" e "Cancelado"), e tratá-las igual apagaria a diferença
-    /// entre um atendimento concluído e um desistido — que é exatamente o que
-    /// o relatório de operação precisa distinguir.
-    #[test]
-    fn nome_da_coluna_decide_o_desfecho_da_finalizacao() {
-        assert_eq!(
-            status_do_tipo_etapa("finalizacao", "Resolvido"),
-            Some("resolvido")
-        );
-        assert_eq!(
-            status_do_tipo_etapa("finalizacao", "Cancelado"),
-            Some("cancelado")
-        );
-        assert_eq!(
-            status_do_tipo_etapa("finalizacao", "Arquivado"),
-            Some("arquivado")
-        );
-    }
-
-    #[test]
-    fn a_regra_do_nome_aceita_as_variacoes_que_o_tenant_escreve() {
-        // Casa por trecho, não por igualdade: quem renomeia a coluna escreve
-        // "Cancelamento", "Cancelados", "CANCELADO".
-        for nome in [
-            "Cancelamento",
-            "cancelados",
-            "CANCELADO",
-            "Pedido cancelado",
-        ] {
-            assert_eq!(
-                status_do_tipo_etapa("finalizacao", nome),
-                Some("cancelado"),
-                "nome: {nome}"
-            );
-        }
-    }
-
-    #[test]
-    fn finalizacao_com_nome_qualquer_resolve() {
-        // O padrão é resolver: encerrar sem dizer o contrário é conclusão.
-        assert_eq!(
-            status_do_tipo_etapa("finalizacao", "Entregue"),
-            Some("resolvido")
-        );
-        assert_eq!(status_do_tipo_etapa("finalizacao", ""), Some("resolvido"));
-    }
-
-    #[test]
-    fn os_demais_tipos_ignoram_o_nome() {
-        // Só a finalização tem mais de um desfecho; renomear a fila não muda
-        // o que ela significa.
-        assert_eq!(status_do_tipo_etapa("fila", "Cancelado"), Some("fila"));
-        assert_eq!(
-            status_do_tipo_etapa("trabalho", "Cancelado"),
-            Some("em_atendimento")
-        );
-        assert_eq!(
-            status_do_tipo_etapa("espera", "Arquivado"),
-            Some("pendencia")
-        );
-    }
-
-    #[test]
-    fn tipo_desconhecido_nao_muda_status() {
-        // A coluna é VARCHAR(20): uma linha antiga com valor fora do
-        // vocabulário não deve mexer no estado do atendimento.
-        assert_eq!(status_do_tipo_etapa("inventado", "x"), None);
-    }
-
-    #[test]
-    fn o_caminho_de_volta_leva_todo_fim_de_linha_a_finalizacao() {
-        // Cancelado e arquivado precisam de coluna: sem ela o cartão sumiria
-        // do quadro.
-        for status in ["resolvido", "cancelado", "arquivado"] {
-            assert_eq!(tipo_etapa_do_status(status), Some("finalizacao"));
-        }
-        assert_eq!(tipo_etapa_do_status("fila"), Some("fila"));
-        assert_eq!(tipo_etapa_do_status("em_atendimento"), Some("trabalho"));
-        assert_eq!(tipo_etapa_do_status("pendencia"), Some("espera"));
-    }
-
-    #[test]
-    fn fim_de_linha_cobre_os_tres_desfechos() {
-        assert!(status_e_fim_de_linha("resolvido"));
-        assert!(status_e_fim_de_linha("cancelado"));
-        assert!(status_e_fim_de_linha("arquivado"));
-        assert!(!status_e_fim_de_linha("em_atendimento"));
-        assert!(!status_e_fim_de_linha("pendencia"));
-        assert!(!status_e_fim_de_linha("fila"));
-    }
-}
-
 /// P4 — a urgência do cartão.
 ///
 /// O conjunto é fechado de propósito: a coluna é texto livre no banco, e um
@@ -2054,4 +1955,103 @@ pub async fn definir_revisao_pendente(
     .execute(&mut **tx)
     .await?;
     Ok(r.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A regra que decide o desfecho de um atendimento encerrado.
+    ///
+    /// Vale a pena travar: um fluxo nasce com duas colunas de finalização
+    /// ("Resolvido" e "Cancelado"), e tratá-las igual apagaria a diferença
+    /// entre um atendimento concluído e um desistido — que é exatamente o que
+    /// o relatório de operação precisa distinguir.
+    #[test]
+    fn nome_da_coluna_decide_o_desfecho_da_finalizacao() {
+        assert_eq!(
+            status_do_tipo_etapa("finalizacao", "Resolvido"),
+            Some("resolvido")
+        );
+        assert_eq!(
+            status_do_tipo_etapa("finalizacao", "Cancelado"),
+            Some("cancelado")
+        );
+        assert_eq!(
+            status_do_tipo_etapa("finalizacao", "Arquivado"),
+            Some("arquivado")
+        );
+    }
+
+    #[test]
+    fn a_regra_do_nome_aceita_as_variacoes_que_o_tenant_escreve() {
+        // Casa por trecho, não por igualdade: quem renomeia a coluna escreve
+        // "Cancelamento", "Cancelados", "CANCELADO".
+        for nome in [
+            "Cancelamento",
+            "cancelados",
+            "CANCELADO",
+            "Pedido cancelado",
+        ] {
+            assert_eq!(
+                status_do_tipo_etapa("finalizacao", nome),
+                Some("cancelado"),
+                "nome: {nome}"
+            );
+        }
+    }
+
+    #[test]
+    fn finalizacao_com_nome_qualquer_resolve() {
+        // O padrão é resolver: encerrar sem dizer o contrário é conclusão.
+        assert_eq!(
+            status_do_tipo_etapa("finalizacao", "Entregue"),
+            Some("resolvido")
+        );
+        assert_eq!(status_do_tipo_etapa("finalizacao", ""), Some("resolvido"));
+    }
+
+    #[test]
+    fn os_demais_tipos_ignoram_o_nome() {
+        // Só a finalização tem mais de um desfecho; renomear a fila não muda
+        // o que ela significa.
+        assert_eq!(status_do_tipo_etapa("fila", "Cancelado"), Some("fila"));
+        assert_eq!(
+            status_do_tipo_etapa("trabalho", "Cancelado"),
+            Some("em_atendimento")
+        );
+        assert_eq!(
+            status_do_tipo_etapa("espera", "Arquivado"),
+            Some("pendencia")
+        );
+    }
+
+    #[test]
+    fn tipo_desconhecido_nao_muda_status() {
+        // A coluna é VARCHAR(20): uma linha antiga com valor fora do
+        // vocabulário não deve mexer no estado do atendimento.
+        assert_eq!(status_do_tipo_etapa("inventado", "x"), None);
+    }
+
+    #[test]
+    fn o_caminho_de_volta_leva_todo_fim_de_linha_a_finalizacao() {
+        // Cancelado e arquivado precisam de coluna: sem ela o cartão sumiria
+        // do quadro.
+        for status in ["resolvido", "cancelado", "arquivado"] {
+            assert_eq!(tipo_etapa_do_status(status), Some("finalizacao"));
+        }
+        assert_eq!(tipo_etapa_do_status("fila"), Some("fila"));
+        assert_eq!(tipo_etapa_do_status("em_atendimento"), Some("trabalho"));
+        assert_eq!(tipo_etapa_do_status("pendencia"), Some("espera"));
+    }
+
+    #[test]
+    fn fim_de_linha_cobre_os_tres_desfechos() {
+        assert!(status_e_fim_de_linha("resolvido"));
+        assert!(status_e_fim_de_linha("cancelado"));
+        assert!(status_e_fim_de_linha("arquivado"));
+        assert!(!status_e_fim_de_linha("em_atendimento"));
+        assert!(!status_e_fim_de_linha("pendencia"));
+        assert!(!status_e_fim_de_linha("fila"));
+    }
 }

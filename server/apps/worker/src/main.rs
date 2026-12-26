@@ -916,31 +916,6 @@ fn payload_da_atribuicao(
     }))
 }
 
-#[cfg(test)]
-mod tests_atribuicao {
-    use super::payload_da_atribuicao;
-
-    #[test]
-    fn avisa_o_usuario_de_quem_recebeu() {
-        let resp = serde_json::json!({
-            "atendente_id": 4,
-            "atendente_usuario_id": 17,
-            "fluxo_nome": "Financeiro",
-        });
-        let payload = payload_da_atribuicao(99, &resp).unwrap();
-        assert_eq!(payload["usuario_id"], 17);
-        assert_eq!(payload["atendimento_id"], 99);
-        assert_eq!(payload["fluxo_nome"], "Financeiro");
-    }
-
-    #[test]
-    fn sem_atribuicao_ou_sem_login_nao_ha_quem_avisar() {
-        assert!(payload_da_atribuicao(1, &serde_json::json!({})).is_none());
-        let sem_login = serde_json::json!({ "atendente_id": 4, "atendente_usuario_id": null });
-        assert!(payload_da_atribuicao(1, &sem_login).is_none());
-    }
-}
-
 /// O que a IA devolveu, com o número que decide.
 ///
 /// Antes desta struct a função devolvia só o texto, e a `confiabilidade` que o
@@ -982,27 +957,6 @@ fn decisao_da_resposta(
         Some(_) if transferida => "transferida",
         Some(c) if c < minima_automatica => "revisao",
         Some(_) => "automatica",
-    }
-}
-
-#[cfg(test)]
-mod tests_decisao {
-    use super::decisao_da_resposta;
-
-    #[test]
-    fn fallback_nao_se_passa_por_resposta_da_ia() {
-        assert_eq!(decisao_da_resposta(None, false, 0.8), "degradada");
-    }
-
-    #[test]
-    fn transferencia_vence_a_faixa_de_confianca() {
-        assert_eq!(decisao_da_resposta(Some(0.95), true, 0.8), "transferida");
-    }
-
-    #[test]
-    fn abaixo_da_automatica_e_revisao_e_acima_e_automatica() {
-        assert_eq!(decisao_da_resposta(Some(0.6), false, 0.8), "revisao");
-        assert_eq!(decisao_da_resposta(Some(0.8), false, 0.8), "automatica");
     }
 }
 
@@ -3691,24 +3645,6 @@ fn destino_do_bot(resolucao: &serde_json::Value, remetente: &str) -> String {
         .to_string()
 }
 
-#[cfg(test)]
-mod testes_destino_do_bot {
-    use super::destino_do_bot;
-
-    #[test]
-    fn responde_ao_destino_resolvido_e_nao_aos_digitos_do_lid() {
-        let lid = "82506422431828";
-        for destino in ["558899990000", "82506422431828@lid"] {
-            let r = serde_json::json!({ "destino": destino });
-            assert_eq!(destino_do_bot(&r, lid), destino);
-        }
-        assert_eq!(
-            destino_do_bot(&serde_json::json!({}), "558899990000"),
-            "558899990000"
-        );
-    }
-}
-
 /// Tudo que o acionamento do bot precisa saber, em valores próprios.
 ///
 /// Existe porque a resposta passou a acontecer numa `tokio::spawn` (ver E2): a
@@ -5263,115 +5199,6 @@ async fn historico_recente(
     turnos.split_off(excesso)
 }
 
-#[cfg(test)]
-mod tests_analise {
-    use super::{
-        etapas_json, intents_do_catalogo, registro_da_resposta, texto_para_busca, tipos_de_intencao,
-    };
-
-    #[test]
-    fn mensagem_curta_e_buscada_com_a_ultima_fala_do_atendente() {
-        let turno = |role: &str, c: &str| super::ia_engine::ChatTurnInput {
-            role: role.to_string(),
-            conteudo: c.to_string(),
-        };
-        let hist = vec![
-            turno("human", "quero banner"),
-            turno("ai", "Qual material: lona ou vinil?"),
-            turno("human", "e em lona?"),
-        ];
-        assert_eq!(
-            texto_para_busca("e em lona?", &hist),
-            "Qual material: lona ou vinil?\ne em lona?"
-        );
-        let longa = "quero saber o prazo de entrega dos banners em lona";
-        assert_eq!(texto_para_busca(longa, &hist), longa);
-        assert_eq!(texto_para_busca("500", &[]), "500");
-    }
-
-    #[test]
-    fn etapas_somam_por_nome() {
-        let e = |etapa: &str, ms: i64| super::ia_engine::client::EtapaOutput {
-            etapa: etapa.to_string(),
-            ms,
-        };
-        let j = etapas_json(&[
-            e("leitura", 120),
-            e("conferencia", 90),
-            e("conferencia", 80),
-        ]);
-        assert_eq!(j, serde_json::json!({ "leitura": 120, "conferencia": 170 }));
-    }
-
-    #[test]
-    fn catalogo_traz_a_coleta() {
-        let resp = serde_json::json!({ "intents": [{
-            "tag": "panfletos", "campos_coleta": ["formato", 3],
-            "max_perguntas": 2, "apos_coleta": "continuar"
-        }]});
-        let i = &intents_do_catalogo(&resp)[0];
-        assert_eq!(i.campos_coleta, vec!["formato".to_string()]);
-        assert_eq!((i.max_perguntas, i.apos_coleta.as_str()), (2, "continuar"));
-    }
-
-    #[test]
-    fn junta_as_tags_das_intencoes_cadastradas() {
-        let resp = serde_json::json!({
-            "intents": [
-                { "tag": "segunda_via_boleto", "grupo": "financeiro", "descricao": "boleto" },
-                { "tag": " duvida_entrega " },
-                { "tag": "" },
-                { "grupo": "sem_tag" },
-            ]
-        });
-        let intents = intents_do_catalogo(&resp);
-        assert_eq!(intents.len(), 2);
-        assert_eq!(intents[0].grupo, "financeiro");
-        assert_eq!(intents[0].descricao, "boleto");
-        assert_eq!(
-            tipos_de_intencao(&intents),
-            "segunda_via_boleto,duvida_entrega"
-        );
-        assert_eq!(
-            tipos_de_intencao(&intents_do_catalogo(&serde_json::json!({}))),
-            ""
-        );
-    }
-
-    #[test]
-    fn registro_da_resposta_sem_texto_e_com_motivo() {
-        let r = super::ia_engine::client::ResponderOutput {
-            resposta_texto: "texto que não pode ir para o registro".into(),
-            transferir_atendimento: true,
-            motivo_transferencia: "regra:Fechar pedido".into(),
-            regra_id: 7,
-            motor: "jev".into(),
-            trechos: vec![
-                super::ia_engine::client::TrechoAvaliadoOutput {
-                    id: "3".into(),
-                    aprovado: true,
-                    conflito: false,
-                },
-                super::ia_engine::client::TrechoAvaliadoOutput {
-                    id: "4".into(),
-                    aprovado: false,
-                    conflito: false,
-                },
-            ],
-            ..Default::default()
-        };
-        let reg = registro_da_resposta(10, "llm", true, &r, Some(2));
-        assert_eq!(reg["etapas"], serde_json::json!({}));
-        assert_eq!(reg["escalada"], false);
-        assert_eq!(reg["motor"], "jev");
-        assert_eq!(reg["regra_id"], 7);
-        assert_eq!(reg["fluxo_id"], 2);
-        assert_eq!(reg["trechos_aprovados"], serde_json::json!(["3"]));
-        assert_eq!(reg["trechos_descartados"], serde_json::json!(["4"]));
-        assert!(!reg.to_string().contains("não pode ir"));
-    }
-}
-
 /// Aplica a política de ticket/Kanban a um atendimento recém-aberto via RPC ao
 /// `data_postgres` e, havendo movimento, audita `ticket.transicionado` + `kanban.movido`
 /// e publica o evento de realtime para o tenant (WS-2.4).
@@ -6066,6 +5893,179 @@ async fn enviar_midia_outbound(
         tracing::warn!("envio do anexo outbound falhou");
     }
     envio
+}
+
+#[cfg(test)]
+mod tests_atribuicao {
+    use super::payload_da_atribuicao;
+
+    #[test]
+    fn avisa_o_usuario_de_quem_recebeu() {
+        let resp = serde_json::json!({
+            "atendente_id": 4,
+            "atendente_usuario_id": 17,
+            "fluxo_nome": "Financeiro",
+        });
+        let payload = payload_da_atribuicao(99, &resp).unwrap();
+        assert_eq!(payload["usuario_id"], 17);
+        assert_eq!(payload["atendimento_id"], 99);
+        assert_eq!(payload["fluxo_nome"], "Financeiro");
+    }
+
+    #[test]
+    fn sem_atribuicao_ou_sem_login_nao_ha_quem_avisar() {
+        assert!(payload_da_atribuicao(1, &serde_json::json!({})).is_none());
+        let sem_login = serde_json::json!({ "atendente_id": 4, "atendente_usuario_id": null });
+        assert!(payload_da_atribuicao(1, &sem_login).is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests_decisao {
+    use super::decisao_da_resposta;
+
+    #[test]
+    fn fallback_nao_se_passa_por_resposta_da_ia() {
+        assert_eq!(decisao_da_resposta(None, false, 0.8), "degradada");
+    }
+
+    #[test]
+    fn transferencia_vence_a_faixa_de_confianca() {
+        assert_eq!(decisao_da_resposta(Some(0.95), true, 0.8), "transferida");
+    }
+
+    #[test]
+    fn abaixo_da_automatica_e_revisao_e_acima_e_automatica() {
+        assert_eq!(decisao_da_resposta(Some(0.6), false, 0.8), "revisao");
+        assert_eq!(decisao_da_resposta(Some(0.8), false, 0.8), "automatica");
+    }
+}
+
+#[cfg(test)]
+mod testes_destino_do_bot {
+    use super::destino_do_bot;
+
+    #[test]
+    fn responde_ao_destino_resolvido_e_nao_aos_digitos_do_lid() {
+        let lid = "82506422431828";
+        for destino in ["558899990000", "82506422431828@lid"] {
+            let r = serde_json::json!({ "destino": destino });
+            assert_eq!(destino_do_bot(&r, lid), destino);
+        }
+        assert_eq!(
+            destino_do_bot(&serde_json::json!({}), "558899990000"),
+            "558899990000"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests_analise {
+    use super::{
+        etapas_json, intents_do_catalogo, registro_da_resposta, texto_para_busca, tipos_de_intencao,
+    };
+
+    #[test]
+    fn mensagem_curta_e_buscada_com_a_ultima_fala_do_atendente() {
+        let turno = |role: &str, c: &str| super::ia_engine::ChatTurnInput {
+            role: role.to_string(),
+            conteudo: c.to_string(),
+        };
+        let hist = vec![
+            turno("human", "quero banner"),
+            turno("ai", "Qual material: lona ou vinil?"),
+            turno("human", "e em lona?"),
+        ];
+        assert_eq!(
+            texto_para_busca("e em lona?", &hist),
+            "Qual material: lona ou vinil?\ne em lona?"
+        );
+        let longa = "quero saber o prazo de entrega dos banners em lona";
+        assert_eq!(texto_para_busca(longa, &hist), longa);
+        assert_eq!(texto_para_busca("500", &[]), "500");
+    }
+
+    #[test]
+    fn etapas_somam_por_nome() {
+        let e = |etapa: &str, ms: i64| super::ia_engine::client::EtapaOutput {
+            etapa: etapa.to_string(),
+            ms,
+        };
+        let j = etapas_json(&[
+            e("leitura", 120),
+            e("conferencia", 90),
+            e("conferencia", 80),
+        ]);
+        assert_eq!(j, serde_json::json!({ "leitura": 120, "conferencia": 170 }));
+    }
+
+    #[test]
+    fn catalogo_traz_a_coleta() {
+        let resp = serde_json::json!({ "intents": [{
+            "tag": "panfletos", "campos_coleta": ["formato", 3],
+            "max_perguntas": 2, "apos_coleta": "continuar"
+        }]});
+        let i = &intents_do_catalogo(&resp)[0];
+        assert_eq!(i.campos_coleta, vec!["formato".to_string()]);
+        assert_eq!((i.max_perguntas, i.apos_coleta.as_str()), (2, "continuar"));
+    }
+
+    #[test]
+    fn junta_as_tags_das_intencoes_cadastradas() {
+        let resp = serde_json::json!({
+            "intents": [
+                { "tag": "segunda_via_boleto", "grupo": "financeiro", "descricao": "boleto" },
+                { "tag": " duvida_entrega " },
+                { "tag": "" },
+                { "grupo": "sem_tag" },
+            ]
+        });
+        let intents = intents_do_catalogo(&resp);
+        assert_eq!(intents.len(), 2);
+        assert_eq!(intents[0].grupo, "financeiro");
+        assert_eq!(intents[0].descricao, "boleto");
+        assert_eq!(
+            tipos_de_intencao(&intents),
+            "segunda_via_boleto,duvida_entrega"
+        );
+        assert_eq!(
+            tipos_de_intencao(&intents_do_catalogo(&serde_json::json!({}))),
+            ""
+        );
+    }
+
+    #[test]
+    fn registro_da_resposta_sem_texto_e_com_motivo() {
+        let r = super::ia_engine::client::ResponderOutput {
+            resposta_texto: "texto que não pode ir para o registro".into(),
+            transferir_atendimento: true,
+            motivo_transferencia: "regra:Fechar pedido".into(),
+            regra_id: 7,
+            motor: "jev".into(),
+            trechos: vec![
+                super::ia_engine::client::TrechoAvaliadoOutput {
+                    id: "3".into(),
+                    aprovado: true,
+                    conflito: false,
+                },
+                super::ia_engine::client::TrechoAvaliadoOutput {
+                    id: "4".into(),
+                    aprovado: false,
+                    conflito: false,
+                },
+            ],
+            ..Default::default()
+        };
+        let reg = registro_da_resposta(10, "llm", true, &r, Some(2));
+        assert_eq!(reg["etapas"], serde_json::json!({}));
+        assert_eq!(reg["escalada"], false);
+        assert_eq!(reg["motor"], "jev");
+        assert_eq!(reg["regra_id"], 7);
+        assert_eq!(reg["fluxo_id"], 2);
+        assert_eq!(reg["trechos_aprovados"], serde_json::json!(["3"]));
+        assert_eq!(reg["trechos_descartados"], serde_json::json!(["4"]));
+        assert!(!reg.to_string().contains("não pode ir"));
+    }
 }
 
 #[cfg(test)]
