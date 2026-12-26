@@ -64,8 +64,10 @@ Nunca commitar `.env`, `infra/.env.deploy` nem o conteúdo decodificado do secre
 
 ## Roteador de modelo e seletor de skill (Claude Code)
 
-Um gancho `UserPromptSubmit` (`.claude/hooks/roteador.py`, Python só com biblioteca
-padrão) faz **uma** chamada ao Jev por mensagem e decide em código:
+O roteador é o plugin `roteador@roteador-claude` (motor em Rust, fonte em
+`/opt/smartcore/ops/roteador-claude` no VPS). Os ganchos vêm do plugin, não do
+`settings.json`. O gancho `UserPromptSubmit` faz até **duas** chamadas ao Jev por
+mensagem e decide em código:
 
 - **nível** (simples/rotina/difícil) → modelo do subagente (haiku/sonnet/opus);
 - **especialista** entre os agentes de `.context/agents/` (ou `general-purpose`);
@@ -80,24 +82,25 @@ padrão) faz **uma** chamada ao Jev por mensagem e decide em código:
 
 `/roteador status` mostra o modo, se a chave chega ao gancho e a última decisão.
 
-**Regra do dono** (`REGRA_AUTONOMIA` em `roteador.py`): nos modos `skills` e `on`,
+**Regra do dono** (`.claude/roteador/regras.md`, local e fora do git): nos modos `skills` e `on`,
 toda mensagem do usuário que passa pelo roteador (todas, menos as que começam com
 `>>` ou `/`) recebe também a regra de autonomia e conclusão: nada de
 pergunta de decisão (dúvida técnica vai a um subagente de pesquisa, que escolhe a
 opção mais robusta, com o motivo registrado em uma linha) e conclusão só depois de
 executar tudo, conferir e revisar. As proibições de produção e de gasto continuam
 valendo. A regra não muda a decisão do roteador. Vale para a sessão local e para a do
-servidor (o gancho é o mesmo arquivo versionado).
+servidor, desde que cada máquina tenha o seu `regras.md`.
 
-**Papel do coordenador** (`REGRA_COORDENADOR` em `roteador.py`, só no modo `on`): em
+**Papel do coordenador** (injetado pelo plugin, só no modo `on`): em
 toda decisão — qualquer nível, com ou sem skill, entregável texto ou não, continuação
 ou não — a sessão principal não responde, não pesquisa, não edita e não executa nada
 para atender à mensagem; toda interação, inclusive pergunta curta, vai a um subagente
 com o `model` indicado, e a sessão principal só distribui, acompanha (SendMessage) e
 devolve o resultado. Pesquisar, executar, conferir e revisar (da regra do dono) são
 exigidos do subagente. Esse parágrafo não é repassado ao subagente. No modo `skills`
-ele não entra, porque esse modo não delega. A exceção continua sendo o atalho `>>`,
-pedido explícito do dono para a sessão principal responder direto.
+ele não entra, porque esse modo não delega. As exceções são o atalho `>>`,
+pedido explícito do dono para a sessão principal responder direto, e a pergunta simples com a
+sessão ainda pequena (limite em `/roteador direto <tokens|on|off>`).
 
 **Atalhos** (no início da mensagem): `>>` passa direto; `#rapido`, `#padrao`,
 `#profundo` forçam o nível; `$<slug>` força a skill; `/slug` (stub de comando) usa a
@@ -119,15 +122,17 @@ Claude Code a repassa ao gancho). Nunca no repositório nem no log.
 (rotação em 5 MB; mensagem mascarada e truncada), `status.txt` (texto pronto da linha de
 status — o `statusLine` só faz `cat`, sem Python) e `catalogo.json` (cache por mtime).
 
-**Contrato do gancho** (para portar sem mudar o resto): stdin = JSON do Claude Code
-(`prompt`, `session_id`); stdout = `hookSpecificOutput.additionalContext` ou nada;
-efeitos = uma linha no JSONL e o `status.txt`. Registrado no `settings.json` em
-*exec form*, no `~/.claude/settings.json` global de cada máquina: no Windows
-`py -3 ${CLAUDE_PROJECT_DIR}/.claude/hooks/roteador.py` — nunca `python3`, que lá é o
-alias da Microsoft Store; no VPS (Linux, sem `py`) `python3` com o mesmo argumento. O
-comando `/roteador` escolhe sozinho: `py -3` se existir, senão `python3`.
+**Atualização do plugin**: na pasta do projeto,
+`claude plugin update roteador@roteador-claude --scope local`, e reabrir a sessão para os
+ganchos recarregarem. `roteador versao` mostra motor e plugin; `roteador validar` confere a
+biblioteca e a configuração. O comando `/roteador` chama `roteador modo`.
 
-**Calibração**: `py -3 .claude/hooks/avaliar_roteador.py` roda os casos de
+**Python que ficou** em `.claude/hooks/`: o `roteador.py` não é mais gancho. Continua no
+repositório porque `continuidade.py` (usado pelo vigia), `validar_skills.py`,
+`gerar_stubs_skills.py` e os testes do CI importam dele.
+
+**Calibração** (versão em Python, histórica; no motor atual: `roteador avaliar`):
+`py -3 .claude/hooks/avaliar_roteador.py` roda os casos de
 `avaliar_casos.json` em modo seco e imprime a matriz de nível, o acerto de skill, a
 continuação e as latências. Em 2026-10-01: nível 36/40 (os 4 erros para cima, nenhum
 abaixo), skill 38/40, continuação 4/4, Jev ~365 ms (p95 ~405 ms), partida do processo
@@ -208,7 +213,13 @@ faz a sessão que parou por limite voltar sozinha, sem o coordenador intervir.
 - **Comandos**: `continuidade.py --status`, `--verificar --seco` (diz o que faria) e
   `--registrar-hooks <settings.json>` (idempotente, com backup).
 
-**Instalação** (valida com `py_compile` + `--status` + `--verificar --seco` antes de ativar):
+**No VPS, o verificador é o motor em Rust**: o drop-in
+`/etc/systemd/system/roteador-continuidade.service.d/10-motor-rust.conf` troca o
+`ExecStart` por `roteador verificar`, e o `20-killmode.conf` usa `KillMode=process` para o
+systemd não encerrar a retomada destacada. **Não rode os instaladores abaixo com o plugin
+ativo**: eles registram os ganchos em Python e cada evento seria tratado duas vezes.
+
+**Instalação da versão em Python** (valida com `py_compile` + `--status` + `--verificar --seco` antes de ativar):
 
 - VPS: `git -C /opt/smartcore/ops/smart-core-assistant-v2 pull --ff-only origin dev` e
   `bash smart-agent-config/scripts/continuidade/instalar-vps.sh`. O script registra os
