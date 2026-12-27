@@ -10543,6 +10543,16 @@ impl AdminService for AdminFacade {
             "before_id": inner.before_id,
         });
 
+        // Quem lê a conversa é decidido no `data_postgres`, que precisa dos fluxos
+        // de quem pede: sem eles, o atendente comum seria sempre negado.
+        let auth_user_id = claims.sub.parse::<i32>().unwrap_or(0);
+        let flow_permissions = if claims.is_superuser {
+            Vec::new()
+        } else {
+            resolver_flow_permissions_web(&self.deps, &claims.tenant_id, auth_user_id, &traceparent)
+                .await
+        };
+
         let env_req = Envelope {
             tenant_id: tenant_uuid.to_string(),
             schema_version: 1,
@@ -10553,9 +10563,10 @@ impl AdminService for AdminFacade {
             kind: MessageKind::Request as i32,
             method: "GetThread".to_string(),
             payload: serde_json::to_vec(&payload).unwrap(),
-            auth_user_id: claims.sub.parse::<i32>().unwrap_or(0),
+            auth_user_id,
             auth_scopes: claims.scopes.clone(),
             auth_is_superuser: claims.is_superuser,
+            flow_permissions,
             ..Default::default()
         };
 
@@ -14345,8 +14356,16 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
     );
 
     // CORS restritivo (defesa em profundidade mesmo servindo na mesma origem que o WASM).
+    let origens = origens_permitidas(std::env::var(VAR_ORIGENS).ok().as_deref());
+    if origens.is_empty() {
+        tracing::warn!("{VAR_ORIGENS} vazia: gRPC-Web liberado só para páginas da própria máquina");
+    } else {
+        tracing::info!(?origens, "origens aceitas no gRPC-Web");
+    }
     let cors = tower_http::cors::CorsLayer::new()
-        .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
+        .allow_origin(tower_http::cors::AllowOrigin::predicate(
+            move |origem, _| origem_permitida(&origens, origem),
+        ))
         .allow_methods(tower_http::cors::Any)
         .allow_headers([
             http::header::CONTENT_TYPE,
@@ -14375,6 +14394,47 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
         .serve(addr)
         .await?;
     Ok(())
+}
+
+/// Origens web aceitas, separadas por vírgula (`https://host[:porta]`). Cada
+/// ambiente define a sua em `docker/stack/<env>.vars`. O app desktop não envia
+/// `Origin`, então não depende desta lista.
+const VAR_ORIGENS: &str = "GRPC_WEB_ORIGENS_PERMITIDAS";
+
+/// Lê a lista de origens. Item que não é uma origem (sem esquema, com caminho ou
+/// `*`) é descartado com aviso: um erro de digitação não pode abrir a API.
+fn origens_permitidas(valor: Option<&str>) -> Vec<String> {
+    valor
+        .unwrap_or_default()
+        .split(',')
+        .map(|item| item.trim().trim_end_matches('/').to_ascii_lowercase())
+        .filter(|item| !item.is_empty())
+        .filter(|item| {
+            let valida = item
+                .strip_prefix("https://")
+                .or_else(|| item.strip_prefix("http://"))
+                .is_some_and(|host| !host.is_empty() && !host.contains(['/', '*', ' ']));
+            if !valida {
+                tracing::warn!(item, "{VAR_ORIGENS}: item ignorado, não é uma origem");
+            }
+            valida
+        })
+        .collect()
+}
+
+/// A página desta origem pode ler as respostas da API? Sem lista configurada
+/// (execução na máquina do desenvolvedor), só as páginas da própria máquina.
+fn origem_permitida(permitidas: &[String], origem: &http::HeaderValue) -> bool {
+    let Ok(origem) = origem.to_str() else {
+        return false;
+    };
+    if !permitidas.is_empty() {
+        return permitidas.iter().any(|p| p == origem);
+    }
+    let host = origem
+        .strip_prefix("http://")
+        .and_then(|resto| resto.split(':').next());
+    matches!(host, Some("localhost" | "127.0.0.1"))
 }
 
 /// Um campo do catálogo, do JSON do `data_postgres` para o protobuf.
@@ -15535,6 +15595,136 @@ mod tests {
             .consultar_cnpj(pedido("00000000000191", &leitor))
             .await
             .unwrap_err();
+        assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// Só a origem do ambiente é aceita; endereço parecido, `null` e item
+    /// inválido da lista não abrem a API.
+    #[test]
+    fn grpc_web_aceita_so_as_origens_configuradas() {
+        let origem = |o: &'static str| http::HeaderValue::from_static(o);
+        let lista = origens_permitidas(Some(
+            " https://App.exemplo.com/ ,, *, https://*, app.exemplo.com, https://x.com/y,http://b:80",
+        ));
+        assert_eq!(lista, vec!["https://app.exemplo.com", "http://b:80"]);
+        assert!(origem_permitida(&lista, &origem("https://app.exemplo.com")));
+        for recusada in [
+            "https://app.exemplo.com.invasor.com",
+            "https://invasor.com",
+            "http://app.exemplo.com",
+            "http://localhost:8080",
+            "null",
+        ] {
+            assert!(!origem_permitida(&lista, &origem(recusada)), "{recusada}");
+        }
+
+        // Sem lista: só a própria máquina.
+        let vazia = origens_permitidas(None);
+        assert!(origem_permitida(&vazia, &origem("http://localhost:8080")));
+        assert!(origem_permitida(&vazia, &origem("http://127.0.0.1:5000")));
+        for recusada in ["https://app.exemplo.com", "http://localhost.invasor.com"] {
+            assert!(!origem_permitida(&vazia, &origem(recusada)), "{recusada}");
+        }
+    }
+
+    /// O `GetThread` leva os fluxos de quem pede (é com eles que o
+    /// `data_postgres` decide quem lê) e a negação chega como permissão negada.
+    #[tokio::test]
+    async fn get_thread_envia_os_fluxos_e_repassa_a_negacao() {
+        use transport::runtime::{Endpoint, Server};
+
+        let _ =
+            application::jwt::inicializar_chaves("segredo_de_teste_de_pelo_menos_32_bytes_longo");
+        let addr = |i: u16| format!("tcp://127.0.0.1:{}", 29700 + i);
+        let resposta = |env: Envelope, corpo: serde_json::Value| Envelope {
+            kind: MessageKind::Reply as i32,
+            payload: serde_json::to_vec(&corpo).unwrap(),
+            ..env
+        };
+        let pg = Server::new(Endpoint::parse(&addr(0)).unwrap(), "flatbuffers")
+            .route("GetUserFlowPermissions", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "permissions": [3] })) })
+            })
+            .route("GetThread", move |env| {
+                Box::pin(async move {
+                    let pedido: serde_json::Value = serde_json::from_slice(&env.payload).unwrap();
+                    if env.flow_permissions == vec![3] && pedido["atendimento_id"] == 7 {
+                        return resposta(env, serde_json::json!({ "mensagens": [{ "id": 1 }] }));
+                    }
+                    Envelope {
+                        kind: MessageKind::Error as i32,
+                        error: Some(contracts::ErrorEnvelope {
+                            code: "AUTH_INSUFFICIENT_SCOPE".into(),
+                            ..Default::default()
+                        }),
+                        ..env
+                    }
+                })
+            });
+        let rd = Server::new(Endpoint::parse(&addr(1)).unwrap(), "flatbuffers")
+            .route("IsTokenBlocked", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({ "blocked": false })) })
+            })
+            .route("GetCache", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({})) })
+            })
+            .route("SetCache", move |env| {
+                Box::pin(async move { resposta(env, serde_json::json!({})) })
+            });
+        for servidor in [pg, rd] {
+            tokio::spawn(async move {
+                let _ = servidor.run().await;
+            });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let cliente = |i: u16| {
+            transport::MuxClient::conectar(
+                Endpoint::parse(&addr(i)).unwrap(),
+                Box::new(transport::codec::FlatbuffersCodec),
+            )
+        };
+        let deps = Arc::new(AuthDeps {
+            pg: cliente(0).await.unwrap(),
+            redis: cliente(1).await.unwrap(),
+            access_ttl_s: 900,
+            refresh_ttl_s: 604_800,
+            login_rate_max: 5,
+            login_rate_window_s: 300,
+            storage: None,
+        });
+        let facade = AdminFacade::new(
+            deps,
+            bus_stub().await,
+            stub_rpc(&addr(4)).await,
+            crate::realtime::RealtimeManager::new("redis://127.0.0.1:63799").unwrap(),
+            stub_rpc(&addr(2)).await,
+            Arc::new(ia_client::MockIaEngineClient::new()),
+            application::pagamento::RegistroProvedores::default(),
+        );
+        let agora = chrono::Utc::now().timestamp();
+        let token = application::jwt::gerar_access_token(&application::jwt::Claims {
+            sub: "1".to_string(),
+            tenant_id: Uuid::new_v4().to_string(),
+            scopes: vec!["atendimentos:read".to_string()],
+            is_superuser: false,
+            jti: "jti-thread".to_string(),
+            iat: agora as usize,
+            exp: (agora + 300) as usize,
+        })
+        .unwrap();
+        let pedido = |atendimento_id: i32| {
+            let mut req = Request::new(GetThreadRequest {
+                atendimento_id,
+                ..Default::default()
+            });
+            req.metadata_mut()
+                .insert("authorization", format!("Bearer {token}").parse().unwrap());
+            req
+        };
+
+        let lidas = facade.get_thread(pedido(7)).await.expect("thread");
+        assert_eq!(lidas.into_inner().mensagens.len(), 1);
+        let erro = facade.get_thread(pedido(8)).await.unwrap_err();
         assert_eq!(erro.code(), tonic::Code::PermissionDenied);
     }
 

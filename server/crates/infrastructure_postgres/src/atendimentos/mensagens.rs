@@ -4,7 +4,11 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::encaminhamento::{bloco_midia_da_mensagem, METADADO_SELO};
-use crate::{errors::DbError, security::RequestContext};
+use crate::{
+    errors::DbError,
+    operacional::atendentes::{AtendenteRepository, PostgresAtendenteRepository},
+    security::RequestContext,
+};
 
 /// Valor de `oraculo_mensagem.remetente` para as mensagens do assistente virtual.
 /// É o discriminador de `gerado_por_ia` na escrita (ver [`MensagemRepository::criar`])
@@ -504,7 +508,7 @@ impl MensagemRepository for PostgresMensagemRepository {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<Mensagem>, DbError> {
-        ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
+        exigir_leitura_da_conversa(tx, ctx, atendimento_id).await?;
         // Janela das mais RECENTES: a subconsulta ordena do fim para o começo e
         // corta `limit` (pulando `offset` do fim); a consulta de fora devolve
         // em ordem crescente, como a tela desenha e como o worker monta o
@@ -1118,6 +1122,51 @@ pub async fn anexar_analise_mensagem(
     Ok(())
 }
 
+/// Quem pode ler o conteúdo de uma conversa (mensagens, mídias e linha do tempo).
+///
+/// Lê quem enxerga o fluxo dela, o atendente responsável (mesmo depois de ela
+/// ir para um fluxo que ele não vê) e os administradores. O worker passa pelo
+/// escopo `*`. Sem fluxo (antes do roteamento), basta o escopo de leitura: é a
+/// mesma regra do quadro.
+#[tracing::instrument(skip_all, fields(atendimento_id = atendimento_id))]
+pub async fn exigir_leitura_da_conversa(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    atendimento_id: i32,
+) -> Result<(), DbError> {
+    ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
+    if ctx.ve_todos_os_fluxos() {
+        return Ok(());
+    }
+    let conversa: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(
+        "SELECT fluxo_atendimento_id, atendente_humano_id FROM oraculo_atendimento \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(ctx.tenant_id)
+    .bind(atendimento_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((fluxo_id, responsavel_id)) = conversa else {
+        return Err(DbError::NotFound);
+    };
+    let Some(fluxo_id) = fluxo_id else {
+        return Ok(());
+    };
+    if ctx.has_flow_permission(fluxo_id) {
+        return Ok(());
+    }
+    if let Some(responsavel_id) = responsavel_id {
+        let atendente = PostgresAtendenteRepository
+            .buscar_por_usuario(tx, ctx, ctx.user_id)
+            .await?;
+        if atendente.is_some_and(|a| a.id == responsavel_id) {
+            return Ok(());
+        }
+    }
+    // Registra o aviso de auditoria e devolve a negação.
+    ctx.exigir_fluxo(fluxo_id)
+}
+
 /// P2 — as `limit` mensagens imediatamente **anteriores** a `before_id`.
 ///
 /// Devolve em ordem crescente, como a tela desenha. O cursor é o id (não o
@@ -1132,7 +1181,7 @@ pub async fn listar_anteriores_a(
     before_id: i32,
     limit: i64,
 ) -> Result<Vec<Mensagem>, DbError> {
-    ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
+    exigir_leitura_da_conversa(tx, ctx, atendimento_id).await?;
     let rows = sqlx::query_as::<_, Mensagem>(
         r#"SELECT * FROM (
                SELECT id, tenant_id, atendimento_id, tipo, conteudo, remetente,

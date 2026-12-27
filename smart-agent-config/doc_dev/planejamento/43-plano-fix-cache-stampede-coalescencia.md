@@ -1,6 +1,6 @@
 # 43 — Plano: correção de cache stampede e concorrência nos caches (moka)
 
-> **Status:** plano canonizado em 2026-12-13 — execução de ponta a ponta autorizada pelo dono.
+> **Status:** concluído. E1 a E3 na `dev` (último merge `c75b14ad`, `v0.2.5-beta.24`); registro fechado em 2026-12-27.
 > **Origem:** auditoria de performance de 13/12 (relatório na conversa, não salvo;
 > reconstruído e conferido no código da `dev` em `562d8d6d`).
 > **Fonte da verdade:** `.context/plans/fix-cache-stampede-coalescencia.md` (plano
