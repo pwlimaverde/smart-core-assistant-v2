@@ -385,9 +385,57 @@ jobs:
           cache-from: type=gha,scope=mcp-server
           cache-to: type=gha,mode=max,scope=mcp-server
 
+  # Barra a implantação de imagem com falha CRÍTICA que já tem correção. É aqui, e
+  # não no ci.yml, porque é aqui que a imagem nasce; a prod promove o mesmo digest.
+  # Sem correção publicada não reprova: não há o que fazer.
+  varre-imagens:
+    name: Varre as imagens construídas (trivy)
+    needs: [build-server, build-web, build-web-tenant, build-ia-engine, build-ia-engine-jev, build-mcp-server]
+    if: ${{ always() && !cancelled() && contains(needs.*.result, 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Instala trivy
+        env:
+          VERSAO: 0.77.0
+          SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$VERSAO/trivy_${VERSAO}_Linux-64bit.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/trivy.tgz" -C /usr/local/bin trivy
+      - name: Varre
+        env:
+          RESULTADOS: >-
+            smartcore-server=${{ needs.build-server.result }}
+            smartcore-web=${{ needs.build-web.result }}
+            smartcore-web-tenant=${{ needs.build-web-tenant.result }}
+            smartcore-ia-engine=${{ needs.build-ia-engine.result }}
+            smartcore-ia-engine-jev=${{ needs.build-ia-engine-jev.result }}
+            smartcore-mcp-server=${{ needs.build-mcp-server.result }}
+        run: |
+          set -euo pipefail
+          infra/ci/audita-dependencias.sh excecoes imagem > "$RUNNER_TEMP/trivyignore"
+          falhou=0
+          for par in $RESULTADOS; do
+            [ "${par#*=}" = success ] || continue
+            imagem="ghcr.io/$GITHUB_REPOSITORY/${par%%=*}:sha-${GITHUB_SHA::7}"
+            echo "::group::${par%%=*}"
+            trivy image --quiet --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 \
+              --ignorefile "$RUNNER_TEMP/trivyignore" "$imagem" || falhou=1
+            echo "::endgroup::"
+          done
+          [ "$falhou" = 0 ] || { echo "::error::imagem com falha crítica que já tem correção (ver os grupos acima)"; exit 1; }
+
   deploy-dev:
     name: Deploy DEV (bundle vX.Y.Z-beta.N)
-    needs: [changes, build-server, build-web, build-web-tenant, build-ia-engine, build-ia-engine-jev, build-mcp-server]
+    needs: [changes, build-server, build-web, build-web-tenant, build-ia-engine, build-ia-engine-jev, build-mcp-server, varre-imagens]
     if: >-
       ${{ always()
           && needs.build-server.result != 'failure'
@@ -396,6 +444,7 @@ jobs:
           && needs.build-ia-engine.result != 'failure'
           && needs.build-ia-engine-jev.result != 'failure'
           && needs.build-mcp-server.result != 'failure'
+          && needs.varre-imagens.result != 'failure'
           && (needs.changes.outputs.server == 'true'
               || needs.changes.outputs.web == 'true'
               || needs.changes.outputs.ia_engine == 'true'

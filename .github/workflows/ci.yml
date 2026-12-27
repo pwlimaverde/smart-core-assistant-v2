@@ -236,19 +236,13 @@ jobs:
           # foi criado pelas migrations no step de testes (mesmo container persiste).
           DATABASE_URL: postgres://postgres:postgres@localhost:5434/smartcore_v2
 
-  # Vulnerabilidades conhecidas nas dependências (RustSec). O workspace tem ~40
-  # dependências diretas e centenas de transitivas — sem esta consulta, um advisory
-  # publicado numa delas só apareceria em auditoria manual.
-  #
-  # INFORMATIVO por ora (`continue-on-error`) de propósito: o advisory chega pela
-  # base do RustSec, não por mudança nossa, e um CVE novo numa transitiva deixaria
-  # o pipeline vermelho sem nenhum commit envolvido. Depois de triado o backlog
-  # atual (a primeira execução é que vai mostrá-lo), remova o `continue-on-error`
-  # para virar gate — é o mesmo caminho que a cobertura do ia_engine seguiu.
+  # Vulnerabilidades conhecidas nas dependências Rust e Python. BLOQUEIA (as Dart
+  # são conferidas no job do Flutter, que resolve o pubspec.lock; as imagens, no
+  # deploy-dev). Aviso sem correção: exceção com prova e prazo de 30 dias em
+  # infra/ci/excecoes-auditoria.txt.
   auditoria_dependencias:
-    name: Dependências — advisories RustSec
+    name: Dependências — vulnerabilidades (Rust e Python)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       # Binário pronto do RustSec, por versão e hash: compilar levava minutos e
@@ -266,8 +260,19 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$nome.tgz" -C "$RUNNER_TEMP"
           install -m 755 "$RUNNER_TEMP/$nome/cargo-audit" "$HOME/.cargo/bin/cargo-audit"
       - name: cargo audit
-        working-directory: server
-        run: cargo audit
+        run: infra/ci/audita-dependencias.sh rust
+
+      - name: Instala uv
+        if: always()
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: pip-audit
+        if: always()
+        env:
+          PIP_AUDIT_VERSAO: 2.10.1
+        run: infra/ci/audita-dependencias.sh python
 
   # Fecha a lacuna histórica: os 44 testes do ia_engine nunca rodaram no CI (só
   # localmente). Job próprio, sem dependência do banco (o ia_engine não fala com
@@ -520,6 +525,8 @@ jobs:
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
         run: sh infra/deploy/teste-backup-remoto.sh
+      - name: teste das exceções da auditoria de dependências
+        run: bash infra/ci/teste-audita-dependencias.sh
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).
@@ -595,6 +602,20 @@ jobs:
       - name: dart pub get (workspace)
         working-directory: clients
         run: dart pub get
+
+      # O pub não tem auditoria própria: o osv-scanner lê o lock que o `pub get`
+      # acabou de resolver (o repositório não versiona o pubspec.lock).
+      - name: Vulnerabilidades nas dependências Dart
+        env:
+          VERSAO: 2.8.1
+          SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v$VERSAO/osv-scanner_linux_amd64"
+          echo "$SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          PATH="$RUNNER_TEMP:$PATH" infra/ci/audita-dependencias.sh pub
 
       - name: melos analyze
         working-directory: clients
