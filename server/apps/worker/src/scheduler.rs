@@ -651,9 +651,11 @@ fn motivo_da_falha_de_extracao(erro: &ia_engine::client::IaEngineError) -> Optio
         // `Invalid` traz a mensagem de domínio do ia_engine, já pronta para ler
         // ("formato não suportado…", "protegido por senha…").
         IaEngineError::Invalid(msg) if !msg.trim().is_empty() => Some(msg.clone()),
-        IaEngineError::Invalid(_) | IaEngineError::Internal(_) => {
-            Some("não foi possível ler o arquivo".to_string())
-        }
+        IaEngineError::Invalid(_)
+        | IaEngineError::Internal(_)
+        | IaEngineError::SemCredito(_)
+        | IaEngineError::MidiaIndisponivel(_)
+        | IaEngineError::SemFala(_) => Some("não foi possível ler o arquivo".to_string()),
     }
 }
 

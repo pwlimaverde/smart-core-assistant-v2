@@ -60,12 +60,7 @@ impl Redator for RedatorIa<'_> {
             Ok(_) => Ok(RespostaDaIa::SemMudanca),
             Err(e) => {
                 // Só o tipo: a mensagem vem de fora e poderia ecoar o texto.
-                let motivo = match e {
-                    IaEngineError::Timeout => "timeout",
-                    IaEngineError::Unavailable(_) => "indisponivel",
-                    IaEngineError::Invalid(_) => "invalido",
-                    IaEngineError::Internal(_) => "interno",
-                };
+                let motivo = e.motivo();
                 tracing::warn!(
                     error_code = "SUGESTAO_IA_FALHOU",
                     motivo,

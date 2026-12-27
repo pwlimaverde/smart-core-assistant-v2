@@ -512,6 +512,10 @@ jobs:
       # O que o promtail grava no Loki: sintaxe e máscaras, com a imagem do compose.
       - name: teste do promtail (sintaxe e máscaras)
         run: sh infra/deploy/teste-promtail.sh
+      # O deploy de infra é a única hora em que o Grafana lê as regras: um erro
+      # aqui o derruba, e os alertas ficam mudos.
+      - name: teste dos alertas (expressões e provisionamento do Grafana)
+        run: sh infra/deploy/teste-alertas.sh
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).

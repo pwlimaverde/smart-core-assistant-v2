@@ -330,13 +330,20 @@ impl std::fmt::Debug for SugerirEscritaOutput {
 
 /// Erro do cliente `ia_engine`, já classificado por retentabilidade (usado pelo
 /// decorator `ResilientIaEngine`). `Timeout`/`Unavailable` são transitórios
-/// (retry vale a pena); `Invalid`/`Internal` são definitivos.
+/// (retry vale a pena); os demais são definitivos para a chamada em curso.
 #[derive(Debug, Clone)]
 pub enum IaEngineError {
     Timeout,
     Unavailable(String),
     Invalid(String),
     Internal(String),
+    /// Conta do provedor de IA sem crédito: repetir agora falha de novo; mais
+    /// tarde, com crédito, o mesmo pedido passa.
+    SemCredito(String),
+    /// O `ia_engine` não conseguiu baixar o arquivo da URL.
+    MidiaIndisponivel(String),
+    /// O áudio foi lido e não tem fala.
+    SemFala(String),
 }
 
 impl std::fmt::Display for IaEngineError {
@@ -346,6 +353,11 @@ impl std::fmt::Display for IaEngineError {
             IaEngineError::Unavailable(m) => write!(f, "ia_engine indisponível: {m}"),
             IaEngineError::Invalid(m) => write!(f, "requisição inválida ao ia_engine: {m}"),
             IaEngineError::Internal(m) => write!(f, "erro interno do ia_engine: {m}"),
+            IaEngineError::SemCredito(m) => write!(f, "provedor de IA sem crédito: {m}"),
+            IaEngineError::MidiaIndisponivel(m) => {
+                write!(f, "ia_engine não baixou a mídia: {m}")
+            }
+            IaEngineError::SemFala(m) => write!(f, "áudio sem fala: {m}"),
         }
     }
 }
@@ -356,6 +368,20 @@ impl IaEngineError {
     /// `true` quando vale a pena retentar (erro transitório de rede/disponibilidade).
     pub fn retentavel(&self) -> bool {
         matches!(self, IaEngineError::Timeout | IaEngineError::Unavailable(_))
+    }
+
+    /// Código curto do erro, com cardinalidade fechada: serve a métrica, log e
+    /// auditoria sem levar a mensagem, que vem de fora.
+    pub fn motivo(&self) -> &'static str {
+        match self {
+            IaEngineError::Timeout => "timeout",
+            IaEngineError::Unavailable(_) => "indisponivel",
+            IaEngineError::Invalid(_) => "invalido",
+            IaEngineError::Internal(_) => "interno",
+            IaEngineError::SemCredito(_) => "sem_credito",
+            IaEngineError::MidiaIndisponivel(_) => "midia_indisponivel",
+            IaEngineError::SemFala(_) => "sem_fala",
+        }
     }
 }
 
