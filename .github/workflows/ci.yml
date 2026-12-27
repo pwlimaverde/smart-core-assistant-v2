@@ -520,6 +520,8 @@ jobs:
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
         run: sh infra/deploy/teste-backup-remoto.sh
+      - name: teste da publicação do instalador no feed (servidor falso)
+        run: bash infra/ci/teste-releases-feed.sh
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).

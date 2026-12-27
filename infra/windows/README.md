@@ -22,10 +22,11 @@ O workflow:
    confere os endereços dentro do `app.so`;
 2. empacota e assina com `vpk pack --channel <canal> --noPortable --skipVeloAppCheck --signParams …`;
    verifica as assinaturas e roda o teste ponta a ponta de auto-update;
-3. publica artefato + GitHub Release (`SmartCoreTenant-<canal>-Setup.exe`, `.sha256`,
-   `*.nupkg`, `releases.<canal>.json`, `assets.<canal>.json`, `RELEASES-<canal>`);
-4. envia tudo ao `releases_server` (`POST /upload`), se o secret
-   `RELEASES_UPLOAD_TOKEN` existir e o servidor responder.
+3. antes de tudo, confere que o `releases_server` está no ar e aceita o
+   `RELEASES_UPLOAD_TOKEN`; sem isso, o run falha em segundos (ensaio também);
+4. depois do build, publica no feed (`POST /upload`), lê o feed e exige a versão lá;
+   só então cria a GitHub Release (`SmartCoreTenant-<canal>-Setup.exe`, `.sha256` e
+   os arquivos do Velopack). Script: `infra/ci/releases-feed.sh`.
 
 Para gerar à mão (zip, sem instalador): `infra/build-windows.ps1`.
 
