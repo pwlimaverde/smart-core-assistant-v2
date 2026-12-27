@@ -197,8 +197,10 @@ async def test_url_assinada_nao_aparece_na_queda_de_rede():
 
 @pytest.mark.asyncio
 async def test_url_invalida_vira_erro_de_download_sem_a_url():
+    # Em variável: o traceback mostra a linha do teste, e o literal apareceria.
+    url = _URL_ASSINADA.replace("r2.example", "r2.example:porta")
     with pytest.raises(MediaDownloadException) as info:
-        await download_media("https://r2.example:porta/a?X-Amz-Signature=ficticia")
+        await download_media(url)
     assert info.value.tipo == "InvalidURL"
     assert "ficticia" not in _cadeia(info.value)
 
