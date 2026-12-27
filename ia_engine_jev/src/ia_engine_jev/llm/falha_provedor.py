@@ -28,8 +28,16 @@ from ia_engine_jev.telemetry import contar_falha_provedor
 _PROFUNDIDADE_MAXIMA = 5
 
 # O 402 é o caso comum (Google), mas há quem responda 429 com um destes textos no
-# corpo: OpenAI sem saldo e Google com o crédito pré-pago no fim.
-_MARCAS_DE_SEM_CREDITO = ("insufficient_quota", "prepayment credits")
+# corpo: OpenAI sem saldo e Google com o crédito pré-pago ou o teto do mês no fim.
+_MARCAS_DE_SEM_CREDITO = (
+    "insufficient_quota",
+    "prepayment credits",
+    "spending cap",
+    "spend cap",
+)
+
+# O Google responde 400, e não 401, quando a chave é inválida ou venceu.
+_MARCAS_DE_CHAVE_RECUSADA = ("api_key_invalid", "api key not valid", "api key expired")
 
 
 def _cadeia(exception: BaseException) -> Iterator[BaseException]:
@@ -52,14 +60,24 @@ def status_http(exception: BaseException) -> int | None:
     return None
 
 
+def _cita(exception: BaseException, marcas: tuple[str, ...]) -> bool:
+    return any(
+        marca in str(atual).lower()
+        for atual in _cadeia(exception)
+        for marca in marcas
+    )
+
+
 def _sem_credito(exception: BaseException, status: int | None) -> bool:
     if status == 402:
         return True
-    return status == 429 and any(
-        marca in str(atual).lower()
-        for atual in _cadeia(exception)
-        for marca in _MARCAS_DE_SEM_CREDITO
-    )
+    return status == 429 and _cita(exception, _MARCAS_DE_SEM_CREDITO)
+
+
+def _credencial_recusada(exception: BaseException, status: int | None) -> bool:
+    if status in (401, 403):
+        return True
+    return status == 400 and _cita(exception, _MARCAS_DE_CHAVE_RECUSADA)
 
 
 def motivo_da_falha(exception: BaseException) -> str:
@@ -67,7 +85,7 @@ def motivo_da_falha(exception: BaseException) -> str:
     status = status_http(exception)
     if _sem_credito(exception, status):
         return "sem_credito"
-    if status in (401, 403):
+    if _credencial_recusada(exception, status):
         return "credencial"
     if status == 429:
         return "cota"
@@ -104,7 +122,7 @@ def traduzir_falha(
         return ProviderSemCreditoError(
             message=f"conta do provedor de IA sem crédito (HTTP {status})"
         )
-    if status in (401, 403):
+    if _credencial_recusada(exception, status):
         return ProviderConfigError(
             message=f"credencial recusada pelo provedor de IA (HTTP {status})"
         )

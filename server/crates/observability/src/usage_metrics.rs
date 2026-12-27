@@ -311,7 +311,8 @@ pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
 /// foi está na auditoria (`midia.analise_falhou`).
 ///
 /// `tipo` = `audio` | `image` | `video`; `resultado` = `analisada` | `falhou` |
-/// `sem_fala` (o áudio foi lido e não tem fala: não é falha do serviço).
+/// `sem_fala` (o áudio foi lido e não tem fala: não é falha do serviço) |
+/// `desligada` (o motor está com a transcrição desligada).
 pub fn registrar_midia_analise(tipo: &'static str, resultado: &'static str) {
     static C: OnceLock<Counter<u64>> = OnceLock::new();
     C.get_or_init(|| {

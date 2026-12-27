@@ -19,7 +19,9 @@ echo "ok  sintaxe"
 
 # Valores fictícios. Formas que o log pode ter: URL simples, `&` escapado no
 # JSON, minúsculas e URL embutida em outra (`%3D`).
-saida="$(promtail --stdin --dry-run <<'LINHAS'
+# O `sleep` segura a entrada aberta: no fim dela o promtail sai, às vezes antes de
+# imprimir o que leu.
+saida="$({ cat; sleep 3; } <<'LINHAS' | promtail --stdin --dry-run
 {"message":"GET https://r2.example/a.ogg?X-Amz-Credential=FICTICIA1%2F20270101&X-Amz-Date=20270101&X-Amz-Signature=FICTICIA2"}
 {"message":"GET https://r2.example/a.ogg?x-amz-security-token=FICTICIA3\u0026x-amz-signature=FICTICIA4\u0026x-id=GetObject"}
 https://proxy.example/?u=https%3A%2F%2Fr2.example%2Fa%3FX-Amz-Signature%3DFICTICIA5

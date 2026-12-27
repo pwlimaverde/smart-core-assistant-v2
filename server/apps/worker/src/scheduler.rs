@@ -658,6 +658,7 @@ fn motivo_da_falha_de_extracao(erro: &ia_engine::client::IaEngineError) -> Optio
         IaEngineError::Invalid(_)
         | IaEngineError::Internal(_)
         | IaEngineError::SemCredito(_)
+        | IaEngineError::Credencial(_)
         | IaEngineError::MidiaIndisponivel(_)
         | IaEngineError::SemFala(_) => Some("não foi possível ler o arquivo".to_string()),
     }

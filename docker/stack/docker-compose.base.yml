@@ -509,6 +509,8 @@ services:
       # Plano ia-engine-jev: o teste de regra de transferência e o ensaio de
       # pergunta de quem está no motor Jev ou na sombra.
       SMARTCORE_IA_ENGINE_JEV_ENDPOINT: ${SMARTCORE_IA_ENGINE_JEV_ENDPOINT:-http://ia_engine_jev:50060}
+      # Origens web que podem chamar a fachada gRPC-Web (CORS).
+      GRPC_WEB_ORIGENS_PERMITIDAS: ${GRPC_WEB_ORIGENS_PERMITIDAS:?GRPC_WEB_ORIGENS_PERMITIDAS ausente (<env>.vars)}
     # `mcp_net` além das de sempre: é por ela que o mcp_server chega ao gRPC
     # daqui, sem que ele precise entrar na rede `internal`.
     networks: [internal, observability, mcp_net]

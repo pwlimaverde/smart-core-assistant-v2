@@ -582,6 +582,8 @@ def _motivo_para_o_worker(error: AppError) -> str:
     match error:
         case ProviderSemCreditoError():
             return "sem_credito"
+        case ProviderConfigError():
+            return "credencial"
         case MediaDownloadError():
             return "download"
         case TranscricaoVaziaError():
