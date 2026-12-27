@@ -4,8 +4,8 @@ name: "Encaminhamento de mídia para atendimentos em aberto"
 planSlug: encaminhamento-de-midia
 description: "Encaminhar uma mídia da conversa para até 5 atendimentos em aberto, buscando por nome ou número, com cópia no servidor, envio espaçado, resultado por destino, idempotência e auditoria."
 summary: "F1 migração 0069 e outbox agendado, F2 CopyObject no data_storage, F3 contrato e regras, F4 selo no provedor, F5 app, F6 verificação e beta."
-status: filled
-progress: 95
+status: done
+progress: 100
 generated: "2026-12-22"
 scaffoldVersion: "2.0.0"
 agents:
@@ -60,7 +60,8 @@ lastUpdated: "2026-12-22T12:00:00.000Z"
 > **Estado (2026-12-22):** F1 a F6 implementadas e mescladas na `dev` (`05dd08bf`), servidor na
 > `v0.2.5-beta.44` e app Windows na `win-v0.2.5-beta.1`. Falta o teste manual com WhatsApp real
 > (item 3 da F6): o único tenant da dev tem contatos de clientes, então nada foi enviado.
-> Workflow PREVC do dotcontext não iniciado, para não disputar com `fix-cache-stampede-coalescencia`.
+> **Fechamento (27/12/2026):** entrega concluída e registro PREVC encerrado. O teste manual passa
+> ao item A6 do plano `fechamento-completo-v2`.
 
 - **Plano completo** (fonte da verdade): [plano_completo_encaminhamento-de-midia.md](./encaminhamento-de-midia/plano_completo_encaminhamento-de-midia.md)
 - **Documentação auxiliar:** [info_aux_encaminhamento-de-midia.md](./encaminhamento-de-midia/info_aux_encaminhamento-de-midia.md)
