@@ -71,7 +71,8 @@ e `{dev,prod}.vars` (portas, redes de telemetria, retenção de backup, MinIO s�
 | webhook_ingress (loopback) | 9210 | 9211 |
 | rede de telemetria | `smart_core_v2_observability` | `smart_core_v2_telemetria_prod` |
 | storage | MinIO local | Cloudflare R2 |
-| backup periódico | 24 h, 14 dias | 12 h, 30 dias |
+| backup periódico | 24 h, 14 dias | 6 h, 30 dias |
+| cópia cifrada no R2 | 14 dias | 90 dias |
 
 ## 3. Deploy da dev (automático)
 
