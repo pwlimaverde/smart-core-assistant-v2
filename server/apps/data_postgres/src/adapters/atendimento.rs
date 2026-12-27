@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use sqlx::PgPool;
 
 use infrastructure_postgres::atendimentos::atendimentos::{
-    status_do_tipo_etapa, status_e_fim_de_linha, tipo_etapa_do_status, Atendimento,
-    AtendimentoRepository, ConversaDaMensagem, PostgresAtendimentoRepository,
+    listar_do_quadro, status_do_tipo_etapa, status_e_fim_de_linha, tipo_etapa_do_status,
+    Atendimento, AtendimentoRepository, ConversaDaMensagem, PostgresAtendimentoRepository,
 };
 use infrastructure_postgres::atendimentos::campos::{
     CampoPersonalizadoRepository, PostgresCampoPersonalizadoRepository,
@@ -578,15 +578,8 @@ impl AtendimentoStore for PgAtendimentoStore {
         let tenant_id = ctx.tenant_id;
         let status = status.to_string();
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            let atendimentos = infrastructure_postgres::atendimentos::atendimentos::listar_do_quadro(
-                &mut tx,
-                &ctx,
-                &status,
-                departamento_id,
-                &filtro,
-                limit,
-            )
-            .await?;
+            let atendimentos =
+                listar_do_quadro(&mut tx, &ctx, &status, departamento_id, &filtro, limit).await?;
             Ok((atendimentos, tx))
         })
         .await

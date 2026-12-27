@@ -1,5 +1,7 @@
 mod acesso_historico;
 mod encaminhamento;
+mod ficha;
+mod quadro;
 mod sugestao_escrita;
 
 use crate::common::{
