@@ -164,6 +164,45 @@ groups:
                     type: lt
                     params: [1]
 
+      - uid: backup-do-evolution-atrasado
+        title: Backup do Evolution atrasado
+        condition: C
+        # 2 h: na primeira subida a observabilidade e o Evolution entram em
+        # sequência, e o primeiro dump sai logo que o container do backup sobe.
+        for: 2h
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: "Menos de dois dumps do Evolution (evogo_auth e evogo_users) nas ultimas 26 horas. Sem eles, perder o volume obriga cada empresa a parear o WhatsApp de novo."
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              # Pelo log: o watchdog da aplicação não enxerga a stack do Evolution.
+              expr: 'sum(count_over_time({compose_service="pg_backup_evolution"} |= `backup.concluido` [26h])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [2]
+
       - uid: taxa-erro-grpc-alta
         title: Taxa de erro gRPC/RPC interna alta
         condition: C

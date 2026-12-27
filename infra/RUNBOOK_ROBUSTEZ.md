@@ -165,6 +165,21 @@ docker run --rm --env-file cofre.env -v "$PWD:/saida" rclone/rclone \
 pg_restore --list smartcore-<data>.dump      # confere antes de restaurar
 ```
 
+### Backup do Evolution
+
+O `pg_backup_evolution` (stack do Evolution) gera um dump por dia de `evogo_auth`
+(sessões do WhatsApp) e de `evogo_users`, com 14 dias de retenção no volume
+`pg_backups_evolution`. O alerta "Backup do Evolution atrasado" dispara com menos
+de dois dumps em 26 h.
+
+Cópia cifrada no R2 (`backups-db/evolution/`): no `evolution.env` (secret
+`EVOLUTION_ENV_FILE_B64`) entram `COMPOSE_PROFILES=backup-remoto`,
+`BACKUP_REMOTO=1` e as mesmas chaves `BACKUP_REMOTO_*` da aplicação.
+
+Para restaurar, pare o serviço `evolution`, restaure os dois bancos do mesmo ciclo
+(`pg_restore --clean --if-exists -U <usuário> -d evogo_auth <arquivo>`) e suba de
+novo. Sessão que andou depois do dump pode pedir novo pareamento.
+
 ## Alertas
 
 Regras em `docker/observability/provisioning/alerting/rules.yml`:

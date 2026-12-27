@@ -16,6 +16,7 @@ on:
       - 'docker/edge/**'
       - 'docker/observability/**'
       - 'docker/evolution/**'
+      - 'docker/backup/**' # scripts do backup do Evolution
       - 'infra/deploy/deploy-infra.sh'
       - 'server/apps/provider_edge/**'
       - 'server/crates/observability/**'
@@ -59,7 +60,7 @@ jobs:
           filters: |
             edge: ['docker/edge/**', 'infra/deploy/deploy-infra.sh']
             observability: ['docker/observability/**', 'infra/deploy/deploy-infra.sh']
-            evolution: ['docker/evolution/**', 'infra/deploy/deploy-infra.sh', 'server/apps/provider_edge/**', 'server/crates/observability/**', 'server/Cargo.lock', 'docker/server/Dockerfile']
+            evolution: ['docker/evolution/**', 'docker/backup/**','infra/deploy/deploy-infra.sh', 'server/apps/provider_edge/**', 'server/crates/observability/**', 'server/Cargo.lock', 'docker/server/Dockerfile']
       - id: saida
         env:
           EVENTO: ${{ github.event_name }}
