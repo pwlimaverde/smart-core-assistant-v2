@@ -28,8 +28,10 @@ ciclo() { # <pasta> <VAR=valor...>
 }
 no_pg() { docker exec "$NOME" sh -c "$1"; }
 
-ciclo /tmp/evo "BACKUP_BANCOS=evogo_auth evogo_users" BACKUP_PREFIXO_ARQUIVO=evolution BACKUP_SERVICO=pg_backup_evolution \
-  | tee /dev/stderr | grep -q '"service":"pg_backup_evolution","event":"backup.concluido"' || falha "log sem o nome do serviço"
+saida="$(ciclo /tmp/evo "BACKUP_BANCOS=evogo_auth evogo_users" BACKUP_PREFIXO_ARQUIVO=evolution BACKUP_SERVICO=pg_backup_evolution)" \
+  || falha "ciclo do Evolution: $saida"
+echo "$saida"
+[ "$(grep -c '"service":"pg_backup_evolution","event":"backup.concluido"' <<<"$saida")" -eq 2 ] || falha "log dos dois dumps"
 no_pg 'pg_restore --list /tmp/evo/evolution-evogo_auth-*.dump | grep -q "TABLE public sessoes"' || falha "dump do evogo_auth"
 no_pg 'pg_restore --list /tmp/evo/evolution-evogo_users-*.dump | grep -q "TABLE public usuarios"' || falha "dump do evogo_users"
 no_pg 'test -s /tmp/evo/.ultimo_sucesso' || falha "marca de sucesso ausente"
