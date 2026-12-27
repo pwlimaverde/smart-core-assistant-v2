@@ -2,7 +2,9 @@
 #
 # 1) builder — compila só o pacote releases_server (não depende de contracts,
 #    então dispensa protoc/flatc).
-FROM rust:1-bookworm AS builder
+# Base com versão exata. O compilador que vale é o de server/rust-toolchain.toml:
+# o rustup da imagem o instala sozinho quando a versão difere da base.
+FROM rust:1.100.1-bookworm AS builder
 WORKDIR /app
 COPY server/ .
 RUN cargo build --release --locked -p releases_server
