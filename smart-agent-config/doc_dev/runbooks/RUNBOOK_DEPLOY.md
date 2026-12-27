@@ -258,9 +258,13 @@ ambientes (incidente de 2026-11-22: webhooks da dev entregues na prod).
   cliente no ar, o Evolution só atualiza a configuração, sem novo QR. Sem
   acesso ao painel, a mesma chamada pode ser feita no host (token da instância
   em `GET /instance/all` com a chave global) e conferida em `/instance/all`.
-- **prod**: `http://172.17.0.1:9211` — a porta da prod (`prod.vars`) publicada na
-  ponte do Docker, que só o ingress da prod responde (`prod.override.yml`).
-- Conferir: `docker exec smartcore-evolution wget -qO- http://172.17.0.1:9211/health`.
+- **prod**: `http://provider_edge:8088/prod` (`prod.override.yml`), válido a
+  partir do deploy da tag que leva o PR 23; até lá o que está no ar é
+  `http://172.17.0.1:9211`. O `provider_edge` repassa à porta da prod
+  (`prod.vars`) publicada na ponte do Docker. Reverter: voltar a URL no
+  `prod.override.yml`, deployar e reconectar.
+- Conferir: `docker exec smartcore-evolution wget -qO- http://provider_edge:8088/health`
+  e, do intermediário à prod, `docker exec smartcore-evolution wget -qO- http://172.17.0.1:9211/health`.
 - Instância criada antes da v0.2.2 na prod (não havia nenhuma) teria a URL
   antiga gravada no Evolution: reconectar pelo painel regrava o webhook.
 
