@@ -190,7 +190,7 @@ def _spec(base: LlmProviderSpec, modelo: str) -> LlmProviderSpec:
 
     A empresa escolhe o nome do modelo, não o provedor: um `gemini-*` guardado
     na configuração não pode ir à Maritaca. A reserva fica com o modelo dela, que
-    é escolhido para ter cota separada da leitura de mídia.
+    é escolhido para ter limite de uso separado da leitura de mídia.
     """
     if not modelo.strip() or not modelo_do_provedor(base.provider, modelo):
         return base
