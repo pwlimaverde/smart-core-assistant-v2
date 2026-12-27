@@ -182,8 +182,12 @@ async fn test_e2e_cadeia_de_trace_webhook_bus_worker_audit_log() {
     assert_eq!(eventos_seguranca.len(), 1);
     let stream_id_seguranca = eventos_seguranca[0].stream_id.clone();
 
-    let processou =
-        data_postgres::processar_eventos_auditoria_lote(pool.clone(), eventos_seguranca).await;
+    let processou = data_postgres::processar_eventos_auditoria_lote(
+        pool.clone(),
+        pool.clone(),
+        eventos_seguranca,
+    )
+    .await;
     assert!(processou.is_ok(), "drenagem falhou: {:?}", processou.err());
 
     confirmar_stream(
