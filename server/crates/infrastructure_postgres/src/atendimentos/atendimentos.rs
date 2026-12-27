@@ -1526,7 +1526,7 @@ pub async fn listar_timeline(
     ctx: &RequestContext,
     atendimento_id: i32,
 ) -> Result<Vec<EventoDaTimeline>, DbError> {
-    ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
+    super::mensagens::exigir_leitura_da_conversa(tx, ctx, atendimento_id).await?;
     let rows = sqlx::query_as::<_, EventoDaTimeline>(
         r#"
         SELECT 'aberto' AS tipo,
