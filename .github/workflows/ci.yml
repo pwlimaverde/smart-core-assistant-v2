@@ -477,7 +477,8 @@ jobs:
             done
             docker compose -p "smart-core-v2-$amb" --project-directory "$b" \
               -f "$b/docker-compose.base.yml" -f "$b/$amb.override.yml" \
-              --env-file "$b/.env" --env-file "$b/$amb.vars" --env-file "$b/images.env" config -q
+              --env-file "$b/.env" --env-file "$b/$amb.vars" --env-file "$b/images.env" config --format json > "$b/config.json"
+            python3 infra/deploy/teste-ambiente-ia.py "$b/config.json"
             echo "ok  compose $amb"
           done
       - name: compose config (evolution + provider_edge) com env de exemplo
