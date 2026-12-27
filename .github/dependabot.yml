@@ -1,0 +1,75 @@
+# Atualização de dependências: semanal, agrupada e com destino `dev`.
+#
+# - O GitHub só lê este arquivo na branch padrão (`main`): mudança aqui passa a
+#   valer quando a `main` avança (release).
+# - `target-branch` vale para atualização de VERSÃO. A de segurança sempre abre
+#   PR para a `main`, que é só o ponteiro da última release; por isso ela fica
+#   desligada no repositório. Os alertas ficam ligados, e quem barra
+#   vulnerabilidade nova é o job de auditoria do ci.yml.
+# - Major de biblioteca não entra em lote: é decisão explícita. De action, entra
+#   (é assim que a troca de runtime do Node chega).
+# - `cooldown`: espera uma semana antes de propor uma versão recém-publicada
+#   (pacote comprometido costuma ser retirado antes disso).
+# - Fora daqui de propósito: o Rust (server/rust-toolchain.toml anda junto com os
+#   workflows) e clients/plugins/velopack_flutter (cópia de terceiro).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule: { interval: weekly, day: monday, time: "05:17", timezone: America/Sao_Paulo }
+    open-pull-requests-limit: 1
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directories:
+      - /server
+      - /clients/packages/local_engine_ffi/rust
+    target-branch: dev
+    schedule: { interval: weekly, day: monday, time: "05:27", timezone: America/Sao_Paulo }
+    open-pull-requests-limit: 1
+    cooldown: { default-days: 7 }
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Os três serviços usam uv.lock (o ecossistema `pip` não o atualiza).
+  - package-ecosystem: uv
+    directories:
+      - /ia_engine
+      - /ia_engine_jev
+      - /mcp_server
+    target-branch: dev
+    schedule: { interval: weekly, day: monday, time: "05:37", timezone: America/Sao_Paulo }
+    open-pull-requests-limit: 1
+    cooldown: { default-days: 7 }
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Versão fixa: trocar exige repetir a avaliação do Jev (ver o pyproject).
+      - dependency-name: typesafe-sdk
+
+  - package-ecosystem: pub
+    directory: /clients
+    target-branch: dev
+    schedule: { interval: weekly, day: monday, time: "05:47", timezone: America/Sao_Paulo }
+    open-pull-requests-limit: 1
+    cooldown: { default-days: 7 }
+    groups:
+      pub:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
