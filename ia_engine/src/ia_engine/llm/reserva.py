@@ -21,7 +21,7 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from loguru import logger
 
 from ia_engine.llm.falha_provedor import status_http
-from ia_engine.telemetry import contar_reserva_llm
+from ia_engine.telemetry import contar_falha_provedor, contar_reserva_llm
 
 # O worker espera 8 s pela resposta inteira: o principal precisa desistir com
 # tempo de a reserva responder.
@@ -57,11 +57,12 @@ class ChatComReserva(BaseChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        prazo = asyncio.timeout(self.prazo_s)
         try:
-            async with asyncio.timeout(self.prazo_s):
+            async with prazo:
                 mensagem = await self.principal.ainvoke(messages, stop=stop, **kwargs)
         except Exception as exc:  # noqa: BLE001 — a reserva responde
-            self._avisar(exc)
+            self._avisar(exc, estourou=prazo.expired())
             mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=mensagem)])
 
@@ -78,18 +79,23 @@ class ChatComReserva(BaseChatModel):
         )
 
         async def chamar(entrada: Any) -> Any:
+            prazo = asyncio.timeout(self.prazo_s)
             try:
-                async with asyncio.timeout(self.prazo_s):
+                async with prazo:
                     return await principal.ainvoke(entrada)
             except Exception as exc:  # noqa: BLE001 — a reserva responde
-                self._avisar(exc)
+                self._avisar(exc, estourou=prazo.expired())
                 return await reserva.ainvoke(entrada)
 
         return RunnableLambda(chamar)
 
-    def _avisar(self, exc: Exception) -> None:
+    def _avisar(self, exc: Exception, *, estourou: bool) -> None:
         # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
         erro = type(exc).__name__
+        if estourou:
+            # O nosso prazo cancela a chamada, e o cancelamento não passa pelo
+            # observador do modelo.
+            contar_falha_provedor(self.nome_principal, "tempo_esgotado")
         contar_reserva_llm(self.nome_principal, self.nome_reserva)
         logger.warning(
             "provedor de LLM falhou; usando a reserva",

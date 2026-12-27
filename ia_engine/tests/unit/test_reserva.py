@@ -12,8 +12,10 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 
+from ia_engine import telemetry
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.observador import ContadorDeFalhas
 from ia_engine.llm.provider_factory import build_chat_model
 from ia_engine.llm.reserva import ChatComReserva
 
@@ -122,3 +124,43 @@ def test_reserva_mal_configurada_nao_derruba_o_principal():
     assert type(chat).__name__ == "ChatOpenAI"
     with pytest.raises(ProviderConfigException):
         build_chat_model(LlmProviderSpec("maritaca", "", "", reserva=quebrada))
+
+
+# ------------------------------------------------- contador de falhas
+class _SemCredito(Exception):
+    status_code = 402
+
+
+class _Contador:
+    def __init__(self) -> None:
+        self.vistos: list[tuple[str, str]] = []
+
+    def add(self, _valor: int, rotulos: dict[str, str]) -> None:
+        self.vistos.append((rotulos["provedor"], rotulos["motivo"]))
+
+
+async def test_falha_coberta_pela_reserva_tambem_e_contada(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    contador = _Contador()
+    monkeypatch.setattr(telemetry, "_falhas_do_provedor", contador)
+    principal = _chat(erro=_SemCredito(), callbacks=[ContadorDeFalhas("maritaca")])
+    reserva = _chat(texto="ok", callbacks=[ContadorDeFalhas("google_genai")])
+    assert (await _par(principal, reserva).ainvoke("oi")).content == "ok"
+    assert contador.vistos == [("maritaca", "sem_credito")]
+
+
+async def test_principal_lento_conta_como_tempo_esgotado(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    contador = _Contador()
+    monkeypatch.setattr(telemetry, "_falhas_do_provedor", contador)
+    principal = _chat(atraso=5.0, callbacks=[ContadorDeFalhas("maritaca")])
+    await _par(principal, _chat(texto="ok")).ainvoke("oi")
+    assert contador.vistos == [("maritaca", "tempo_esgotado")]
+
+
+def test_fabrica_prende_o_contador_ao_modelo():
+    chat = build_chat_model(GEMINI)
+    assert isinstance(chat.callbacks, list)
+    assert isinstance(chat.callbacks[0], ContadorDeFalhas)

@@ -29,7 +29,8 @@ from pydantic import SecretStr
 
 from ia_engine_jev.domain.models import LlmProviderSpec
 from ia_engine_jev.llm.errors import ProviderConfigException
-from ia_engine_jev.llm.falha_provedor import status_http
+from ia_engine_jev.llm.falha_provedor import motivo_da_falha, status_http
+from ia_engine_jev.telemetry import contar_falha_provedor
 
 _tracer = trace.get_tracer("ia_engine_jev")
 
@@ -168,6 +169,7 @@ class ApiTranscriber:
                 erro = type(exc).__name__
                 span.set_attribute("ia.transcribe.error_code", erro)
                 span.set_status(StatusCode.ERROR)
+                contar_falha_provedor(attempt.provider, motivo_da_falha(exc))
                 logger.warning(
                     "provedor de transcrição falhou",
                     provider=attempt.provider,

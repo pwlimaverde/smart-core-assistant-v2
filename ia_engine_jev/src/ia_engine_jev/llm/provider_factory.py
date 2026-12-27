@@ -14,6 +14,7 @@ from loguru import logger
 
 from ia_engine_jev.domain.models import LlmProviderSpec
 from ia_engine_jev.llm.errors import ProviderConfigException
+from ia_engine_jev.llm.observador import ContadorDeFalhas
 from ia_engine_jev.llm.reserva import ChatComReserva
 from ia_engine_jev.telemetry import contar_reserva_llm
 
@@ -157,6 +158,7 @@ def build_chat_model(spec: LlmProviderSpec) -> BaseChatModel:
     if provider == _MARITACA_PROVIDER:
         integracao = "openai"
         kwargs = {**_kwargs_maritaca(spec), **kwargs}
+    kwargs["callbacks"] = [ContadorDeFalhas(provider)]
 
     try:
         return init_chat_model(model, model_provider=integracao, **kwargs)

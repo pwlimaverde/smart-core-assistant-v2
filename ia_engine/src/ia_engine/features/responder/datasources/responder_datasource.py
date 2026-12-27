@@ -24,6 +24,7 @@ from ia_engine.features.responder.domain.parameters import (
     ResponderParameters,
 )
 from ia_engine.llm.errors import LlmOutputInesperadoException
+from ia_engine.llm.falha_provedor import contando_falhas
 from ia_engine.shared.history import to_lc_messages
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
@@ -72,11 +73,13 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
             )
 
         response_text = str(resposta.resposta_texto).strip()
-        message_vec = await embeddings.aembed_query(parameters.mensagem)
-        response_vec = await embeddings.aembed_query(response_text)
         training_vec: list[float] | None = None
-        if parameters.dados_treinamento and parameters.dados_treinamento.strip():
-            training_vec = await embeddings.aembed_query(parameters.dados_treinamento)
+        treinamento = parameters.dados_treinamento
+        with contando_falhas(parameters.embeddings_provider.provider):
+            message_vec = await embeddings.aembed_query(parameters.mensagem)
+            response_vec = await embeddings.aembed_query(response_text)
+            if treinamento and treinamento.strip():
+                training_vec = await embeddings.aembed_query(treinamento)
 
         return ResponderData(
             resposta=resposta,
