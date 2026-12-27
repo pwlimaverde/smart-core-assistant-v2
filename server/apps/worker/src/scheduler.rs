@@ -29,7 +29,7 @@ impl Clock for SystemClock {
     }
 }
 
-fn env_u64(key: &str, default: u64) -> u64 {
+pub(crate) fn env_u64(key: &str, default: u64) -> u64 {
     std::env::var(key)
         .ok()
         .and_then(|s| s.parse().ok())
@@ -104,6 +104,10 @@ async fn executar_tick(state: &AppState, clock: &dyn Clock) {
                 Err(e) => tracing::error!("scheduler: falha ao vetorizar intenções: {:?}", e),
             }
         }
+
+        // Em task própria: um lote pode levar minutos e o tick é serial. A trava
+        // contra duas réplicas é a reserva no banco, não um lock aqui.
+        crate::reanalise_midia::disparar(state);
 
         // B9 (N10 E5): extrair é baixar e ler arquivo — lento, e cada item é um
         // documento inteiro. Lote pequeno e lock próprio, para não segurar a
@@ -964,7 +968,7 @@ async fn chamar_rpc_longo(
     Ok(serde_json::from_slice(&resp.payload)?)
 }
 
-const SISTEMA_TENANT_PLACEHOLDER: &str = "00000000-0000-0000-0000-000000000000";
+pub(crate) const SISTEMA_TENANT_PLACEHOLDER: &str = "00000000-0000-0000-0000-000000000000";
 
 #[cfg(test)]
 mod tests {

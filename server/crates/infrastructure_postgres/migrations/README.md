@@ -96,3 +96,7 @@ IA pago, então ligar é decisão de um administrador. `oraculo_sugestao_escrita
 guarda só se o atendente quer a sugestão, nunca o texto digitado, e some com a
 conversa ou com o usuário. Voltar para uma imagem anterior a esta migration não
 funciona (o sqlx recusa subir); prefira corrigir com uma versão nova.
+
+A **0077** guarda a fila da reanálise de mídia (`midia_analise_*` em
+`oraculo_mensagem`). As colunas só somam; para desligar, use
+`SMARTCORE_MIDIA_REANALISE=false` no worker.

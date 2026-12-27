@@ -109,6 +109,7 @@ type IntentsCache = CachePorTenant<Vec<ia_engine::client::IntentDefInput>>;
 use ia_client as ia_engine;
 mod buffer_mensagens;
 mod config_tenant;
+mod reanalise_midia;
 mod scheduler;
 mod transferencia_ia;
 
@@ -6186,7 +6187,7 @@ mod tests {
     use transport::runtime::{Endpoint, Server};
     use uuid::Uuid;
 
-    static WORKER_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static WORKER_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn evento_message_received(tenant_id: &str) -> EventoBruto {
         let raw_event = serde_json::json!({
