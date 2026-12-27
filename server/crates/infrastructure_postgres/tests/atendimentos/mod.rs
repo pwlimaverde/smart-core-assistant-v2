@@ -1,3 +1,4 @@
+mod acesso_historico;
 mod encaminhamento;
 mod sugestao_escrita;
 
