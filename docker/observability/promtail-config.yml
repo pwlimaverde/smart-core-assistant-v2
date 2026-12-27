@@ -54,6 +54,16 @@ scrape_configs:
             - replace:
                 expression: '(\d{6,})\d{4}'
                 replace: '***'
+      # URL pré-assinada do R2: quem lê a assinatura no Loki baixa a mídia do
+      # cliente enquanto ela valer. Os serviços já não a registram; isto cobre
+      # biblioteca de terceiro e versão antiga. `%3D` é a forma da URL embutida
+      # em outra; a barra invertida para o valor no escape do JSON.
+      - match:
+          selector: '{job="containerlogs"} |~ "(?i)x-amz-"'
+          stages:
+            - replace:
+                expression: '(?i)X-Amz-(?:Signature|Credential|Security-Token)(?:=|%3D)([^&\s"''<>\\]+)'
+                replace: '***'
 
   # Marcadores de deploy (plano servidor-reestruturacao-dev-prod, R6): uma linha
   # logfmt por deploy/rollback, escrita por infra/deploy/lib.sh (marcador) e

@@ -8,11 +8,15 @@ corpo vazio e mídia acima do limite de tamanho.
 
 from __future__ import annotations
 
+import logging
+import traceback
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
+from ia_engine import telemetry
 from ia_engine.shared import media as media_module
 from ia_engine.shared.media import MediaDownloadException, download_media
 
@@ -140,3 +144,78 @@ async def test_midia_acima_do_limite_vira_media_download_exception():
             client=fake_client,  # type: ignore[arg-type]
             max_size=5,
         )
+
+
+# ------------------------------------------------------- URL fora do erro
+_URL_ASSINADA = (
+    "https://conta.r2.example/bucket/audio.ogg"
+    "?X-Amz-Credential=credencial-ficticia&X-Amz-Signature=assinatura-ficticia"
+)
+
+
+def _cadeia(exc: BaseException) -> str:
+    """Tudo o que um log poderia mostrar da exceção e das causas dela."""
+    partes = ["".join(traceback.format_exception(exc))]
+    atual: BaseException | None = exc
+    while atual is not None:
+        partes.append(f"{atual!s} {atual!r} {vars(atual)}")
+        atual = atual.__cause__ or atual.__context__
+    return "\n".join(partes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 404, 500])
+async def test_url_assinada_nao_aparece_no_erro_http(
+    status: int, caplog: pytest.LogCaptureFixture
+):
+    """Cliente httpx real com transporte falso: o texto do erro é o de produção."""
+    transporte = httpx.MockTransport(lambda _req: httpx.Response(status))
+    caplog.set_level(logging.WARNING, logger="httpx")
+    async with httpx.AsyncClient(transport=transporte) as cliente:
+        with pytest.raises(MediaDownloadException) as info:
+            await download_media(_URL_ASSINADA, client=cliente)
+    assert info.value.status == status
+    assert info.value.tipo == "HTTPStatusError"
+    assert str(info.value) == f"falha ao baixar mídia: HTTPStatusError (HTTP {status})"
+    for proibido in ("r2.example", "X-Amz", "ficticia"):
+        assert proibido not in _cadeia(info.value)
+        assert proibido not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_url_assinada_nao_aparece_na_queda_de_rede():
+    def cair(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"sem rota para {req.url}", request=req)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(cair)) as cliente:
+        with pytest.raises(MediaDownloadException) as info:
+            await download_media(_URL_ASSINADA, client=cliente)
+    assert info.value.status is None
+    assert info.value.tipo == "ConnectError"
+    assert "X-Amz" not in _cadeia(info.value)
+
+
+@pytest.mark.asyncio
+async def test_url_invalida_vira_erro_de_download_sem_a_url():
+    with pytest.raises(MediaDownloadException) as info:
+        await download_media("https://r2.example:porta/a?X-Amz-Signature=ficticia")
+    assert info.value.tipo == "InvalidURL"
+    assert "ficticia" not in _cadeia(info.value)
+
+
+@pytest.mark.parametrize("formato", ["", "texto"])
+def test_httpx_nao_registra_a_url_das_chamadas(
+    formato: str, monkeypatch: pytest.MonkeyPatch
+):
+    """Em INFO o httpx escreve a URL inteira de cada requisição."""
+    monkeypatch.setenv("SMARTCORE_LOG_FORMAT", formato)
+    monkeypatch.setattr(
+        telemetry,
+        "logger",
+        SimpleNamespace(remove=lambda: None, add=lambda *_a, **_k: 0),
+    )
+    for nome in ("httpx", "httpcore"):
+        monkeypatch.setattr(logging.getLogger(nome), "level", logging.NOTSET)
+    telemetry.configurar_logs()
+    for nome in ("httpx", "httpcore"):
+        assert logging.getLogger(nome).level == logging.WARNING
