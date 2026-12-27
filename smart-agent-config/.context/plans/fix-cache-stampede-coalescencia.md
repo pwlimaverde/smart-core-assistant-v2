@@ -4,8 +4,8 @@ name: "Correção de cache stampede e concorrência nos caches (moka)"
 planSlug: fix-cache-stampede-coalescencia
 description: "Coalescência de carga (moka try_get_with) e falha nunca cacheada nas permissões de fluxo do runtime_api, no TenantConfigCache da infrastructure_postgres e nos catálogos de fluxos e intenções do worker."
 summary: "Três entregas em ordem: E1 permissões de fluxo sem envenenamento, E2 TenantConfigCache com coalescência e chave versionada, E3 CachePorTenant no worker. Origem: auditoria de performance de 13/12."
-status: filled
-progress: 0
+status: done
+progress: 100
 generated: "2026-12-13"
 scaffoldVersion: "2.0.0"
 agents:
@@ -36,19 +36,19 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "backend-specialist"
-    status: "in_progress"
+    status: "completed"
     required_sensors: [ci-verde]
     required_artifacts: [handoff-summary]
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "test-writer"
-    status: "pending"
+    status: "completed"
   - id: "phase-c"
     name: "Confirmation"
     prevc: "C"
     agent: "documentation-writer"
-    status: "pending"
+    status: "completed"
 lastUpdated: "2026-12-13T14:05:51.171Z"
 ---
 
@@ -99,9 +99,13 @@ nada de `#[ignore]`, nada de baixar cobertura; nada de produção (tag `vX.Y.Z`,
 | Plano | `docs/fix-cache-stampede-plano` `a6092e1f` | `9d9ed41e` | 49119303429 (vermelho só no `cargo audit`: advisories do `lettre` de 09/12, anteriores ao plano; corrigido na E1) | 49119303382 (sem implantar: só docs) | — |
 | E1 | `fix/flow-permissions-sem-envenenamento` `d857fcfc`, `52ed1a7c` (lettre 0.11.26), `dab79133` (teste do dublê), `e904f000` (log único por carga) | `5d4e3bad` | 49122031098 ✅ | 49122031164 ✅ | `v0.2.5-beta.22` |
 | E2 | `fix/tenant-config-cache-coalescencia` `05caa745` | `53870480` | 49123737986 ✅ | 49123738009 ✅ | `v0.2.5-beta.23` |
-| E3 | `fix/worker-catalogos-coalescencia` `0cdab76c` | ver relatório final | — | — | — |
+| E3 | `fix/worker-catalogos-coalescencia` `0cdab76c` | `c75b14ad` | 49126239000 ✅ | 49126238926 ✅ | `v0.2.5-beta.24` |
 
 Achados do code review: E1 — `warn!` repetido por requisição coalescida na
 falha (corrigido: log dentro da carga, uma vez). CI da E1 — teste com dublê de
 cache único (corrigido: cache por tenant/usuário) e `cargo audit` vermelho por
 `lettre` (corrigido: 0.11.26). E2 e E3 — sem achados verificados.
+
+**Fechamento (27/12/2026):** E1 a E3 mescladas na `dev`, com CI e deploy da dev verdes; os caches
+estão descritos em `.context/docs/architecture.md`. O que o CI não cobre (comportamento sob carga
+real) passa ao item X18 do plano `fechamento-completo-v2`.
