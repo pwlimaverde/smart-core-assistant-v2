@@ -28,6 +28,7 @@ This directory contains plans for coordinating work across documentation and pla
 23. [Sugestao De Escrita](./sugestao-de-escrita.md)
 24. [Vigia Servicos Vps](./vigia-servicos-vps.md)
 25. [Visual Cliente Windows](./visual-cliente-windows.md)
+26. [Fechamento Completo V2](./fechamento-completo-v2.md)
 
 ## How To Create Or Update Plans
 - Run "dotcontext plan <name>" to scaffold a new plan template.
