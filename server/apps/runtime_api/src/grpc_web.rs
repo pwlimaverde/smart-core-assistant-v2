@@ -14360,8 +14360,16 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
     );
 
     // CORS restritivo (defesa em profundidade mesmo servindo na mesma origem que o WASM).
+    let origens = origens_permitidas(std::env::var(VAR_ORIGENS).ok().as_deref());
+    if origens.is_empty() {
+        tracing::warn!("{VAR_ORIGENS} vazia: gRPC-Web liberado só para páginas da própria máquina");
+    } else {
+        tracing::info!(?origens, "origens aceitas no gRPC-Web");
+    }
     let cors = tower_http::cors::CorsLayer::new()
-        .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
+        .allow_origin(tower_http::cors::AllowOrigin::predicate(
+            move |origem, _| origem_permitida(&origens, origem),
+        ))
         .allow_methods(tower_http::cors::Any)
         .allow_headers([
             http::header::CONTENT_TYPE,
@@ -14390,6 +14398,47 @@ pub async fn serve(deps: Arc<AuthDeps>, bus: redis::aio::ConnectionManager) -> a
         .serve(addr)
         .await?;
     Ok(())
+}
+
+/// Origens web aceitas, separadas por vírgula (`https://host[:porta]`). Cada
+/// ambiente define a sua em `docker/stack/<env>.vars`. O app desktop não envia
+/// `Origin`, então não depende desta lista.
+const VAR_ORIGENS: &str = "GRPC_WEB_ORIGENS_PERMITIDAS";
+
+/// Lê a lista de origens. Item que não é uma origem (sem esquema, com caminho ou
+/// `*`) é descartado com aviso: um erro de digitação não pode abrir a API.
+fn origens_permitidas(valor: Option<&str>) -> Vec<String> {
+    valor
+        .unwrap_or_default()
+        .split(',')
+        .map(|item| item.trim().trim_end_matches('/').to_ascii_lowercase())
+        .filter(|item| !item.is_empty())
+        .filter(|item| {
+            let valida = item
+                .strip_prefix("https://")
+                .or_else(|| item.strip_prefix("http://"))
+                .is_some_and(|host| !host.is_empty() && !host.contains(['/', '*', ' ']));
+            if !valida {
+                tracing::warn!(item, "{VAR_ORIGENS}: item ignorado, não é uma origem");
+            }
+            valida
+        })
+        .collect()
+}
+
+/// A página desta origem pode ler as respostas da API? Sem lista configurada
+/// (execução na máquina do desenvolvedor), só as páginas da própria máquina.
+fn origem_permitida(permitidas: &[String], origem: &http::HeaderValue) -> bool {
+    let Ok(origem) = origem.to_str() else {
+        return false;
+    };
+    if !permitidas.is_empty() {
+        return permitidas.iter().any(|p| p == origem);
+    }
+    let host = origem
+        .strip_prefix("http://")
+        .and_then(|resto| resto.split(':').next());
+    matches!(host, Some("localhost" | "127.0.0.1"))
 }
 
 /// Um campo do catálogo, do JSON do `data_postgres` para o protobuf.
@@ -15551,6 +15600,35 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(erro.code(), tonic::Code::PermissionDenied);
+    }
+
+    /// Só a origem do ambiente é aceita; endereço parecido, `null` e item
+    /// inválido da lista não abrem a API.
+    #[test]
+    fn grpc_web_aceita_so_as_origens_configuradas() {
+        let origem = |o: &'static str| http::HeaderValue::from_static(o);
+        let lista = origens_permitidas(Some(
+            " https://App.exemplo.com/ ,, *, https://*, app.exemplo.com, https://x.com/y,http://b:80",
+        ));
+        assert_eq!(lista, vec!["https://app.exemplo.com", "http://b:80"]);
+        assert!(origem_permitida(&lista, &origem("https://app.exemplo.com")));
+        for recusada in [
+            "https://app.exemplo.com.invasor.com",
+            "https://invasor.com",
+            "http://app.exemplo.com",
+            "http://localhost:8080",
+            "null",
+        ] {
+            assert!(!origem_permitida(&lista, &origem(recusada)), "{recusada}");
+        }
+
+        // Sem lista: só a própria máquina.
+        let vazia = origens_permitidas(None);
+        assert!(origem_permitida(&vazia, &origem("http://localhost:8080")));
+        assert!(origem_permitida(&vazia, &origem("http://127.0.0.1:5000")));
+        for recusada in ["https://app.exemplo.com", "http://localhost.invasor.com"] {
+            assert!(!origem_permitida(&vazia, &origem(recusada)), "{recusada}");
+        }
     }
 
     /// O `GetThread` leva os fluxos de quem pede (é com eles que o
