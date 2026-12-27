@@ -46,15 +46,28 @@ jobs:
       mcp_server: ${{ steps.filter.outputs.mcp_server }}
       stack: ${{ steps.filter.outputs.stack }}
     steps:
+<<<<<<< HEAD
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # precisa das tags para achar a última beta
+      # Base da comparação = última beta implantada (tag criada só depois do
+      # smoke). Comparar com o commit anterior ao push perdia mudanças: quando o
+      # run pendente é cancelado por um push mais novo, este só via o próprio
+      # diff e a imagem do run cancelado nunca era construída.
+      - name: Acha a última beta implantada
+        id: base
+        run: |
+          ultima=$(git tag --merged HEAD --list 'v*-beta.*' --sort=-creatordate | head -n1)
+          echo "ref=${ultima:-$GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "comparando com ${ultima:-$GITHUB_REF_NAME}"
+      - uses: dorny/paths-filter@v3
+=======
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
+>>>>>>> origin/dev
         id: filter
         with:
-          # Sem `base`, em push numa branch que NÃO é a padrão (a padrão é a
-          # main) o filtro compara com a main — e marcava TUDO como mudado,
-          # reconstruindo as seis imagens a cada push. Com a própria branch
-          # como base, compara com o commit anterior ao push.
-          base: ${{ github.ref_name }}
+          base: ${{ steps.base.outputs.ref }}
           filters: |
             server:
               - 'server/**'
