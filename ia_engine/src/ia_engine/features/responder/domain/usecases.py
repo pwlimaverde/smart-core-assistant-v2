@@ -155,8 +155,7 @@ def resolve_resposta(
             palpite sem base, e o tenant configurou justamente o que dizer no
             lugar. Fora dessa combinação a resposta do LLM é preservada: saudação
             e agradecimento não precisam de RAG e não podem virar "não sei".
-        sem_treinamento: True quando `dados_treinamento` chegou vazio (o
-            datasource sinaliza isso não gerando `training_vec`).
+        sem_treinamento: True quando `dados_treinamento` chegou vazio.
     """
     response_text = str(resposta.resposta_texto).strip()
     acao = resposta.acao_transferencia
@@ -228,13 +227,17 @@ class ResponderUsecase(
     def process(
         self, data: ResponderData, parameters: ResponderParameters
     ) -> ReturnSuccessOrError[RespostaFinal, ResponderError]:
-        final_score = evaluate_triple_similarity(
-            message_vec=list(data.message_vec),
-            response_vec=list(data.response_vec),
-            training_vec=(
-                list(data.training_vec) if data.training_vec is not None else None
-            ),
-        )
+        if data.message_vec is None or data.response_vec is None:
+            # Sem vetores não há similaridade a medir: vale o que a LLM declarou.
+            final_score = max(0.0, min(1.0, data.resposta.confianca))
+        else:
+            final_score = evaluate_triple_similarity(
+                message_vec=list(data.message_vec),
+                response_vec=list(data.response_vec),
+                training_vec=(
+                    list(data.training_vec) if data.training_vec is not None else None
+                ),
+            )
         return self.ok(
             resolve_resposta(
                 resposta=data.resposta,
@@ -243,9 +246,9 @@ class ResponderUsecase(
                 similarity_threshold=parameters.similarity_threshold,
                 msg_transferencia=parameters.msg_transferencia,
                 msg_sem_info=parameters.msg_sem_info,
-                # `training_vec` ausente é o sinal de que o RAG não trouxe nada:
-                # o datasource só o calcula com `dados_treinamento` preenchido.
-                sem_treinamento=data.training_vec is None,
+                # Pelo pedido, e não por `training_vec`: o vetor também falta
+                # quando só o embedding falhou.
+                sem_treinamento=not (parameters.dados_treinamento or "").strip(),
                 confianca_minima_transferencia=parameters.confianca_minima_transferencia,
             )
         )

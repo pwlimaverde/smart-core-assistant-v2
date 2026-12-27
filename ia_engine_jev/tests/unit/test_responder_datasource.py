@@ -23,7 +23,10 @@ from ia_engine_jev.features.responder.domain.parameters import (
     CampoPendente,
     ResponderParameters,
 )
-from ia_engine_jev.llm.errors import LlmOutputInesperadoException
+from ia_engine_jev.llm.errors import (
+    LlmOutputInesperadoException,
+    ProviderConfigException,
+)
 
 SPEC = LlmProviderSpec(provider="openai", model="gpt-4o-mini")
 
@@ -143,3 +146,27 @@ async def test_datasource_calcula_vetor_de_treinamento_quando_presente():
     )
     data = await datasource(_params(dados_treinamento="Horário: 8h-18h"))
     assert data.training_vec is not None
+
+
+class _EmbeddingsForaDoAr:
+    async def aembed_query(self, _text: str) -> list[float]:
+        raise RuntimeError("provedor fora do ar")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("falha_na", ["fabrica", "chamada"])
+async def test_falha_do_embedding_nao_perde_a_resposta(falha_na: str):
+    def fabrica(_spec: LlmProviderSpec) -> Any:
+        if falha_na == "fabrica":
+            raise ProviderConfigException("model de embeddings não informado")
+        return _EmbeddingsForaDoAr()
+
+    datasource = ResponderDataSource(
+        chat_model_factory=lambda _spec: _StructuredOutputChat(
+            {"resposta_texto": "Oi!", "acao_transferencia": None, "confianca": 0.6}
+        ),
+        embeddings_factory=fabrica,
+    )
+    data = await datasource(_params(dados_treinamento="base"))
+    assert data.resposta.resposta_texto == "Oi!"
+    assert (data.message_vec, data.response_vec, data.training_vec) == (None,) * 3
