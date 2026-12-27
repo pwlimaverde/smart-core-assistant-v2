@@ -382,6 +382,7 @@ fn token_de_upload_vazio_impede_a_subida() {
         dir: dir.path().to_path_buf(),
         segredo_download: SEGREDO.into(),
         token_upload: "  ".into(),
+        token_upload_stable: String::new(),
         limite_upload_bytes: 1024,
     });
     assert!(r.is_err());
