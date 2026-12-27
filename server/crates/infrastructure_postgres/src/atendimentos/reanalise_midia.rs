@@ -12,7 +12,8 @@ use crate::{errors::DbError, security::RequestContext};
 pub const MAX_TENTATIVAS: i16 = 5;
 
 /// Minutos entre a tentativa `n` (a partir da 1ª) e a seguinte. A primeira
-/// espera, de 5 minutos depois da mensagem, está na consulta da reserva.
+/// espera, de 15 minutos depois da mensagem, está na consulta da reserva: antes
+/// disso a análise normal ainda pode estar em curso (fila, download, IA).
 const ESPERAS_MIN: [i32; 4] = [30, 2 * 60, 12 * 60, 24 * 60];
 
 /// Por quanto tempo a mídia reservada fica fora do alcance de outra réplica.
@@ -43,10 +44,13 @@ pub enum ResultadoReanalise {
         motivo: String,
         definitiva: bool,
     },
-    /// Não conta: a causa não é da mídia (falta de crédito, transcrição desligada).
+    /// Não conta: a causa não é da mídia (falta de crédito, chave recusada,
+    /// transcrição desligada). Adia junto toda a fila da empresa nesses `tipos`,
+    /// que falharia igual, sem segurar a fila das outras empresas.
     Adiada {
         motivo: String,
         minutos: i32,
+        tipos: Vec<String>,
     },
 }
 
@@ -78,7 +82,7 @@ pub async fn reservar(
                  AND m.remetente NOT IN ('atendente', 'bot')
                  AND m.midia_analise_estado IS DISTINCT FROM 'falhou'
                  AND COALESCE(m.midia_analise_proxima_em,
-                              m.timestamp + INTERVAL '5 minutes') <= NOW()
+                              m.timestamp + INTERVAL '15 minutes') <= NOW()
                  AND m.timestamp >= NOW() - make_interval(days => COALESCE(p.retention_days, $3))
                ORDER BY m.timestamp
                LIMIT $1
@@ -161,22 +165,33 @@ pub async fn registrar(
             .fetch_optional(&mut **tx)
             .await?
         }
-        ResultadoReanalise::Adiada { motivo, minutos } => {
-            sqlx::query_as(
+        ResultadoReanalise::Adiada {
+            motivo,
+            minutos,
+            tipos,
+        } => {
+            let adiadas = sqlx::query(
                 r#"UPDATE oraculo_mensagem
                    SET midia_analise_motivo = LEFT($3, 40),
                        midia_analise_estado = 'pendente',
                        midia_analise_proxima_em = NOW() + make_interval(mins => $4)
-                   WHERE tenant_id = $1 AND id = $2
-                     AND midia_purgada_em IS NULL AND COALESCE(analise_midia, '') = ''
-                   RETURNING midia_analise_estado"#,
+                   WHERE tenant_id = $1 AND (id = $2 OR tipo = ANY($5))
+                     AND arquivo_midia IS NOT NULL
+                     AND midia_purgada_em IS NULL
+                     AND COALESCE(analise_midia, '') = ''
+                     AND tipo IN ('audio', 'imagem', 'video')
+                     AND remetente NOT IN ('atendente', 'bot')
+                     AND midia_analise_estado IS DISTINCT FROM 'falhou'"#,
             )
             .bind(ctx.tenant_id)
             .bind(mensagem_id)
             .bind(motivo)
             .bind(minutos)
-            .fetch_optional(&mut **tx)
+            .bind(tipos)
+            .execute(&mut **tx)
             .await?
+            .rows_affected();
+            (adiadas > 0).then(|| ("pendente".to_string(),))
         }
     };
     Ok(estado.map(|(e,)| e))
