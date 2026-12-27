@@ -129,6 +129,7 @@ def _com_reserva(spec: LlmProviderSpec, reserva: LlmProviderSpec) -> BaseChatMod
         nome_principal=spec.provider,
         nome_reserva=reserva.provider,
         prazo_s=spec.prazo_s or PRAZO_DO_PRINCIPAL_S,
+        prazo_da_reserva_s=reserva.prazo_s,
     )
 
 

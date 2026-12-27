@@ -36,6 +36,9 @@ class ChatComReserva(BaseChatModel):
     nome_principal: str
     nome_reserva: str
     prazo_s: float = PRAZO_DO_PRINCIPAL_S
+    # `None` = quem chama limita. Na mídia há teto: passar da espera do worker faria
+    # ele repetir, e pagar, a chamada inteira.
+    prazo_da_reserva_s: float | None = None
 
     @property
     def _llm_type(self) -> str:
@@ -65,7 +68,8 @@ class ChatComReserva(BaseChatModel):
             if self._mesma_conta_recusada(exc):
                 raise
             self._avisar(exc, estourou=prazo.expired())
-            mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
+            async with asyncio.timeout(self.prazo_da_reserva_s):
+                mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=mensagem)])
 
     def with_structured_output(
@@ -89,7 +93,8 @@ class ChatComReserva(BaseChatModel):
                 if self._mesma_conta_recusada(exc):
                     raise
                 self._avisar(exc, estourou=prazo.expired())
-                return await reserva.ainvoke(entrada)
+                async with asyncio.timeout(self.prazo_da_reserva_s):
+                    return await reserva.ainvoke(entrada)
 
         return RunnableLambda(chamar)
 

@@ -1,6 +1,7 @@
--- Reserva da visão e da transcrição no Google, outro modelo da mesma conta que já
--- lê as mídias: nenhum operador novo recebe foto ou áudio de cliente. Só vale com a
--- chave do Google cadastrada. Vazio desliga.
+-- Reserva da visão e da transcrição no Google, que já é operador de mídia da
+-- plataforma. Com ela, o áudio que a Groq não transcrever vai ao Google, e a empresa
+-- que usa outro provedor de visão também passa a usá-lo quando o dela falhar. Só vale
+-- com a chave do Google cadastrada. Vazio desliga.
 INSERT INTO settings_manager_coresettings (key, value, encrypted, description) VALUES
     ('VISION_RESERVA_PROVIDER', 'google', FALSE,
      'Provedor que descreve imagem e vídeo quando o principal falha (google ou openai). Vazio = sem reserva. OpenAI leva a mídia a mais um operador e gera cobrança.'),

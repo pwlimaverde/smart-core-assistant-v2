@@ -28,7 +28,8 @@ class LlmProviderSpec:
     extra_params: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     # Quem responde se este provedor falhar; `None` = sem reserva.
     reserva: LlmProviderSpec | None = None
-    # Segundos à espera deste provedor antes de ir à reserva; `None` = o do texto.
+    # Segundos à espera deste provedor quando há reserva; `None` = o do texto no
+    # principal e sem limite na reserva.
     prazo_s: float | None = None
 
 

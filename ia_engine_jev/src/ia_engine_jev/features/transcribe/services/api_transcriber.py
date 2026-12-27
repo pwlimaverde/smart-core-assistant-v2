@@ -49,6 +49,9 @@ _GOOGLE_PROVIDER = "google_genai"
 
 # Quanto esperar por um provedor quando ainda há outro para tentar.
 _PRAZO_COM_RESERVA_S = 20.0
+# Teto da última tentativa: sem ele, a espera passaria da do worker, que repetiria
+# (e pagaria) a chamada inteira.
+_PRAZO_DA_ULTIMA_S = 25.0
 
 _SEM_FALA = "SEM_FALA"
 _PROMPT_TRANSCRICAO = (
@@ -140,7 +143,7 @@ class ApiTranscriber:
                 # Um modelo de chat tende a inventar fala no silêncio que o
                 # transcritor já reconheceu.
                 continue
-            prazo = self._prazo_com_reserva_s if i < ultima else None
+            prazo = self._prazo_com_reserva_s if i < ultima else _PRAZO_DA_ULTIMA_S
             try:
                 text = await self._try(
                     attempt, audio_bytes, filename, content_type, language, prazo
@@ -162,7 +165,7 @@ class ApiTranscriber:
         filename: str,
         content_type: str,
         language: str,
-        prazo_s: float | None,
+        prazo_s: float,
     ) -> str:
         start = time.perf_counter()
         with _tracer.start_as_current_span(
@@ -232,6 +235,8 @@ class ApiTranscriber:
                 provider=attempt.provider,
                 model=attempt.model,
                 api_key=attempt.api_key.get_secret_value(),
+                # Uma tentativa: o padrão do SDK são seis, com espera entre elas.
+                extra_params=(("max_retries", "1"),),
             )
         )
         # Quem conta a falha é o `_try`, como nos outros provedores.

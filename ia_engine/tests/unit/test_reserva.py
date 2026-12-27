@@ -203,8 +203,19 @@ async def test_sem_credito_no_principal_usa_a_reserva_de_outra_conta():
 def test_prazo_da_especificacao_chega_a_reserva():
     chat = build_chat_model(
         replace(
-            GEMINI, reserva=replace(GEMINI, model="gemini-3.5-flash-lite"), prazo_s=25.0
+            GEMINI,
+            reserva=replace(GEMINI, model="gemini-3.5-flash-lite", prazo_s=20.0),
+            prazo_s=25.0,
         )
     )
     assert isinstance(chat, ChatComReserva)
-    assert chat.prazo_s == 25.0
+    assert (chat.prazo_s, chat.prazo_da_reserva_s) == (25.0, 20.0)
+
+
+@pytest.mark.parametrize("estruturado", [True, False])
+async def test_reserva_lenta_tambem_tem_teto(estruturado: bool):
+    par = _par(_chat(erro=_Falha(503)), _chat(atraso=5.0))
+    par.prazo_da_reserva_s = 0.05
+    alvo: Any = par.with_structured_output(dict) if estruturado else par
+    with pytest.raises(TimeoutError):
+        await alvo.ainvoke("oi")

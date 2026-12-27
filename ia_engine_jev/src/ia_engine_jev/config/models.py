@@ -33,9 +33,8 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
 )
 _SLUG_PADRAO = "openai"
 
-# O worker espera 60 s ou mais pela mídia inteira: o principal desiste com tempo de
-# a reserva responder.
-_PRAZO_DA_VISAO_S = 25.0
+# O worker espera 60 s ou mais pela mídia inteira: principal e reserva cabem juntos.
+_PRAZO_DA_MIDIA_S = 25.0
 
 
 def _slug_provedor(class_name: str) -> str:
@@ -224,7 +223,7 @@ class RuntimeConfig(BaseModel):
                 self.vision_reserva_model,
                 principal=(provider, self.vision_model.strip()),
             ),
-            prazo_s=_PRAZO_DA_VISAO_S,
+            prazo_s=_PRAZO_DA_MIDIA_S,
         )
 
     def _reserva_da_midia(
@@ -242,7 +241,12 @@ class RuntimeConfig(BaseModel):
         api_key = self._api_key_de(provider)
         if not api_key or (provider, modelo) == principal:
             return None
-        return LlmProviderSpec(provider=provider, model=modelo, api_key=api_key)
+        return LlmProviderSpec(
+            provider=provider,
+            model=modelo,
+            api_key=api_key,
+            prazo_s=_PRAZO_DA_MIDIA_S,
+        )
 
     def spec_transcription(self) -> LlmProviderSpec:
         """Provedor de transcrição (tipicamente Groq/Whisper).
