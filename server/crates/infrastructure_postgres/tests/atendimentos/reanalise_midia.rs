@@ -89,10 +89,10 @@ async fn so_entra_na_fila_midia_do_cliente_guardada_e_sem_descricao() {
     let dia = 24 * 60;
 
     let audio = midia(&mut tx, &ctx, conversa, "audio", TELEFONE, dia).await;
-    let imagem = midia(&mut tx, &ctx, conversa, "imagem", TELEFONE, 6).await;
+    let imagem = midia(&mut tx, &ctx, conversa, "imagem", TELEFONE, 16).await;
     // Ficam de fora: recém-chegada (a análise normal pode estar em curso), do
     // atendente, documento, figurinha e a que já venceu a retenção.
-    midia(&mut tx, &ctx, conversa, "imagem", TELEFONE, 1).await;
+    midia(&mut tx, &ctx, conversa, "imagem", TELEFONE, 14).await;
     midia(&mut tx, &ctx, conversa, "audio", "atendente", dia).await;
     midia(&mut tx, &ctx, conversa, "documento", TELEFONE, dia).await;
     midia(&mut tx, &ctx, conversa, "sticker", TELEFONE, dia).await;
@@ -158,13 +158,22 @@ async fn falha_espera_cada_vez_mais_e_encerra_na_quinta() {
         definitiva,
     };
 
-    // Falta de crédito adia sem gastar tentativa.
+    // Falta de crédito adia sem gastar tentativa, e só a fila dos tipos pedidos.
+    let vizinho = midia(&mut tx, &ctx, conversa, "audio", TELEFONE, 50).await;
+    let imagem = midia(&mut tx, &ctx, conversa, "imagem", TELEFONE, 40).await;
     let adiada = ResultadoReanalise::Adiada {
         motivo: "sem_credito".into(),
         minutos: 60,
+        tipos: vec!["audio".into()],
     };
-    registrar(&mut tx, &ctx, id, &adiada).await.unwrap();
-    assert!(ids_reservados(&mut tx, &ctx).await.is_empty());
+    let estado = registrar(&mut tx, &ctx, id, &adiada).await.unwrap();
+    assert_eq!(estado.as_deref(), Some("pendente"));
+    assert_eq!(ids_reservados(&mut tx, &ctx).await, vec![imagem]);
+    for resolvida in [vizinho, imagem] {
+        registrar(&mut tx, &ctx, resolvida, &falhou(true))
+            .await
+            .unwrap();
+    }
 
     for (tentativa, espera_min) in [(1, 30), (2, 120), (3, 720), (4, 1440)] {
         vencer_espera(&mut tx, id).await;
@@ -183,7 +192,11 @@ async fn falha_espera_cada_vez_mais_e_encerra_na_quinta() {
         assert_eq!((tentativas, minutos), (tentativa, espera_min));
     }
     let estado = registrar(&mut tx, &ctx, id, &falhou(false)).await.unwrap();
-    assert_eq!(estado.as_deref(), Some("falhou"), "a {MAX_TENTATIVAS}ª encerra");
+    assert_eq!(
+        estado.as_deref(),
+        Some("falhou"),
+        "a {MAX_TENTATIVAS}ª encerra"
+    );
     vencer_espera(&mut tx, id).await;
     assert!(ids_reservados(&mut tx, &ctx).await.is_empty());
 

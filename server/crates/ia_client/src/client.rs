@@ -340,6 +340,8 @@ pub enum IaEngineError {
     /// Conta do provedor de IA sem crédito: repetir agora falha de novo; mais
     /// tarde, com crédito, o mesmo pedido passa.
     SemCredito(String),
+    /// Chave ou configuração do provedor recusada: passa quando alguém corrigir.
+    Credencial(String),
     /// O `ia_engine` não conseguiu baixar o arquivo da URL.
     MidiaIndisponivel(String),
     /// O áudio foi lido e não tem fala.
@@ -354,6 +356,7 @@ impl std::fmt::Display for IaEngineError {
             IaEngineError::Invalid(m) => write!(f, "requisição inválida ao ia_engine: {m}"),
             IaEngineError::Internal(m) => write!(f, "erro interno do ia_engine: {m}"),
             IaEngineError::SemCredito(m) => write!(f, "provedor de IA sem crédito: {m}"),
+            IaEngineError::Credencial(m) => write!(f, "provedor de IA recusou a chave: {m}"),
             IaEngineError::MidiaIndisponivel(m) => {
                 write!(f, "ia_engine não baixou a mídia: {m}")
             }
@@ -379,6 +382,7 @@ impl IaEngineError {
             IaEngineError::Invalid(_) => "invalido",
             IaEngineError::Internal(_) => "interno",
             IaEngineError::SemCredito(_) => "sem_credito",
+            IaEngineError::Credencial(_) => "credencial",
             IaEngineError::MidiaIndisponivel(_) => "midia_indisponivel",
             IaEngineError::SemFala(_) => "sem_fala",
         }

@@ -10,7 +10,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use redis::aio::ConnectionManager;
 use uuid::Uuid;
 
 use crate::scheduler::{env_u64, SISTEMA_TENANT_PLACEHOLDER};
@@ -24,15 +23,15 @@ const CAUSA: &str = "scheduler.reanalise_midia";
 /// Um lote por vez neste processo. Entre réplicas, quem separa é a reserva.
 static EM_ANDAMENTO: AtomicBool = AtomicBool::new(false);
 
-/// Sem crédito, as outras mídias do mesmo tipo falhariam igual: a fila desse
-/// tipo para por meia hora e retoma sozinha.
-const PAUSA_SEM_CREDITO_SEG: u64 = 30 * 60;
-const ADIAR_SEM_CREDITO_MIN: i32 = 60;
+/// Sem crédito ou com a chave recusada, a próxima mídia da mesma empresa e do
+/// mesmo provedor falharia igual: a fila dela espera e retoma sozinha.
+const ADIAR_CONTA_RECUSADA_MIN: i32 = 60;
 /// Transcrição desligada é escolha da empresa: volta a olhar no dia seguinte.
 const ADIAR_DESLIGADA_MIN: i32 = 24 * 60;
 
-/// Grupos que falham juntos: a transcrição usa um provedor e a visão usa outro.
-const GRUPOS: [(&str, &[&str]); 2] = [("audio", &["audio"]), ("visao", &["imagem", "video"])];
+/// Tipos que falham juntos: a transcrição usa um provedor e a visão usa outro.
+const AUDIO: &[&str] = &["audio"];
+const VISAO: &[&str] = &["imagem", "video"];
 
 /// Desliga o "em andamento" mesmo se o lote entrar em pânico.
 struct Vez;
@@ -70,83 +69,48 @@ fn ligada(valor: Option<&str>) -> bool {
     )
 }
 
-fn chave_da_pausa(grupo: &str) -> String {
-    format!("scheduler:midia_reanalise:pausa:{grupo}")
-}
-
-/// Tipos que podem ser tentados agora. Redis fora = nada em pausa: o pior caso é
-/// uma chamada recusada a mais, que não é cobrada.
-async fn tipos_liberados(conn: Option<&ConnectionManager>) -> Vec<&'static str> {
-    let mut liberados = Vec::new();
-    for (grupo, tipos) in GRUPOS {
-        let em_pausa = match conn {
-            Some(c) => {
-                let existe: Result<bool, _> = redis::cmd("EXISTS")
-                    .arg(chave_da_pausa(grupo))
-                    .query_async(&mut c.clone())
-                    .await;
-                existe.unwrap_or(false)
-            }
-            None => false,
-        };
-        if !em_pausa {
-            liberados.extend_from_slice(tipos);
+/// Desfecho adiado: `(motivo, minutos)` quando a causa é da conta ou da
+/// configuração da empresa, e não da mídia.
+fn adiamento(desfecho: &DesfechoAnalise) -> Option<(&'static str, i32)> {
+    match desfecho {
+        DesfechoAnalise::Falhou(motivo @ ("sem_credito" | "credencial")) => {
+            Some((*motivo, ADIAR_CONTA_RECUSADA_MIN))
         }
-    }
-    liberados
-}
-
-async fn pausar(conn: Option<&ConnectionManager>, grupo: &str) {
-    let Some(c) = conn else { return };
-    let gravou: Result<(), _> = redis::cmd("SET")
-        .arg(chave_da_pausa(grupo))
-        .arg("1")
-        .arg("EX")
-        .arg(PAUSA_SEM_CREDITO_SEG)
-        .query_async(&mut c.clone())
-        .await;
-    if let Err(e) = gravou {
-        tracing::warn!("reanálise de mídia: pausa não gravada: {e}");
+        DesfechoAnalise::Dispensada => Some(("desligada", ADIAR_DESLIGADA_MIN)),
+        _ => None,
     }
 }
 
 /// O que registrar no banco para cada desfecho da IA.
-fn registro_do_desfecho(desfecho: &DesfechoAnalise) -> serde_json::Value {
-    let adiada = |motivo: &str, minutos: i32| {
-        serde_json::json!({ "resultado": "adiada", "motivo": motivo, "minutos": minutos })
-    };
+fn registro_do_desfecho(desfecho: &DesfechoAnalise, grupo: &[&str]) -> serde_json::Value {
+    if let Some((motivo, minutos)) = adiamento(desfecho) {
+        return serde_json::json!({
+            "resultado": "adiada", "motivo": motivo, "minutos": minutos, "tipos": grupo,
+        });
+    }
     match desfecho {
         DesfechoAnalise::Analisada { analise, resumo } => serde_json::json!({
             "resultado": "analisada", "analise": analise, "resumo": resumo,
         }),
-        DesfechoAnalise::Falhou("sem_credito") => adiada("sem_credito", ADIAR_SEM_CREDITO_MIN),
-        // Resposta vazia sem erro é o interruptor global do ia_engine.
-        DesfechoAnalise::Falhou("vazia") | DesfechoAnalise::Dispensada => {
-            adiada("desligada", ADIAR_DESLIGADA_MIN)
-        }
         DesfechoAnalise::Falhou(motivo) => serde_json::json!({
             "resultado": "falhou",
             "motivo": motivo,
             // Áudio sem fala continua sem fala na próxima tentativa.
             "definitiva": *motivo == "sem_fala",
         }),
+        DesfechoAnalise::Dispensada => serde_json::Value::Null,
     }
 }
 
 /// Um lote: reserva as mais antigas e tenta uma a uma. Devolve quantas foram à IA.
 async fn executar_lote(state: &AppState) -> anyhow::Result<usize> {
-    let conn = state.redis_conn.as_ref();
-    let tipos = tipos_liberados(conn).await;
-    if tipos.is_empty() {
-        return Ok(0);
-    }
     let resp = chamar_rpc(
         &state.pg_client,
         SISTEMA_TENANT_PLACEHOLDER,
         "ReservarMidiasSemAnalise",
         serde_json::json!({
             "limite": env_u64("SMARTCORE_MIDIA_REANALISE_LOTE", 5),
-            "tipos": tipos,
+            "tipos": [AUDIO, VISAO].concat(),
             "idade_max_dias": env_u64("SMARTCORE_SCHEDULER_MEDIA_IDADE_MAX_DIAS", 30),
         }),
         CAUSA,
@@ -160,13 +124,13 @@ async fn executar_lote(state: &AppState) -> anyhow::Result<usize> {
         .unwrap_or_default();
 
     let mut tentadas = 0;
-    let mut sem_credito: Vec<&'static str> = Vec::new();
+    let mut adiadas: Vec<(Uuid, &'static [&'static str])> = Vec::new();
     for midia in midias {
         let Some(item) = Item::de(&midia) else {
             continue;
         };
-        // As que sobram do grupo ficam na reserva e voltam sozinhas depois dela.
-        if sem_credito.contains(&item.grupo) {
+        // Já adiada no banco junto com a primeira do grupo.
+        if adiadas.contains(&(item.tenant, item.grupo)) {
             continue;
         }
         let inicio = Instant::now();
@@ -174,9 +138,8 @@ async fn executar_lote(state: &AppState) -> anyhow::Result<usize> {
             continue;
         };
         tentadas += 1;
-        if matches!(desfecho, DesfechoAnalise::Falhou("sem_credito")) {
-            sem_credito.push(item.grupo);
-            pausar(conn, item.grupo).await;
+        if adiamento(&desfecho).is_some() {
+            adiadas.push((item.tenant, item.grupo));
         }
         concluir(state, &item, inicio, desfecho).await;
     }
@@ -189,7 +152,8 @@ struct Item {
     atendimento_id: i32,
     /// Vocabulário do pipeline: `audio` | `image` | `video`.
     tipo: &'static str,
-    grupo: &'static str,
+    /// Tipos que dependem do mesmo provedor.
+    grupo: &'static [&'static str],
     chave: String,
     mimetype: String,
 }
@@ -203,9 +167,9 @@ impl Item {
         };
         let texto = |c: &str| v.get(c).and_then(|t| t.as_str()).unwrap_or_default();
         let (tipo, grupo) = match texto("tipo") {
-            "audio" => ("audio", "audio"),
-            "imagem" => ("image", "visao"),
-            "video" => ("video", "visao"),
+            "audio" => ("audio", AUDIO),
+            "imagem" => ("image", VISAO),
+            "video" => ("video", VISAO),
             _ => return None,
         };
         Some(Self {
@@ -267,7 +231,7 @@ async fn tentar(state: &AppState, item: &Item) -> Option<DesfechoAnalise> {
 /// Grava o desfecho, avisa a tela e audita. A falha só entra na trilha quando é
 /// definitiva: a primeira já foi auditada quando a mensagem chegou.
 async fn concluir(state: &AppState, item: &Item, inicio: Instant, desfecho: DesfechoAnalise) {
-    let mut payload = registro_do_desfecho(&desfecho);
+    let mut payload = registro_do_desfecho(&desfecho, item.grupo);
     payload["mensagem_id"] = serde_json::json!(item.mensagem_id);
     let resposta = chamar_rpc(
         &state.pg_client,
@@ -502,8 +466,34 @@ mod tests {
         let gravados = registros(&chamadas);
         assert_eq!(gravados[0]["resultado"], "adiada");
         assert_eq!(gravados[0]["motivo"], "sem_credito");
+        assert_eq!(gravados[0]["tipos"], serde_json::json!(["imagem", "video"]));
         assert_eq!(gravados[1]["resultado"], "falhou");
         assert_eq!(gravados[1]["definitiva"], true);
+    }
+
+    /// Uma empresa com a chave recusada não segura a fila das outras.
+    #[tokio::test]
+    async fn chave_recusada_de_uma_empresa_nao_para_a_outra() {
+        let mut ia = ia_engine::MockIaEngineClient::new();
+        ia.expect_interpret_media().times(2).returning(|req, _| {
+            if req.tenant_id == Uuid::nil().to_string() {
+                Err(IaEngineError::Credencial("x".into()))
+            } else {
+                Ok(InterpretMediaOutput {
+                    analise: "uma nota".into(),
+                    resumo: "nota".into(),
+                })
+            }
+        });
+        let mut de_outra = midia(3, "imagem");
+        de_outra["tenant_id"] = serde_json::json!(Uuid::from_u128(1));
+        let fila = serde_json::json!([midia(1, "imagem"), midia(2, "imagem"), de_outra]);
+        let (tentadas, chamadas) = rodar(29492, fila, true, ia).await;
+
+        assert_eq!(tentadas, 2);
+        let gravados = registros(&chamadas);
+        assert_eq!(gravados[0]["motivo"], "credencial");
+        assert_eq!(gravados[1]["resultado"], "analisada");
     }
 
     #[tokio::test]

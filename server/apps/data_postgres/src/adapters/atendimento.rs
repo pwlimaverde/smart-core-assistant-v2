@@ -1810,7 +1810,8 @@ impl AtendimentoStore for PgAtendimentoStore {
         }
         let pool = self.admin_pool.as_ref().unwrap_or(&self.pool);
         let mut tx = pool.begin().await?;
-        let midias = reanalise_midia::reservar(&mut tx, ctx, limite, &tipos, idade_max_dias).await?;
+        let midias =
+            reanalise_midia::reservar(&mut tx, ctx, limite, &tipos, idade_max_dias).await?;
         tx.commit().await?;
         Ok(midias)
     }

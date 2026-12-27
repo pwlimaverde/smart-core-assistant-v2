@@ -139,7 +139,8 @@ async def test_transcribe_recusa_do_provedor_chega_classificada(
             await stub.Transcribe(_transcribe_request())
     assert exc_info.value.code() == esperado
     motivo = dict(exc_info.value.trailing_metadata() or ()).get("ia-motivo")
-    assert motivo == ("sem_credito" if status_http == 402 else None)
+    esperados = {401: "credencial", 403: "credencial", 402: "sem_credito"}
+    assert motivo == esperados.get(status_http)
     # A mensagem do provedor pode trazer a chave: nunca sai do ia_engine.
     assert "gsk-segredo" not in (exc_info.value.details() or "")
 

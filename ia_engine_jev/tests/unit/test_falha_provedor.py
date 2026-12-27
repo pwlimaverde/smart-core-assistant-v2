@@ -82,6 +82,7 @@ def test_status_http_nao_traduzido_continua_no_log():
         _FalhaGoogle(402),
         _FalhaOpenAi(429, "Error code: 429 - {'code': 'insufficient_quota'}"),
         _FalhaOpenAi(429, "Your prepayment credits are depleted"),
+        _FalhaOpenAi(429, "Project has exceeded its monthly spending cap."),
     ],
 )
 def test_conta_sem_credito_nao_e_transitoria(exc: Exception):
@@ -134,3 +135,10 @@ def test_contando_falhas_conta_e_deixa_a_excecao_seguir(contador: _Contador):
 def test_provedor_fora_da_lista_nao_cria_serie_nova(contador: _Contador):
     telemetry.contar_falha_provedor("texto-livre-da-tela", "cota")
     assert contador.rotulos[0]["provedor"] == "outro"
+
+
+def test_chave_invalida_no_google_vem_como_400():
+    """Medido na API: 400 `INVALID_ARGUMENT` com `API_KEY_INVALID`."""
+    exc = _FalhaOpenAi(400, "400 INVALID_ARGUMENT. API key not valid.")
+    assert motivo_da_falha(exc) == "credencial"
+    assert isinstance(traduzir_falha(exc), ProviderConfigError)

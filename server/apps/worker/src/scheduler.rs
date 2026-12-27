@@ -658,6 +658,7 @@ fn motivo_da_falha_de_extracao(erro: &ia_engine::client::IaEngineError) -> Optio
         IaEngineError::Invalid(_)
         | IaEngineError::Internal(_)
         | IaEngineError::SemCredito(_)
+        | IaEngineError::Credencial(_)
         | IaEngineError::MidiaIndisponivel(_)
         | IaEngineError::SemFala(_) => Some("não foi possível ler o arquivo".to_string()),
     }
@@ -979,7 +980,8 @@ mod tests {
     use transport::runtime::{Endpoint, Server};
     use uuid::Uuid;
 
-    static SCHEDULER_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    // O mesmo do `main`: os dois trocam os endereços dos serviços no ambiente.
+    use crate::tests::WORKER_TEST_MUTEX as SCHEDULER_TEST_MUTEX;
 
     #[test]
     fn dividir_corta_em_paragrafos_e_junta_ate_o_teto() {

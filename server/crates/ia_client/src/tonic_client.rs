@@ -39,6 +39,7 @@ fn mapear_status(status: tonic::Status) -> IaEngineError {
         .and_then(|v| v.to_str().ok());
     match motivo {
         Some("sem_credito") => return IaEngineError::SemCredito(status.message().to_string()),
+        Some("credencial") => return IaEngineError::Credencial(status.message().to_string()),
         Some("download") => return IaEngineError::MidiaIndisponivel(status.message().to_string()),
         Some("sem_fala") => return IaEngineError::SemFala(status.message().to_string()),
         _ => {}
@@ -498,6 +499,7 @@ mod tests {
     fn mapear_status_usa_o_motivo_do_trailer() {
         for (motivo, esperado) in [
             ("sem_credito", "sem_credito"),
+            ("credencial", "credencial"),
             ("download", "midia_indisponivel"),
             ("sem_fala", "sem_fala"),
             ("novo_que_nao_conhecemos", "interno"),

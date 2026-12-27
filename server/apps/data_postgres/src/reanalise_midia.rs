@@ -9,14 +9,24 @@ use transport::Server;
 
 use crate::{contexto_do_envelope, erro, id_do_payload, ok_reply, ports, AppState};
 
-/// Teto do lote, seja qual for o pedido: cada mídia custa uma chamada paga.
-const LIMITE_MAXIMO: i64 = 20;
+/// Teto do lote, seja qual for o pedido: cada mídia custa uma chamada paga, e o
+/// lote inteiro precisa caber na reserva de 20 minutos.
+const LIMITE_MAXIMO: i64 = 6;
 
 /// Teto do adiamento (uma semana), para um valor errado não tirar a mídia da fila.
 const ADIAMENTO_MAXIMO_MIN: i64 = 7 * 24 * 60;
 
 fn payload_de(env: &Envelope) -> serde_json::Value {
     serde_json::from_slice(&env.payload).unwrap_or_default()
+}
+
+fn tipos_do_payload(p: &serde_json::Value) -> Vec<String> {
+    p.get("tipos")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
 }
 
 async fn handler_reservar(store: &dyn ports::AtendimentoStore, env: Envelope) -> Envelope {
@@ -27,13 +37,7 @@ async fn handler_reservar(store: &dyn ports::AtendimentoStore, env: Envelope) ->
         .and_then(|v| v.as_i64())
         .and_then(|d| i32::try_from(d).ok())
         .unwrap_or(30);
-    let tipos: Vec<String> = p
-        .get("tipos")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(String::from))
-        .collect();
+    let tipos = tipos_do_payload(&p);
     let ctx = contexto_do_envelope(&env);
     match store
         .reservar_midias_sem_analise(
@@ -81,6 +85,7 @@ fn resultado_do_payload(p: &serde_json::Value) -> Option<ResultadoReanalise> {
             Some(ResultadoReanalise::Adiada {
                 motivo: texto("motivo"),
                 minutos: minutos.clamp(1, ADIAMENTO_MAXIMO_MIN) as i32,
+                tipos: tipos_do_payload(p),
             })
         }
         _ => None,
@@ -146,7 +151,10 @@ mod tests {
         ));
         assert!(matches!(
             de(serde_json::json!({"resultado": "adiada", "minutos": 999_999_999})),
-            Some(ResultadoReanalise::Adiada { minutos: 10_080, .. })
+            Some(ResultadoReanalise::Adiada {
+                minutos: 10_080,
+                ..
+            })
         ));
         assert!(de(serde_json::json!({"resultado": "adiada"})).is_none());
         assert!(de(serde_json::json!({})).is_none());
