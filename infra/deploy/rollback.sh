@@ -38,10 +38,12 @@ while IFS='=' read -r var tag; do
   done
 done < "$DIR_RELEASES/$ALVO/images.env"
 
+# O banco pode estar à frente do próprio `current`: release que migrou e foi
+# reprovada no smoke não vira `current` (ver deploy.sh).
 if [ -n "$ATUAL" ] && [ -f "$DIR_RELEASES/$ATUAL/MIGRATIONS" ]; then
-  novas=$(comm -23 <(sort "$DIR_RELEASES/$ATUAL/MIGRATIONS") <(sort "$DIR_RELEASES/$ALVO/MIGRATIONS") || true)
+  novas="$(migracoes_a_frente "$DIR_RELEASES/$ALVO" "$DIR_RELEASES/$ATUAL")"
   if [ -n "$novas" ]; then
-    echo "Migrações aplicadas por $ATUAL que $ALVO não conhece:"
+    echo "Migrações aplicadas no banco que $ALVO não conhece:"
     while read -r m; do echo "  - $m"; done <<< "$novas"
     [ "${ACEITO_MIGRACAO:-nao}" = sim ] \
       || erro "rollback recusado: há migração à frente de $ALVO. Leia RUNBOOK_DEPLOY.md e rode com aceito_migracao=sim"

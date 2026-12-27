@@ -11,8 +11,12 @@ pub mod config_publisher;
 /// Consolida múltiplos eventos de auditoria vindos do barramento de segurança no banco
 /// de dados em lote. Agrupa os eventos por inquilino e os insere sob uma transação por
 /// inquilino (ou transação global). Retorna a lista de IDs de stream gravados com sucesso.
+///
+/// `pool_global` (BYPASSRLS) grava só os eventos sem inquilino: a política de
+/// `audit_log` recusa `tenant_id` nulo para a role de runtime.
 pub async fn processar_eventos_auditoria_lote(
     pool: sqlx::PgPool,
+    pool_global: sqlx::PgPool,
     eventos: Vec<transport::bus::EventoBruto>,
 ) -> anyhow::Result<Vec<String>> {
     use sqlx::Row;
@@ -107,7 +111,7 @@ pub async fn processar_eventos_auditoria_lote(
     // 2. Processa globais (1 transação global para bypass de RLS)
     if !globais.is_empty() {
         let tx_result: Result<Vec<String>, sqlx::Error> = async {
-            let mut tx = pool.begin().await?;
+            let mut tx = pool_global.begin().await?;
             let mut ids = Vec::new();
             for (stream_id, entry) in &globais {
                 let row = sqlx::query(

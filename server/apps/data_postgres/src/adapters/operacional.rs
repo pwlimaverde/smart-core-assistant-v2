@@ -115,10 +115,11 @@ pub struct PgOperacionalStore {
     /// É onde o `ia_engine` procura `tenant:config:<uuid>`; publicar no bus
     /// deixaria a config íntegra e invisível para quem a consome.
     pub cache_conn: ConnectionManager,
-    /// Único pool com BYPASSRLS. Necessário para LISTAR tenants ao republicar a
-    /// config de todos após uma mudança global: `tenants_tenant` tem RLS com
-    /// `FORCE` e, no pool de runtime, a consulta cross-tenant devolve zero
-    /// linhas em silêncio.
+    /// Único pool com BYPASSRLS. Necessário para o que atravessa tenants:
+    /// republicar a config de todos após uma mudança global e as telas do
+    /// superusuário (painel, auditoria, exceções de feature flag). Essas tabelas
+    /// têm RLS com `FORCE` e, no pool de runtime, a consulta devolve zero linhas
+    /// em silêncio.
     pub admin_pool: Option<PgPool>,
 }
 
@@ -139,6 +140,17 @@ impl PgOperacionalStore {
             cache_conn,
             admin_pool,
         }
+    }
+
+    /// Pool efetivo das consultas que atravessam tenants.
+    fn pool_global(&self) -> &PgPool {
+        if self.admin_pool.is_none() {
+            tracing::warn!(
+                "PgOperacionalStore sem DATABASE_ADMIN_URL: a RLS esconderá as \
+                 linhas dos tenants nas consultas globais"
+            );
+        }
+        self.admin_pool.as_ref().unwrap_or(&self.pool)
     }
 
     /// Publica a invalidação do `TenantConfigCache` no canal `core:settings:invalidate`
@@ -656,11 +668,16 @@ impl OperacionalStore for PgOperacionalStore {
         &self,
         tenant_id: Uuid,
     ) -> Result<Option<(String, String)>, DbError> {
-        let row = sqlx::query(
-            "SELECT name, api_key FROM whatsapp_instance WHERE tenant_id = $1 AND active = true LIMIT 1",
-        )
-        .bind(tenant_id)
-        .fetch_optional(&self.pool)
+        let row = run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let row = sqlx::query(
+                "SELECT name, api_key FROM whatsapp_instance \
+                 WHERE tenant_id = $1 AND active = true LIMIT 1",
+            )
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            Ok((row, tx))
+        })
         .await?;
         Ok(row.map(|row| {
             let name: String = row.get("name");
@@ -678,7 +695,7 @@ impl OperacionalStore for PgOperacionalStore {
         .await?;
         let overrides_rows =
             sqlx::query("SELECT feature_key, tenant_id, enabled FROM feature_flag_overrides")
-                .fetch_all(&self.pool)
+                .fetch_all(self.pool_global())
                 .await?;
 
         use std::collections::HashMap;
@@ -737,26 +754,30 @@ impl OperacionalStore for PgOperacionalStore {
         enabled: bool,
         remove: bool,
     ) -> Result<(), DbError> {
-        if remove {
-            sqlx::query(
-                "DELETE FROM feature_flag_overrides WHERE feature_key = $1 AND tenant_id = $2",
-            )
-            .bind(key)
-            .bind(tenant_id)
-            .execute(&self.pool)
-            .await?;
-        } else {
-            sqlx::query(
-                "INSERT INTO feature_flag_overrides (feature_key, tenant_id, enabled) \
-                 VALUES ($1, $2, $3) \
-                 ON CONFLICT (feature_key, tenant_id) DO UPDATE SET enabled = EXCLUDED.enabled",
-            )
-            .bind(key)
-            .bind(tenant_id)
-            .bind(enabled)
-            .execute(&self.pool)
-            .await?;
-        }
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            if remove {
+                sqlx::query(
+                    "DELETE FROM feature_flag_overrides WHERE feature_key = $1 AND tenant_id = $2",
+                )
+                .bind(key)
+                .bind(tenant_id)
+                .execute(&mut *tx)
+                .await?;
+            } else {
+                sqlx::query(
+                    "INSERT INTO feature_flag_overrides (feature_key, tenant_id, enabled) \
+                     VALUES ($1, $2, $3) \
+                     ON CONFLICT (feature_key, tenant_id) DO UPDATE SET enabled = EXCLUDED.enabled",
+                )
+                .bind(key)
+                .bind(tenant_id)
+                .bind(enabled)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Ok(((), tx))
+        })
+        .await?;
 
         let mut conn = self.conn.clone();
         let channel = format!("feature_flag_override:invalidate:{key}:{tenant_id}");
@@ -819,8 +840,9 @@ impl OperacionalStore for PgOperacionalStore {
         }
         q = q.bind(limit).bind(offset);
 
-        let rows = q.fetch_all(&self.pool).await?;
-        let count_row = c.fetch_one(&self.pool).await?;
+        let pool = self.pool_global();
+        let rows = q.fetch_all(pool).await?;
+        let count_row = c.fetch_one(pool).await?;
         let total_count: i64 = count_row.get(0);
 
         let list = rows
@@ -923,24 +945,25 @@ impl OperacionalStore for PgOperacionalStore {
 
     #[tracing::instrument(skip_all)]
     async fn dashboard_summary(&self) -> Result<serde_json::Value, DbError> {
+        let pool = self.pool_global();
         let total_tenants: i64 = sqlx::query("SELECT COUNT(*) FROM tenants_tenant")
-            .fetch_one(&self.pool)
+            .fetch_one(pool)
             .await?
             .get(0);
         let active_tenants: i64 =
             sqlx::query("SELECT COUNT(*) FROM tenants_tenant WHERE active = true")
-                .fetch_one(&self.pool)
+                .fetch_one(pool)
                 .await?
                 .get(0);
         let total_subscriptions: i64 =
             sqlx::query("SELECT COUNT(*) FROM tenants_subscription WHERE status = 'active'")
-                .fetch_one(&self.pool)
+                .fetch_one(pool)
                 .await?
                 .get(0);
         let mrr: rust_decimal::Decimal = sqlx::query(
             "SELECT COALESCE(SUM(p.price), 0) FROM tenants_subscription s JOIN tenants_plan p ON s.plan_id = p.id WHERE s.status = 'active'",
         )
-        .fetch_one(&self.pool)
+        .fetch_one(pool)
         .await?
         .get(0);
 
