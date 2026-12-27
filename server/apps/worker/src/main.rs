@@ -7874,7 +7874,12 @@ mod tests {
         use ia_engine::client::{IaEngineError, InterpretMediaOutput, MediaRefInput};
 
         let _guard = WORKER_TEST_MUTEX.lock().await;
-        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", "tcp://127.0.0.1:29459");
+        // O cliente só conecta com alguém ouvindo; nenhuma rota é chamada aqui.
+        let endereco = "tcp://127.0.0.1:29459";
+        let servidor = Server::new(Endpoint::parse(endereco).unwrap(), "flatbuffers");
+        let ouvindo = tokio::spawn(async move { servidor.run().await.unwrap() });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", endereco);
         let cliente = Arc::new(transport::conectar_cliente("data_postgres").await.unwrap());
 
         for (resposta, esperado) in [
@@ -7922,6 +7927,7 @@ mod tests {
                 "falha não pode sair como analisada: {evento:?}"
             );
         }
+        ouvindo.abort();
         assert_eq!(DesfechoAnalise::Dispensada.evento_de_auditoria(), None);
     }
 

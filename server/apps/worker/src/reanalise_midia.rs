@@ -104,13 +104,14 @@ fn registro_do_desfecho(desfecho: &DesfechoAnalise, grupo: &[&str]) -> serde_jso
 
 /// Um lote: reserva as mais antigas e tenta uma a uma. Devolve quantas foram à IA.
 async fn executar_lote(state: &AppState) -> anyhow::Result<usize> {
+    let tipos = [AUDIO, VISAO].concat();
     let resp = chamar_rpc(
         &state.pg_client,
         SISTEMA_TENANT_PLACEHOLDER,
         "ReservarMidiasSemAnalise",
         serde_json::json!({
             "limite": env_u64("SMARTCORE_MIDIA_REANALISE_LOTE", 5),
-            "tipos": [AUDIO, VISAO].concat(),
+            "tipos": tipos,
             "idade_max_dias": env_u64("SMARTCORE_SCHEDULER_MEDIA_IDADE_MAX_DIAS", 30),
         }),
         CAUSA,
