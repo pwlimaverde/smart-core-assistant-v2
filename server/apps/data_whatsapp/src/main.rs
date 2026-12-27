@@ -1687,8 +1687,9 @@ async fn handler_get_whatsapp_instance_status(state: AppState, env: Envelope) ->
 
     // Atualiza o estado no banco. Enquanto a sessão volta sozinha, não: a
     // reconciliação só religa quem o banco dá por `connected`, e gravar a queda
-    // aqui faria abrir a tela impedir a volta.
-    if !religando {
+    // aqui faria abrir a tela impedir a volta. "Não sei" também não se grava,
+    // pelo mesmo motivo.
+    if !religando && prov_state != ConnectionState::Unknown {
         let _ = chamar_data_postgres(
             "AtualizarEstadoInstancia",
             &env.tenant_id,
