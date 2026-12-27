@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import logging
 import os
 import sys
 import time
@@ -117,6 +118,10 @@ def configurar_logs() -> None:
     log de uma falha não levava ao trace dela. `SMARTCORE_LOG_FORMAT=texto`
     volta ao formato legível para rodar local.
     """
+    # O httpx registra a URL de cada chamada em INFO, e a da mídia é
+    # pré-assinada. Vale nos dois formatos, por isso vem antes do retorno.
+    for nome in ("httpx", "httpcore"):
+        logging.getLogger(nome).setLevel(logging.WARNING)
     if os.getenv("SMARTCORE_LOG_FORMAT", "").lower() == "texto":
         return
     logger.remove()

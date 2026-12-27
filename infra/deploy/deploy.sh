@@ -14,7 +14,9 @@
 #   5. pull + up -d --remove-orphans
 #   6. smoke.sh
 #   7. sucesso: current -> <id>, previous -> anterior, marcador, poda
-#      falha:   reaplica o bundle anterior (se houver), marcador, exit 1
+#      falha:   reaplica o bundle anterior (se houver), marcador, exit 1.
+#               Se a release já migrou o banco, NÃO volta: a imagem anterior não
+#               sobe nele. Para com a instrução de correção/restauração.
 #
 # NUNCA rodar com `set -x`: o passo 1 manipula o arquivo de segredos.
 # =============================================================================
@@ -116,6 +118,7 @@ info "ambiente=$AMB versão=$ID anterior=${ANTERIOR:-nenhuma}"
 # --- 4. backup pré-deploy --------------------------------------------------------
 # Único ponto de retorno se a release corromper dados. Com o banco no ar, backup
 # que falha ABORTA o deploy; banco ausente é o primeiro deploy (legítimo).
+arq=""
 if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJETO" --filter label=com.docker.compose.service=postgres)" ]; then
   mkdir -p "$DIR_BACKUP_DEPLOY"
   arq="$DIR_BACKUP_DEPLOY/pre-deploy-$ID-$(date -u +%Y%m%d%H%M%S).dump"
@@ -167,6 +170,24 @@ fi
 # --- falha: volta ao bundle anterior ---------------------------------------------
 marcador "${EVENTO:-deploy}" "$ID" falha $(( $(date +%s) - INICIO ))
 if [ -n "$ANTERIOR" ] && [ "$ANTERIOR" != "$ID" ] && [ -d "$DIR_RELEASES/$ANTERIOR" ]; then
+  novas="$(migracoes_a_frente "$DIR_RELEASES/$ANTERIOR" "$BUNDLE")"
+  if [ -n "$novas" ]; then
+    marcador rollback-automatico "$ANTERIOR" recusado-migracao $(( $(date +%s) - INICIO ))
+    cat >&2 <<INSTRUCAO
+
+$ID foi reprovado DEPOIS de migrar o banco. $ANTERIOR não conhece:
+$(while read -r m; do echo "  - $m"; done <<< "$novas")
+A imagem de $ANTERIOR não sobe nesse banco, então nada foi trocado: os containers
+de $ID continuam como estão e o 'current' ainda aponta para $ANTERIOR.
+
+  1. Caminho normal: corrigir para frente (nova versão). Nada é perdido.
+  2. Voltar de fato: restaurar o dump de antes deste deploy (perde o que foi
+     gravado depois dele) e só então reimplantar $ANTERIOR. Passo a passo:
+     RUNBOOK_DEPLOY.md, seção 8.
+     Dump: ${arq:-nenhum (não havia banco no ar)}
+INSTRUCAO
+    erro "$ID reprovado e o banco já foi migrado — $AMB NÃO voltou para $ANTERIOR; siga a instrução acima"
+  fi
   aviso "reaplicando o bundle anterior $ANTERIOR"
   if sobe "$DIR_RELEASES/$ANTERIOR" && "$DIR_SCRIPTS/smoke.sh" "$AMB" "$ANTERIOR"; then
     marcador rollback-automatico "$ANTERIOR" ok $(( $(date +%s) - INICIO ))
