@@ -44,13 +44,15 @@ pub struct LinkEmitido {
     pub jti: String,
 }
 
-/// Canal aceito nesta entrega: só `beta` (o `stable` fica para a v1.0.0).
+/// Canais do app Windows, para baixar o instalador e para consultar a versão. O
+/// `stable` sem publicação não é erro de canal: o download responde "não
+/// encontrado" e a consulta vem vazia.
 pub fn validar_canal(canal: &str) -> Result<(), AppError> {
-    if canal == "beta" {
+    if matches!(canal, "beta" | "stable") {
         Ok(())
     } else {
         Err(AppError::Validation(format!(
-            "canal '{canal}' não suportado (use 'beta')"
+            "canal '{canal}' não suportado (use 'beta' ou 'stable')"
         )))
     }
 }
@@ -261,19 +263,6 @@ pub struct VersaoPublicada {
     pub published_at_ms: i64,
 }
 
-/// Canais que podem ser consultados. Diferente do download (só `beta`), ler a
-/// versão do `stable` é inofensivo: o manifesto é público e, sem publicação,
-/// a resposta vem vazia.
-pub fn validar_canal_de_consulta(canal: &str) -> Result<(), AppError> {
-    if matches!(canal, "beta" | "stable") {
-        Ok(())
-    } else {
-        Err(AppError::Validation(format!(
-            "canal '{canal}' não suportado (use 'beta' ou 'stable')"
-        )))
-    }
-}
-
 /// A publicada por último no manifesto (o mesmo critério do download).
 pub fn ultima_publicada(canal: &str, manifesto: &ManifestoInstaladores) -> VersaoPublicada {
     match manifesto.escolher("") {
@@ -381,7 +370,7 @@ pub async fn handler_consultar_versao_publicada(env: Envelope) -> Envelope {
         .unwrap_or_default()
         .trim()
         .to_string();
-    if let Err(e) = validar_canal_de_consulta(&canal) {
+    if let Err(e) = validar_canal(&canal) {
         return erro_versao(env, e);
     }
     let publica = std::env::var("RELEASES_PUBLIC_URL").unwrap_or_else(|_| URL_PADRAO.to_string());
@@ -420,10 +409,12 @@ mod tests {
     }
 
     #[test]
-    fn so_o_canal_beta_e_aceito() {
+    fn canais_beta_e_stable_sao_aceitos_e_o_resto_nao() {
         assert!(validar_canal("beta").is_ok());
-        assert!(validar_canal("stable").is_err());
+        assert!(validar_canal("stable").is_ok());
+        assert!(validar_canal("nightly").is_err());
         assert!(validar_canal("").is_err());
+        assert!(validar_canal("../beta").is_err());
     }
 
     #[test]
@@ -472,14 +463,6 @@ mod tests {
                 })
                 .collect(),
         }
-    }
-
-    #[test]
-    fn consulta_aceita_beta_e_stable() {
-        assert!(validar_canal_de_consulta("beta").is_ok());
-        assert!(validar_canal_de_consulta("stable").is_ok());
-        assert!(validar_canal_de_consulta("").is_err());
-        assert!(validar_canal_de_consulta("../beta").is_err());
     }
 
     #[test]
@@ -589,7 +572,7 @@ mod tests {
     async fn canal_invalido_recusa_antes_de_ler_ambiente_ou_rede() {
         // Canal inválido é recusado antes de qualquer leitura de ambiente/rede.
         assert!(matches!(
-            emitir("stable", "", 1).await,
+            emitir("nightly", "", 1).await,
             Err(AppError::Validation(_))
         ));
     }

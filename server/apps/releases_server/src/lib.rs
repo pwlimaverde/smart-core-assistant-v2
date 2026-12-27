@@ -10,7 +10,8 @@
 //!   (decisão D2): o app instalado exige login de qualquer forma.
 //! - `GET  /download/{versao}/{arquivo}?t=` → instalador (`*Setup.exe`), só com ticket
 //!   HMAC válido emitido pelo `control_plane` (crate `release_ticket`).
-//! - `POST /upload`                         → publicação pelo CI (Bearer token).
+//! - `POST /upload`                         → publicação pelo CI (Bearer token, um por
+//!   canal: o token do beta não publica no estável, nem o contrário).
 //!
 //! Layout em disco (`RELEASES_DIR`):
 //! ```text
@@ -70,8 +71,11 @@ pub struct Config {
     pub dir: PathBuf,
     /// `RELEASES_DOWNLOAD_SECRET`. Vazio = downloads recusados (fechado).
     pub segredo_download: String,
-    /// `RELEASES_UPLOAD_TOKEN`. Obrigatório.
+    /// `RELEASES_UPLOAD_TOKEN`: publica só no canal `beta`. Obrigatório.
     pub token_upload: String,
+    /// `RELEASES_UPLOAD_TOKEN_STABLE`: publica só no canal `stable`. Vazio =
+    /// publicação no estável recusada (fechado).
+    pub token_upload_stable: String,
     /// Tamanho máximo do corpo do upload.
     pub limite_upload_bytes: usize,
 }
@@ -109,6 +113,8 @@ struct AppState {
     /// Só o hash do token fica em memória: a comparação é entre dois digests de
     /// 32 bytes, em tempo constante, e não vaza o tamanho do token (achado G15).
     hash_token_upload: [u8; 32],
+    /// `None` quando o canal estável não tem token configurado.
+    hash_token_upload_stable: Option<[u8; 32]>,
     lim_download: Limitador,
     lim_feed: Limitador,
     lim_api: Limitador,
@@ -117,18 +123,49 @@ struct AppState {
     trava_upload: tokio::sync::Mutex<()>,
 }
 
-/// Monta o roteador. Falha se o token de upload estiver vazio.
+impl AppState {
+    /// O canal em que o token publica; `None` = token desconhecido. Compara os
+    /// dois digests sempre, para o tempo não dizer qual deles chegou perto.
+    fn canal_do_token(&self, token: &str) -> Option<&'static str> {
+        if token.is_empty() {
+            return None;
+        }
+        let recebido = sha256(token.as_bytes());
+        let beta: bool = recebido.ct_eq(&self.hash_token_upload).into();
+        let stable: bool = self
+            .hash_token_upload_stable
+            .is_some_and(|h| recebido.ct_eq(&h).into());
+        match (beta, stable) {
+            (true, _) => Some("beta"),
+            (_, true) => Some("stable"),
+            _ => None,
+        }
+    }
+}
+
+/// Monta o roteador. Falha se o token do beta estiver vazio ou se os dois canais
+/// tiverem o mesmo token (a separação deixaria de existir sem ninguém perceber).
 pub fn app(cfg: Config) -> anyhow::Result<Router> {
     if cfg.token_upload.trim().is_empty() {
         anyhow::bail!("RELEASES_UPLOAD_TOKEN vazio");
     }
+    let token_stable = cfg.token_upload_stable.trim();
+    if token_stable == cfg.token_upload.trim() {
+        anyhow::bail!("RELEASES_UPLOAD_TOKEN_STABLE igual ao RELEASES_UPLOAD_TOKEN");
+    }
+    if token_stable.is_empty() {
+        warn!("RELEASES_UPLOAD_TOKEN_STABLE vazio: publicação no canal stable será recusada");
+    }
     if cfg.segredo_download.is_empty() {
         warn!("RELEASES_DOWNLOAD_SECRET vazio: downloads de instalador serão recusados");
     }
+    let hash_token_upload_stable =
+        (!token_stable.is_empty()).then(|| sha256(token_stable.as_bytes()));
     let state = Arc::new(AppState {
         dir: cfg.dir,
         segredo_download: SecretString::from(cfg.segredo_download),
         hash_token_upload: sha256(cfg.token_upload.as_bytes()),
+        hash_token_upload_stable,
         lim_download: Limitador::default(),
         lim_feed: Limitador::default(),
         lim_api: Limitador::default(),
@@ -156,6 +193,7 @@ pub fn app(cfg: Config) -> anyhow::Result<Router> {
 #[derive(Debug)]
 enum ApiErro {
     NaoAutorizado,
+    TokenDeOutroCanal,
     TicketInvalido,
     NaoEncontrado,
     Invalido(String),
@@ -168,6 +206,10 @@ impl IntoResponse for ApiErro {
     fn into_response(self) -> Response {
         let (status, msg) = match self {
             ApiErro::NaoAutorizado => (StatusCode::UNAUTHORIZED, "não autorizado".to_string()),
+            ApiErro::TokenDeOutroCanal => (
+                StatusCode::FORBIDDEN,
+                "este token não publica neste canal".to_string(),
+            ),
             ApiErro::TicketInvalido => (
                 StatusCode::UNAUTHORIZED,
                 "ticket de download inválido ou expirado".to_string(),
@@ -452,14 +494,10 @@ async fn publicar(
         .and_then(|h| h.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
         .unwrap_or_default();
-    let confere: bool = sha256(token.as_bytes())
-        .as_slice()
-        .ct_eq(st.hash_token_upload.as_slice())
-        .into();
-    if token.is_empty() || !confere {
+    let Some(canal_do_token) = st.canal_do_token(token) else {
         warn!(ip = %ip, evento = "release_upload_rejected", motivo = "token", "upload recusado");
         return Err(ApiErro::NaoAutorizado);
-    }
+    };
 
     let _trava = st.trava_upload.lock().await;
     let staging = st
@@ -467,7 +505,7 @@ async fn publicar(
         .join(".staging")
         .join(uuid::Uuid::new_v4().to_string());
     fs::create_dir_all(&staging).await?;
-    let resultado = processar_upload(&st, &staging, &mut multipart).await;
+    let resultado = processar_upload(&st, &staging, canal_do_token, &mut multipart).await;
     let _ = fs::remove_dir_all(&staging).await;
 
     match &resultado {
@@ -482,6 +520,7 @@ async fn publicar(
 async fn processar_upload(
     st: &AppState,
     staging: &FsPath,
+    canal_do_token: &str,
     multipart: &mut Multipart,
 ) -> Result<serde_json::Value, ApiErro> {
     let mut canal = String::new();
@@ -547,6 +586,9 @@ async fn processar_upload(
 
     if !canal_valido(&canal) {
         return Err(invalido("channel inválido"));
+    }
+    if canal != canal_do_token {
+        return Err(ApiErro::TokenDeOutroCanal);
     }
     if !versao_valida(&versao) {
         return Err(invalido("version inválida"));

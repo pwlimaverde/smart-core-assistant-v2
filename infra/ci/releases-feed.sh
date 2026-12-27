@@ -71,7 +71,7 @@ publica() {
     codigo=$(http --max-time 900 -X POST -H "@$TMP/auth" "${campos[@]}" "$RELEASES_URL/upload")
     case "$codigo" in
       200) break ;;
-      400|401|413) erro "upload recusado ($codigo): $(head -c 300 "$TMP/corpo")" ;;
+      400|401|403|413) erro "upload recusado ($codigo): $(head -c 300 "$TMP/corpo")" ;;
     esac
     echo "tentativa $i: upload respondeu ${codigo:-000} $(head -c 200 "$TMP/curl.err")"
     [ "$i" = 3 ] || sleep "$((ESPERA * 4))"
