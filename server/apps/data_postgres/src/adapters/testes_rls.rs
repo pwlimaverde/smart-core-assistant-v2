@@ -127,13 +127,17 @@ async fn login_e_convite_acham_o_vinculo_antes_de_haver_tenant_na_sessao() {
     let b = banco().await;
     let id = novo_tenant(&b).await;
     let sufixo = Uuid::new_v4();
-    let user_id: i32 = sqlx::query_scalar(
-        "INSERT INTO auth_user (username, email, password_hash, is_superuser) \
-         VALUES ($1, $2, '', false) RETURNING id",
+    // Id explícito e alto: as fixtures gravam o usuário 1 sem avançar a sequência,
+    // e o id gerado colidiria com ele num banco recém-criado.
+    let user_id = 1_000_000_000 + (sufixo.as_u128() % 1_000_000_000) as i32;
+    sqlx::query(
+        "INSERT INTO auth_user (id, username, email, password_hash, is_superuser) \
+         VALUES ($1, $2, $3, '', false)",
     )
+    .bind(user_id)
     .bind(format!("rls-{sufixo}"))
     .bind(format!("rls-{sufixo}@exemplo.com"))
-    .fetch_one(&b.admin)
+    .execute(&b.admin)
     .await
     .expect("usuário");
     loja(&b)
