@@ -276,8 +276,9 @@ async fn main() -> anyhow::Result<()> {
     );
     let audit_port: std::sync::Arc<dyn ports::AuditPort> =
         std::sync::Arc::new(adapters::RedisAuditPort::new(bus_conn.clone()));
-    let tenant_store: std::sync::Arc<dyn ports::TenantStore> =
-        std::sync::Arc::new(adapters::PgTenantStore::new(pool.clone(), admin_pool.clone()));
+    let tenant_store: std::sync::Arc<dyn ports::TenantStore> = std::sync::Arc::new(
+        adapters::PgTenantStore::new(pool.clone(), admin_pool.clone()),
+    );
     let auth_store: std::sync::Arc<dyn ports::AuthStore> =
         std::sync::Arc::new(adapters::PgAuthStore::new(pool.clone(), admin_pool.clone()));
     let atendimento_store: std::sync::Arc<dyn ports::AtendimentoStore> = std::sync::Arc::new(
