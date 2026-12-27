@@ -7,6 +7,9 @@ name: Release Windows (Velopack)
 #   win-v0.2.0-beta.2  → versão 0.2.0-beta.2, canal beta,   build DEV  (main_dev)
 #   win-v1.0.0         → versão 1.0.0,        canal stable, build PROD (main_prod)
 #
+# Canal estável: só por tag criada pelo dono, em commit com CI verde, com
+# aprovação no environment `production-windows` antes de publicar.
+#
 # Assinatura (D5): o vpk chama o signtool em cada binário (exe, dll, Update.exe)
 # antes de empacotar e no Setup.exe no fim. O certificado vem dos secrets
 # SIGNTOOL_CERT (PFX em base64) e SIGNTOOL_PASSWORD; sem eles, o job gera um
@@ -44,7 +47,6 @@ concurrency:
 
 env:
   VPK_VERSION: '1.2.161'
-  PACK_ID: SmartCoreTenant
   RELEASES_URL: https://releases.smartcoreassistant.com.br
 
 jobs:
@@ -55,6 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       versao: ${{ steps.v.outputs.versao }}
       canal: ${{ steps.v.outputs.canal }}
@@ -64,6 +67,8 @@ jobs:
       build: ${{ steps.v.outputs.build }}
       tag: ${{ steps.v.outputs.tag }}
       publicar: ${{ steps.v.outputs.publicar }}
+      pack_id: ${{ steps.v.outputs.pack_id }}
+      titulo: ${{ steps.v.outputs.titulo }}
     steps:
       - uses: actions/checkout@v7
 
@@ -79,18 +84,29 @@ jobs:
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             versao="${GITHUB_REF_NAME#win-v}"
           else
-            # Ensaio em branch ci/: versão descartável, nada é publicado.
+            # Ensaio em branch ci/: versão descartável, nada é publicado. Com
+            # `ci/release-windows-estavel*`, ensaia o canal estável.
             versao="0.0.1-beta.$GITHUB_RUN_NUMBER"
+            [[ "$GITHUB_REF_NAME" != ci/release-windows-estavel* ]] || versao="0.0.$GITHUB_RUN_NUMBER"
             publicar=false
           fi
           [[ "$versao" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] \
             || { echo "::error::versão '$versao' fora do padrão X.Y.Z ou X.Y.Z-beta.N"; exit 1; }
+          # packId próprio por canal: beta e estável instalam lado a lado, em
+          # pastas e atalhos diferentes, e um não atualiza por cima do outro.
           # Sem endereço da web do tenant: ela está fechada na borda e o
           # convite/redefinição de senha levam um código, colado no app.
           if [[ "$versao" == *-beta.* ]]; then
             canal=beta; ambiente=dev; dominio=dev.smartcoreassistant.com.br
+            pack_id=SmartCoreTenant; titulo='Smart Core Tenant'
           else
             canal=stable; ambiente=prod; dominio=smartcoreassistant.com.br
+            pack_id=SmartCoreAssistant; titulo='Smart Core Assistant'
+            # A tag win-vX.Y.Z é a única porta: o environment production-windows
+            # só aceita tag, e o ruleset só deixa o dono criá-la.
+            if [ "$publicar" = true ] && [ "$GITHUB_REF" != "refs/tags/win-v$versao" ]; then
+              echo "::error::o canal estável só publica por tag win-vX.Y.Z"; exit 1
+            fi
           fi
           {
             echo "versao=$versao"
@@ -102,9 +118,20 @@ jobs:
             echo "build=$(git log -1 --format=%cd --date=format:%Y%m%d%H%M)"
             echo "tag=win-v$versao"
             echo "publicar=$publicar"
+            echo "pack_id=$pack_id"
+            echo "titulo=$titulo"
           } | tee -a "$GITHUB_OUTPUT"
 
-      - name: Confere o releases_server e o token
+      # Em job próprio de publicação, depois da aprovação, é que o token do
+      # estável existe; aqui dá para exigir o CI verde antes de gastar o build.
+      - name: Exige CI verde no commit (canal estável)
+        if: steps.v.outputs.canal == 'stable' && steps.v.outputs.publicar == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infra/ci/exige-ci-verde.sh "$GITHUB_SHA"
+
+      - name: Confere o releases_server e o token (canal beta)
+        if: steps.v.outputs.canal == 'beta'
         env:
           UPLOAD_TOKEN: ${{ secrets.RELEASES_UPLOAD_TOKEN }}
         run: infra/ci/releases-feed.sh confere
@@ -116,6 +143,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      PACK_ID: ${{ needs.portao.outputs.pack_id }}
     defaults:
       run:
         shell: pwsh
@@ -258,9 +287,9 @@ jobs:
           $sign = "/fd sha256 /f `"$env:SIGN_PFX`" /p `"$env:SIGN_PASSWORD`" /tr http://timestamp.digicert.com /td sha256"
           $notas = "release-notes.md"
           @(
-            "Smart Core Tenant ${{ needs.portao.outputs.versao }} (canal ${{ needs.portao.outputs.canal }})",
+            "${{ needs.portao.outputs.titulo }} ${{ needs.portao.outputs.versao }} (canal ${{ needs.portao.outputs.canal }})",
             "",
-            "Instalação: por usuário, sem administrador, em %LOCALAPPDATA%\SmartCoreTenant (ex.: C:\Users\<usuário>\AppData\Local\SmartCoreTenant).",
+            "Instalação: por usuário, sem administrador, em %LOCALAPPDATA%\$($env:PACK_ID) (ex.: C:\Users\<usuário>\AppData\Local\$($env:PACK_ID)).",
             "As atualizações chegam automaticamente pelo próprio app."
           ) | Out-File -Encoding utf8 $notas
           vpk pack `
@@ -269,7 +298,7 @@ jobs:
             --packDir clients/apps/smart-core-tenant/build/windows/x64/runner/Release `
             --mainExe smart_core_tenant.exe `
             --channel ${{ needs.portao.outputs.canal }} `
-            --packTitle "Smart Core Tenant" `
+            --packTitle "${{ needs.portao.outputs.titulo }}" `
             --packAuthors "Smart Core" `
             --icon infra/branding/assets/app_icon.ico `
             --splashImage infra/branding/assets/installer-splash.png `
@@ -538,11 +567,16 @@ jobs:
     needs: [portao, instalador]
     if: needs.portao.outputs.publicar == 'true'
     runs-on: ubuntu-latest
+    # Estável: espera a aprovação do dono, com o instalador já testado. O secret
+    # RELEASES_UPLOAD_TOKEN desse environment é outro e só publica no estável.
+    # Beta: `windows-beta` não tem revisor nem secret (vale o do repositório).
+    environment: ${{ needs.portao.outputs.canal == 'stable' && 'production-windows' || 'windows-beta' }}
     permissions:
       contents: write
     env:
       VERSAO: ${{ needs.portao.outputs.versao }}
       CANAL: ${{ needs.portao.outputs.canal }}
+      PACK_ID: ${{ needs.portao.outputs.pack_id }}
     steps:
       - uses: actions/checkout@v7
 
@@ -554,21 +588,23 @@ jobs:
       - name: Publica no feed e confere a versão nele
         env:
           UPLOAD_TOKEN: ${{ secrets.RELEASES_UPLOAD_TOKEN }}
-        run: infra/ci/releases-feed.sh publica "$CANAL" "$VERSAO" releases
+        run: |
+          infra/ci/releases-feed.sh confere
+          infra/ci/releases-feed.sh publica "$CANAL" "$VERSAO" releases
 
       - name: GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.portao.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Smart Core Tenant ${{ needs.portao.outputs.versao }}
+          name: ${{ needs.portao.outputs.titulo }} ${{ needs.portao.outputs.versao }}
           prerelease: ${{ needs.portao.outputs.canal == 'beta' }}
           files: releases/*
           body: |
-            Instalador Windows do Smart Core Tenant — canal `${{ needs.portao.outputs.canal }}`.
+            Instalador Windows do ${{ needs.portao.outputs.titulo }} — canal `${{ needs.portao.outputs.canal }}`.
 
             - Baixe `${{ env.PACK_ID }}-${{ needs.portao.outputs.canal }}-Setup.exe` e confira o SHA-256: `${{ needs.instalador.outputs.sha256 }}` (também no `.sha256` ao lado).
-            - Instala por usuário, sem pedir administrador, em `%LOCALAPPDATA%\SmartCoreTenant`. O app se atualiza sozinho pelo feed do canal `${{ needs.portao.outputs.canal }}`.
+            - Instala por usuário, sem pedir administrador, em `%LOCALAPPDATA%\${{ env.PACK_ID }}`. O app se atualiza sozinho pelo feed do canal `${{ needs.portao.outputs.canal }}`.
             - Assinado (Authenticode SHA-256 com carimbo de tempo), certificado `${{ needs.instalador.outputs.thumbprint }}`. No beta o certificado é **auto-assinado de desenvolvimento**: o SmartScreen continua avisando ("Editor desconhecido") até a troca por um certificado de CA pública. Em máquinas de teste, importar `infra/windows/smartcore-dev.crt` em "Autoridades de Certificação Raiz Confiáveis" faz o Windows reconhecer a assinatura.
 
   imagem-releases-server:
