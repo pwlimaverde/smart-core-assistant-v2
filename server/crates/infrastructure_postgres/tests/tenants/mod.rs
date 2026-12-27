@@ -246,7 +246,6 @@ async fn test_core_settings_and_config_cache() {
 
     assert_eq!(config.tenant_id, tenant.id);
     // Valores sobrescritos pelo tenant
-    assert_eq!(config.model, "gpt-4-turbo");
     assert_eq!(config.chunk_size, 500);
     // Valores herdados do GLOBAL. Lidos do banco em vez de hardcodados: as
     // CoreSettings sao uma tabela global e mutavel (o painel edita, o ETL da v1
@@ -266,6 +265,13 @@ async fn test_core_settings_and_config_cache() {
     .await
     .unwrap();
     assert_eq!(config.llm_class, global_llm_class);
+    // O tenant preencheu só o modelo: vale o par global inteiro.
+    let global_model: String =
+        sqlx::query_scalar("SELECT value FROM settings_manager_coresettings WHERE key = 'MODEL'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(config.model, global_model);
     assert_eq!(
         config.chunk_overlap,
         global_chunk_overlap.parse::<i32>().unwrap()
