@@ -1,6 +1,11 @@
 //! Adapter concreto do domínio Tenant: reusa o PostgresTenantRepository de
 //! infrastructure_postgres e encapsula a transação/SQL (antes vivia no handler).
-//! As operações administrativas são cross-tenant; o SQL não muda.
+//!
+//! Com a role de runtime (NOBYPASSRLS), `tenants_tenant`, `tenants_tenantuser` e
+//! `tenants_tenantinvite` só aparecem dentro de uma transação do tenant. Por
+//! isso toda operação que sabe o tenant roda em `run_in_tenant_transaction`; só
+//! a listagem global e a busca de convite por token (antes de existir tenant na
+//! sessão) usam o pool administrativo.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -21,11 +26,24 @@ use crate::ports::{ProgressoOnboarding, TenantStore};
 #[derive(Clone)]
 pub struct PgTenantStore {
     pub pool: PgPool,
+    /// Pool com BYPASSRLS, só para o que atravessa tenants.
+    pub admin_pool: Option<PgPool>,
 }
 
 impl PgTenantStore {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, admin_pool: Option<PgPool>) -> Self {
+        Self { pool, admin_pool }
+    }
+
+    /// Pool efetivo das consultas que atravessam tenants.
+    fn pool_global(&self) -> &PgPool {
+        if self.admin_pool.is_none() {
+            tracing::warn!(
+                "PgTenantStore sem DATABASE_ADMIN_URL: a RLS esconderá os tenants \
+                 e os convites nas consultas globais"
+            );
+        }
+        self.admin_pool.as_ref().unwrap_or(&self.pool)
     }
 }
 
@@ -62,22 +80,25 @@ impl TenantStore for PgTenantStore {
              setup_completed, onboarding_step, access_code, created_at, updated_at \
              FROM tenants_tenant ORDER BY name",
         )
-        .fetch_all(&self.pool)
+        .fetch_all(self.pool_global())
         .await?;
         Ok(rows)
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %id))]
     async fn buscar_por_id(&self, id: Uuid) -> Result<Option<Tenant>, DbError> {
-        let row = sqlx::query_as::<_, Tenant>(
-            "SELECT id, name, slug, api_key, owner_id, email, phone, active, \
-             setup_completed, onboarding_step, access_code, created_at, updated_at \
-             FROM tenants_tenant WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row)
+        run_in_tenant_transaction(&self.pool, id, |mut tx| async move {
+            let row = sqlx::query_as::<_, Tenant>(
+                "SELECT id, name, slug, api_key, owner_id, email, phone, active, \
+                 setup_completed, onboarding_step, access_code, created_at, updated_at \
+                 FROM tenants_tenant WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            Ok((row, tx))
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %id))]
@@ -90,43 +111,54 @@ impl TenantStore for PgTenantStore {
         email: &str,
         phone: Option<String>,
     ) -> Result<bool, DbError> {
-        let res = sqlx::query(
-            "UPDATE tenants_tenant \
-             SET name = $1, slug = $2, owner_id = $3, email = $4, phone = $5, updated_at = NOW() \
-             WHERE id = $6",
-        )
-        .bind(name)
-        .bind(slug)
-        .bind(owner_id)
-        .bind(email)
-        .bind(phone)
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
-        Ok(res.rows_affected() > 0)
+        run_in_tenant_transaction(&self.pool, id, |mut tx| async move {
+            let res = sqlx::query(
+                "UPDATE tenants_tenant \
+                 SET name = $1, slug = $2, owner_id = $3, email = $4, phone = $5, \
+                     updated_at = NOW() \
+                 WHERE id = $6",
+            )
+            .bind(name)
+            .bind(slug)
+            .bind(owner_id)
+            .bind(email)
+            .bind(phone)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            Ok((res.rows_affected() > 0, tx))
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %id, active = active))]
     async fn definir_ativo(&self, id: Uuid, active: bool) -> Result<bool, DbError> {
-        let res =
-            sqlx::query("UPDATE tenants_tenant SET active = $1, updated_at = NOW() WHERE id = $2")
-                .bind(active)
-                .bind(id)
-                .execute(&self.pool)
-                .await?;
-        Ok(res.rows_affected() > 0)
+        run_in_tenant_transaction(&self.pool, id, |mut tx| async move {
+            let res = sqlx::query(
+                "UPDATE tenants_tenant SET active = $1, updated_at = NOW() WHERE id = $2",
+            )
+            .bind(active)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            Ok((res.rows_affected() > 0, tx))
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %id))]
     async fn gerar_access_code(&self, id: Uuid, code: &str) -> Result<bool, DbError> {
-        let res = sqlx::query(
-            "UPDATE tenants_tenant SET access_code = $1, updated_at = NOW() WHERE id = $2",
-        )
-        .bind(code)
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
-        Ok(res.rows_affected() > 0)
+        run_in_tenant_transaction(&self.pool, id, |mut tx| async move {
+            let res = sqlx::query(
+                "UPDATE tenants_tenant SET access_code = $1, updated_at = NOW() WHERE id = $2",
+            )
+            .bind(code)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            Ok((res.rows_affected() > 0, tx))
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id, passo, concluido))]
@@ -145,20 +177,23 @@ impl TenantStore for PgTenantStore {
         // credenciais próprias, então o token de cadastro não autoriza mais
         // nada que a sessão não autorize melhor. Fazê-lo antes (na ativação da
         // assinatura) travava o passo 4 do cadastro.
-        let res = sqlx::query(
-            "UPDATE tenants_tenant \
-                SET onboarding_step = GREATEST(onboarding_step, $1), \
-                    setup_completed = setup_completed OR $2, \
-                    access_code = CASE WHEN $2 THEN NULL ELSE access_code END, \
-                    updated_at = NOW() \
-              WHERE id = $3",
-        )
-        .bind(passo)
-        .bind(concluido)
-        .bind(tenant_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(res.rows_affected() > 0)
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let res = sqlx::query(
+                "UPDATE tenants_tenant \
+                    SET onboarding_step = GREATEST(onboarding_step, $1), \
+                        setup_completed = setup_completed OR $2, \
+                        access_code = CASE WHEN $2 THEN NULL ELSE access_code END, \
+                        updated_at = NOW() \
+                  WHERE id = $3",
+            )
+            .bind(passo)
+            .bind(concluido)
+            .bind(tenant_id)
+            .execute(&mut *tx)
+            .await?;
+            Ok((res.rows_affected() > 0, tx))
+        })
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %tenant_id))]
@@ -171,16 +206,20 @@ impl TenantStore for PgTenantStore {
         // `None` aqui significa "tenant não existe", e o handler o traduz em erro
         // — confundir os dois casos faria um tenant recém-criado parecer
         // inexistente.
-        let row = sqlx::query(
-            r#"SELECT t.onboarding_step, t.setup_completed, s.status AS assinatura_status,
-                      p.name AS plano_nome, s.plan_id AS plano_id
-                 FROM tenants_tenant t
-                 LEFT JOIN tenants_subscription s ON s.tenant_id = t.id
-                 LEFT JOIN tenants_plan p ON p.id = s.plan_id
-                WHERE t.id = $1"#,
-        )
-        .bind(tenant_id)
-        .fetch_optional(&self.pool)
+        let row = run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let row = sqlx::query(
+                r#"SELECT t.onboarding_step, t.setup_completed, s.status AS assinatura_status,
+                          p.name AS plano_nome, s.plan_id AS plano_id
+                     FROM tenants_tenant t
+                     LEFT JOIN tenants_subscription s ON s.tenant_id = t.id
+                     LEFT JOIN tenants_plan p ON p.id = s.plan_id
+                    WHERE t.id = $1"#,
+            )
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            Ok((row, tx))
+        })
         .await?;
 
         Ok(row.map(|r| ProgressoOnboarding {
@@ -233,7 +272,7 @@ impl TenantStore for PgTenantStore {
     #[tracing::instrument(skip_all)]
     async fn buscar_convite_por_token(&self, token: &str) -> Result<Option<TenantInvite>, DbError> {
         let repo = PostgresTenantInviteRepository;
-        repo.buscar_por_token(&self.pool, token).await
+        repo.buscar_por_token(self.pool_global(), token).await
     }
 
     #[tracing::instrument(skip_all, fields(invite_id = %invite_id))]
