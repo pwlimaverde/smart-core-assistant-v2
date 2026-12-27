@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Teste do docker/backup/backup.sh contra um Postgres de verdade, nos dois modos:
 # banco único (aplicação) e lista de bancos (Evolution). Precisa de Docker; só CI.
+# Os comandos do `no_pg` expandem dentro do container, não aqui.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "$0")/../.." && pwd)"
