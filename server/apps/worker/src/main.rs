@@ -4573,7 +4573,10 @@ async fn processar_pipeline_midia(
 /// O que a IA devolveu para uma mídia. `analise`/`resumo` derivam de conteúdo do
 /// contato: nada aqui implementa `Debug`, para não parar em log.
 pub(crate) enum DesfechoAnalise {
-    Analisada { analise: String, resumo: String },
+    Analisada {
+        analise: String,
+        resumo: String,
+    },
     /// Motivo curto (`IaEngineError::motivo`), sem a mensagem de fora.
     Falhou(&'static str),
     /// Não era para passar pela IA: documento, transcrição desligada, grupo.
@@ -4629,8 +4632,8 @@ pub(crate) async fn analisar_midia_na_ia(
         _ => return DesfechoAnalise::Dispensada,
     };
     let desfecho = match resposta {
-        // O kill-switch global do ia_engine responde vazio, sem erro.
-        Ok((analise, _)) if analise.trim().is_empty() => DesfechoAnalise::Falhou("vazia"),
+        // O interruptor global do ia_engine responde vazio, sem erro: não é falha.
+        Ok((analise, _)) if analise.trim().is_empty() => DesfechoAnalise::Dispensada,
         Ok((analise, resumo)) => DesfechoAnalise::Analisada { analise, resumo },
         Err(e) => {
             tracing::warn!(erro = %e, tipo = tipo_str, "análise de mídia falhou");
@@ -4642,7 +4645,8 @@ pub(crate) async fn analisar_midia_na_ia(
         match &desfecho {
             DesfechoAnalise::Analisada { .. } => "analisada",
             DesfechoAnalise::Falhou("sem_fala") => "sem_fala",
-            _ => "falhou",
+            DesfechoAnalise::Falhou(_) => "falhou",
+            DesfechoAnalise::Dispensada => "desligada",
         },
     );
     desfecho
@@ -7876,7 +7880,7 @@ mod tests {
             (Err(IaEngineError::SemCredito("x".into())), "sem_credito"),
             (Err(IaEngineError::Unavailable("x".into())), "indisponivel"),
             (Err(IaEngineError::Invalid("x".into())), "invalido"),
-            (Ok(InterpretMediaOutput::default()), "vazia"),
+            (Ok(InterpretMediaOutput::default()), "dispensada"),
             (
                 Ok(InterpretMediaOutput {
                     analise: "uma nota fiscal".into(),
