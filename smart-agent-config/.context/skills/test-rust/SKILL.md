@@ -1,6 +1,6 @@
 ---
 name: test-rust
-description: Guia profissional para escrever testes em Rust (unitários, integração, doctests, parametrizados, property-based, snapshot e assíncronos com Tokio) seguindo as melhores práticas da comunidade. Cobre organização física dos arquivos, padrão AAA, retorno Result com `?`, tratamento de panics, isolamento e paralelismo, testes de banco com transação+rollback/`#[sqlx::test]`, mocking de fronteiras externas, fixtures e ferramentas (cargo-nextest, cobertura). Aplica-se a qualquer crate/serviço da stack Rust do Smart Core Assistant v2.
+description: "Guia para escrever testes em Rust no Smart Core: unitários, integração, doctests, parametrizados, property-based, snapshot e assíncronos com Tokio. Cobre organização de arquivos, padrão AAA, Result com `?`, pânicos, isolamento e paralelismo, banco com rollback ou #[sqlx::test], mocks de fronteiras externas, fixtures e ferramentas (cargo-nextest, cobertura)."
 ---
 
 # Diretrizes de Testes em Rust

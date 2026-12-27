@@ -4,8 +4,8 @@ name: "Vigia dos serviços críticos do VPS"
 planSlug: vigia-servicos-vps
 description: "Monitoramento contínuo de baixo custo (timer systemd a cada 5 min, sem chamada de API) que reinicia units críticas caídas (continuidade, claude-rc, docker, runner) com limite de 3 reinícios por hora, só registra containers unhealthy/exited/restarting e avisa execuções ponta a ponta paradas há mais de 30 min pelo canal da continuidade existente, sem criar segundo retomador."
 summary: "F1 vigia.py (units, containers, execuções) + testes unittest; F2 units smartcore-vigia.service/.timer + instalador com systemd-analyze verify; F3 CI agent-config roda os testes; F4 instalação no VPS e verificação no journal; F5 docs (tooling.md, CLAUDE.md)."
-status: filled
-progress: 0
+status: done
+progress: 100
 prevc_scale: SMALL
 generated: "2026-12-10"
 scaffoldVersion: "2.0.0"
@@ -24,12 +24,12 @@ phases:
     name: "Execution"
     prevc: "E"
     agent: "devops-specialist"
-    status: "in_progress"
+    status: "completed"
   - id: "phase-v"
     name: "Validation"
     prevc: "V"
     agent: "devops-specialist"
-    status: "pending"
+    status: "completed"
 ---
 
 # Vigia dos serviços críticos do VPS
@@ -51,3 +51,6 @@ conversa continua exclusiva do `roteador-continuidade`, porque um segundo retoma
 escrevendo no mesmo transcript já causou perda de mensagens.
 
 Estado da execução: `python3 .claude/hooks/execucao.py status vigia-servicos-vps`.
+
+**Fechamento (27/12/2026):** mesclado na `dev`; no servidor o `smartcore-vigia.timer` está ativo,
+com as units em ok, e o `vigia.py` instalado é idêntico ao do repositório.
