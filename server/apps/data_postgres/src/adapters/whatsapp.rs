@@ -414,6 +414,23 @@ impl WhatsappStore for PgWhatsappStore {
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, id = id))]
+    async fn renomear_conexao(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        nome: &str,
+    ) -> Result<conexoes::Renomeacao, DbError> {
+        let ctx = ctx.clone();
+        let nome = nome.to_string();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let r = conexoes::renomear(&mut tx, &ctx, id, &nome).await?;
+            Ok((r, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, id = id))]
     async fn detalhe_da_conexao(
         &self,
         ctx: &RequestContext,
@@ -432,22 +449,12 @@ impl WhatsappStore for PgWhatsappStore {
     async fn departamentos_das_conexoes(
         &self,
         ctx: &RequestContext,
-    ) -> Result<Vec<(i32, Option<i32>, String)>, DbError> {
+    ) -> Result<Vec<conexoes::ConexaoComDepartamento>, DbError> {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
             let linhas = conexoes::departamentos_das_conexoes(&mut tx, &ctx).await?;
-            let saida = linhas
-                .into_iter()
-                .map(|l| {
-                    (
-                        l.id,
-                        l.departamento_id,
-                        l.departamento_nome.unwrap_or_default(),
-                    )
-                })
-                .collect();
-            Ok((saida, tx))
+            Ok((linhas, tx))
         })
         .await
     }

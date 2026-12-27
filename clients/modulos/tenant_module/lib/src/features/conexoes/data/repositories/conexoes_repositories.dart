@@ -117,6 +117,16 @@ final class DefinirDepartamentoDaConexaoRepository
   ) => _traduzir(e, 'definir departamento da conexão');
 }
 
+/// Troca o nome que a equipe vê na conexão.
+final class RenomearConexaoRepository
+    extends RepositoryBase<Unit, RenomearConexaoParameters, ConexoesError> {
+  const RenomearConexaoRepository({required super.datasource});
+
+  @override
+  ConexoesError mapError(Object e, StackTrace s, RenomearConexaoParameters p) =>
+      _traduzir(e, 'renomear conexão');
+}
+
 /// P7 — o detalhe da conexão.
 final class DetalheDaConexaoRepository
     extends RepositoryBase<DetalheConexao, ConexaoIdParameters, ConexoesError> {

@@ -43,6 +43,20 @@ void main() {
   group('situação da conexão', () {
     test('traduz o vocabulário do provedor', () {
       expect(comEstado('connected').situacao, SituacaoConexao.conectada);
+      // Quem resolve a queda só importa fora do ar.
+      for (final (estado, recuperacao, esperada) in [
+        ('connecting', 'automatica', SituacaoConexao.religando),
+        ('disconnected', 'automatica', SituacaoConexao.religando),
+        ('connecting', 'celular', SituacaoConexao.precisaDoCelular),
+        ('disconnected', 'celular', SituacaoConexao.precisaDoCelular),
+        ('connected', 'celular', SituacaoConexao.conectada),
+        ('unknown', 'automatica', SituacaoConexao.desconhecida),
+        ('connecting', 'coisa-nova', SituacaoConexao.conectando),
+      ]) {
+        final base = comEstado('connected');
+        final conexao = base.comEstado(estado, recuperacao: recuperacao);
+        expect(conexao.situacao, esperada, reason: '$estado/$recuperacao');
+      }
       expect(comEstado('connecting').situacao, SituacaoConexao.conectando);
       expect(comEstado('disconnected').situacao, SituacaoConexao.desconectada);
     });

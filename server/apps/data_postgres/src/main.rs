@@ -571,6 +571,7 @@ async fn main() -> anyhow::Result<()> {
     let state_for_atualizar_numero_ignorado = state_clone.clone();
     let state_for_remover_numero_ignorado = state_clone.clone();
     let state_for_definir_departamento_conexao = state_clone.clone();
+    let state_for_renomear_conexao = state_clone.clone();
     let state_for_detalhe_conexao = state_clone.clone();
     let state_for_departamentos_das_conexoes = state_clone.clone();
     let state_for_resolve_atendimento = state_clone.clone();
@@ -1936,6 +1937,12 @@ async fn main() -> anyhow::Result<()> {
                     env,
                 )
                 .await
+            })
+        })
+        .route("RenameWhatsappInstance", move |env| {
+            let state = state_for_renomear_conexao.clone();
+            Box::pin(async move {
+                handler_renomear_conexao(state.whatsapp.as_ref(), state.audit.as_ref(), env).await
             })
         })
         .route("DetalheDaConexao", move |env| {
@@ -13696,6 +13703,81 @@ async fn handler_definir_departamento_conexao(
     }
 }
 
+/// O mesmo limite da coluna `whatsapp_instance.nome_exibicao`.
+const NOME_DA_CONEXAO_MAX: usize = 100;
+
+/// Troca o nome que a equipe vê numa conexão. O nome no provedor não muda.
+#[tracing::instrument(skip_all, fields(rpc = "RenameWhatsappInstance", tenant_id = %env.tenant_id))]
+async fn handler_renomear_conexao(
+    store: &dyn ports::WhatsappStore,
+    audit: &dyn ports::AuditPort,
+    env: Envelope,
+) -> Envelope {
+    use infrastructure_postgres::integracoes::conexoes::Renomeacao;
+
+    let payload: serde_json::Value = match serde_json::from_slice(&env.payload) {
+        Ok(v) => v,
+        Err(e) => return erro(error_core::AppError::Validation(e.to_string()), &env),
+    };
+    let id = match payload
+        .get("id")
+        .and_then(|v| v.as_i64())
+        .and_then(|i| i32::try_from(i).ok())
+        .filter(|i| *i > 0)
+    {
+        Some(i) => i,
+        None => return erro(error_core::AppError::Validation("id ausente".into()), &env),
+    };
+    let nome = payload
+        .get("nome")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .trim();
+    if nome.is_empty()
+        || nome.chars().count() > NOME_DA_CONEXAO_MAX
+        || nome.chars().any(char::is_control)
+    {
+        return erro(
+            error_core::AppError::Validation(format!(
+                "o nome da conexão precisa ter de 1 a {NOME_DA_CONEXAO_MAX} caracteres"
+            )),
+            &env,
+        );
+    }
+
+    let ctx = contexto_do_envelope(&env);
+    match store.renomear_conexao(&ctx, id, nome).await {
+        Ok(Renomeacao::Feita { anterior }) => {
+            audit
+                .publish(
+                    &env,
+                    "whatsapp_instance.renomeada",
+                    format!("conexão {id} renomeada"),
+                    serde_json::json!({
+                        "instance_id": id,
+                        "nome_anterior": anterior,
+                        "nome_novo": nome,
+                    }),
+                )
+                .await;
+            ok_reply(
+                &env,
+                "RenameWhatsappInstanceReply",
+                serde_json::json!({ "sucesso": true }),
+            )
+        }
+        Ok(Renomeacao::NomeEmUso) => erro(
+            error_core::AppError::Validation("já existe uma conexão com esse nome".into()),
+            &env,
+        ),
+        Ok(Renomeacao::NaoEncontrada) => erro(
+            error_core::AppError::Database("não encontrado: canal do tenant".into()),
+            &env,
+        ),
+        Err(e) => erro(e.into(), &env),
+    }
+}
+
 /// P7 — o departamento de cada conexão do tenant.
 ///
 /// Rota separada da listagem porque `ListWhatsappInstances` usa `query_as!`
@@ -13711,11 +13793,12 @@ async fn handler_departamentos_das_conexoes(
         Ok(linhas) => {
             let itens: Vec<serde_json::Value> = linhas
                 .into_iter()
-                .map(|(id, dep, nome)| {
+                .map(|c| {
                     serde_json::json!({
-                        "id": id,
-                        "departamento_id": dep.unwrap_or(0),
-                        "departamento_nome": nome,
+                        "id": c.id,
+                        "departamento_id": c.departamento_id.unwrap_or(0),
+                        "departamento_nome": c.departamento_nome.unwrap_or_default(),
+                        "nome_exibicao": c.nome_exibicao.unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -14508,6 +14591,84 @@ mod tests_whatsapp_unit {
         assert_eq!(resp.kind, MessageKind::Error as i32);
         let err = resp.error.expect("deveria ter envelope de erro");
         assert_eq!(err.code, "VALIDATION_FAILED", "veio: {err:?}");
+    }
+
+    /// O nome chega aparado, e a auditoria guarda o de antes e o novo.
+    #[tokio::test]
+    async fn renomear_conexao_grava_e_audita() {
+        use infrastructure_postgres::integracoes::conexoes::Renomeacao;
+        let mut store = MockWhatsappStore::new();
+        store
+            .expect_renomear_conexao()
+            .withf(|_, id, nome| *id == 7 && nome == "Vendas")
+            .times(1)
+            .returning(|_, _, _| {
+                Ok(Renomeacao::Feita {
+                    anterior: "Antigo".into(),
+                })
+            });
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, contexto| {
+                evento == "whatsapp_instance.renomeada"
+                    && contexto["nome_anterior"] == "Antigo"
+                    && contexto["nome_novo"] == "Vendas"
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+        let env = envelope_com_payload(
+            "RenameWhatsappInstance",
+            serde_json::json!({ "id": 7, "nome": "  Vendas " }),
+        );
+
+        let resp = handler_renomear_conexao(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Nome inválido nem chega ao banco; repetido, inexistente e sem permissão
+    /// são recusados, cada um com o seu código, e nada disso é auditado.
+    #[tokio::test]
+    async fn renomear_conexao_recusa_sem_auditar() {
+        use infrastructure_postgres::integracoes::conexoes::Renomeacao;
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        let mut store = MockWhatsappStore::new();
+        store.expect_renomear_conexao().never();
+        for payload in [
+            serde_json::json!({ "id": 7, "nome": "   " }),
+            serde_json::json!({ "id": 7, "nome": "a\nb" }),
+            serde_json::json!({ "id": 7, "nome": "x".repeat(101) }),
+            serde_json::json!({ "id": 0, "nome": "Vendas" }),
+            serde_json::json!({ "nome": "Vendas" }),
+        ] {
+            let env = envelope_com_payload("RenameWhatsappInstance", payload);
+            let resp = handler_renomear_conexao(&store, &audit, env).await;
+            assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+        }
+
+        let mut store = MockWhatsappStore::new();
+        store
+            .expect_renomear_conexao()
+            .times(3)
+            .returning(|_, id, _| match id {
+                1 => Ok(Renomeacao::NomeEmUso),
+                2 => Ok(Renomeacao::NaoEncontrada),
+                _ => Err(infrastructure_postgres::DbError::PermissionDenied),
+            });
+        for (id, codigo) in [
+            (1, "VALIDATION_FAILED"),
+            (2, "DB_RECORD_NOT_FOUND"),
+            (3, "AUTH_INSUFFICIENT_SCOPE"),
+        ] {
+            let env = envelope_com_payload(
+                "RenameWhatsappInstance",
+                serde_json::json!({ "id": id, "nome": "Vendas" }),
+            );
+            let resp = handler_renomear_conexao(&store, &audit, env).await;
+            assert_eq!(resp.error.expect("erro").code, codigo, "id {id}");
+        }
     }
 
     #[tokio::test]

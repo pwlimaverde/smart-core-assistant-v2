@@ -300,6 +300,7 @@ use contracts::grpc::queries::{
     RemoverMyTreinamentoRequest,
     RemoverNotaRequest,
     RemoverNumeroDoContatoRequest,
+    RenameMyWhatsappInstanceRequest,
     ResultadoDoEncaminhamento,
     RevokeInviteRequest,
     RevokeInviteResponse,
@@ -4743,6 +4744,11 @@ impl AdminService for AdminFacade {
         Ok(Response::new(GetMyWhatsappInstanceStatusResponse {
             agenda_pergunta_pendente,
             connection_state,
+            recuperacao: corpo
+                .get("recuperacao")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
             // Ausente quando já conectou (ou quando o provedor ainda não gerou).
             qr_code: corpo
                 .get("qr_code")
@@ -8320,6 +8326,14 @@ impl AdminService for AdminFacade {
                         .and_then(|v| v.as_str())
                         .unwrap_or_default()
                         .to_string();
+                    // O nome dado pela equipe vale sobre o do provedor.
+                    if let Some(nome) = item
+                        .get("nome_exibicao")
+                        .and_then(|v| v.as_str())
+                        .filter(|n| !n.is_empty())
+                    {
+                        alvo.name = nome.to_string();
+                    }
                 }
             }
         }
@@ -8950,6 +8964,30 @@ impl AdminService for AdminFacade {
                 "id": inner.id,
                 "departamento_id": inner.departamento_id,
             }),
+        )
+        .await?;
+
+        Ok(Response::new(SimpleOkResponse { sucesso: true }))
+    }
+
+    /// Troca o nome que a equipe vê na conexão.
+    #[tracing::instrument(
+        skip_all,
+        fields(service = "runtime_api", rpc = "RenameMyWhatsappInstance", traceparent)
+    )]
+    async fn rename_my_whatsapp_instance(
+        &self,
+        req: Request<RenameMyWhatsappInstanceRequest>,
+    ) -> Result<Response<SimpleOkResponse>, Status> {
+        let inner = req.get_ref().clone();
+        if inner.id <= 0 {
+            return Err(Status::invalid_argument("conexão inválida"));
+        }
+        self.encaminhar_operacional(
+            &req,
+            "RenameWhatsappInstance",
+            &["operacional:admin"],
+            serde_json::json!({ "id": inner.id, "nome": inner.nome }),
         )
         .await?;
 

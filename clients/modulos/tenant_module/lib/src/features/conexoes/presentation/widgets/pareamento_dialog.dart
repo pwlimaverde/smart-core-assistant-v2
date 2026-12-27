@@ -60,6 +60,7 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
   Timer? _poll;
   String _qr = '';
   bool _conectado = false;
+  bool _religando = false;
   String? _erro;
 
   /// B3 (plano 44) — a pergunta da agenda, logo depois do `connected`. Só
@@ -99,6 +100,7 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
         setState(() {
           _qr = value.qrCode;
           _conectado = value.conectado;
+          _religando = value.religando;
           _perguntaDaAgenda =
               value.conectado &&
               value.agendaPerguntaPendente &&
@@ -238,16 +240,23 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
                 ]
               : [
                   Text(
-                    'No celular, abra o WhatsApp › Aparelhos conectados › '
-                    'Conectar aparelho, e aponte para o código.',
+                    _religando
+                        ? 'O sistema está religando esta conexão sozinho. Se '
+                              'não voltar em alguns minutos, o QR code '
+                              'aparece aqui.'
+                        : 'No celular, abra o WhatsApp › Aparelhos '
+                              'conectados › Conectar aparelho, e aponte para o '
+                              'código.',
                     textAlign: TextAlign.center,
                     style: textTheme.bodyMedium?.copyWith(
                       color: colors.fgMuted,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  _Qr(base64: _qr),
-                  const SizedBox(height: AppSpacing.lg),
+                  if (!_religando) ...[
+                    _Qr(base64: _qr),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -259,7 +268,10 @@ class _PareamentoDialogState extends State<_PareamentoDialog> {
                       const SizedBox(width: AppSpacing.sm),
                       Flexible(
                         child: Text(
-                          _erro ?? 'Aguardando a leitura...',
+                          _erro ??
+                              (_religando
+                                  ? 'Religando...'
+                                  : 'Aguardando a leitura...'),
                           style: textTheme.bodySmall?.copyWith(
                             color: _erro == null
                                 ? colors.fgMuted
