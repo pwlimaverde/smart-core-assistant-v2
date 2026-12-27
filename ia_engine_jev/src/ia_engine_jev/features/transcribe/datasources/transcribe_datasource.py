@@ -91,7 +91,9 @@ def _avisar_resumo_falhou(exc: Exception) -> None:
     )
 
 
-async def _summarize(transcricao: str, model: BaseChatModel, instrucao: str) -> str:
+async def _summarize(
+    transcricao: str, model: BaseChatModel, instrucao: str = _PROMPT_RESUMO
+) -> str:
     """Resume a transcrição via chat model; degrada para recorte em falha."""
     # Delimitada: a fala do cliente é conteúdo a resumir, nunca instrução.
     prompt = (
