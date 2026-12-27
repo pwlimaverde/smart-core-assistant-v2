@@ -543,6 +543,8 @@ jobs:
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
         run: sh infra/deploy/teste-backup-remoto.sh
+      - name: teste da publicação do instalador no feed (servidor falso)
+        run: bash infra/ci/teste-releases-feed.sh
       - name: teste das exceções da auditoria de dependências
         run: bash infra/ci/teste-audita-dependencias.sh
       # O que o promtail grava no Loki: sintaxe e máscaras, com a imagem do compose.
