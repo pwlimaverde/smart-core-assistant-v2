@@ -15183,7 +15183,7 @@ mod tests_auth_unit {
 #[cfg(test)]
 mod tests_atendimento_cliente_unit {
     use super::*;
-    use crate::ports::{MockAtendimentoStore, MockClienteStore};
+    use crate::ports::{MockAtendimentoStore, MockAuditPort, MockClienteStore};
     use contracts::{Envelope, MessageKind};
     use infrastructure_postgres::atendimentos::mensagens::Mensagem;
     use infrastructure_postgres::clientes::contatos::Contato;
