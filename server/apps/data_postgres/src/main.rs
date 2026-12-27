@@ -166,12 +166,24 @@ async fn main() -> anyhow::Result<()> {
     // é o único pool com BYPASSRLS e serve as consultas cross-tenant do superusuário
     // operacional em runtime (ex.: AdminListAllConnectedInstances).
     let admin_pool = if std::env::var("DATABASE_ADMIN_URL").is_ok() {
-        let ap = infrastructure_postgres::criar_admin_pool(2).await?;
+        let ap = infrastructure_postgres::criar_admin_pool(5).await?;
         infrastructure_postgres::inicializar_banco_dados(&ap).await?;
         Some(ap)
     } else {
         infrastructure_postgres::inicializar_banco_dados(&pool).await?;
         None
+    };
+    // Tarefas do próprio serviço que atravessam tenants (relay da outbox, auditoria
+    // sem tenant, contagem da fila): a RLS com `FORCE` as deixaria vendo zero linhas.
+    let pool_global = match &admin_pool {
+        Some(ap) => ap.clone(),
+        None => {
+            tracing::warn!(
+                "sem DATABASE_ADMIN_URL: com a role de runtime (NOBYPASSRLS) a outbox não \
+                 é publicada e a auditoria sem tenant é recusada"
+            );
+            pool.clone()
+        }
     };
     tracing::info!("Banco de dados PostgreSQL conectado e migrations executadas.");
 
@@ -264,8 +276,9 @@ async fn main() -> anyhow::Result<()> {
     );
     let audit_port: std::sync::Arc<dyn ports::AuditPort> =
         std::sync::Arc::new(adapters::RedisAuditPort::new(bus_conn.clone()));
-    let tenant_store: std::sync::Arc<dyn ports::TenantStore> =
-        std::sync::Arc::new(adapters::PgTenantStore::new(pool.clone()));
+    let tenant_store: std::sync::Arc<dyn ports::TenantStore> = std::sync::Arc::new(
+        adapters::PgTenantStore::new(pool.clone(), admin_pool.clone()),
+    );
     let auth_store: std::sync::Arc<dyn ports::AuthStore> =
         std::sync::Arc::new(adapters::PgAuthStore::new(pool.clone(), admin_pool.clone()));
     let atendimento_store: std::sync::Arc<dyn ports::AtendimentoStore> = std::sync::Arc::new(
@@ -347,7 +360,7 @@ async fn main() -> anyhow::Result<()> {
     // Supervisionado: sem isso, um panic aqui matava só a task. O processo
     // continuava `running`, o Docker via tudo bem, e os eventos paravam de sair
     // do outbox — a stack de pé sem publicar nada.
-    let relay = OutboxRelay::new(pool.clone(), bus_conn.clone());
+    let relay = OutboxRelay::new(pool.clone(), pool_global.clone(), bus_conn.clone());
     observability::supervisionar("outbox_relay", "data_postgres", audit_supervisao.clone(), {
         async move {
             if let Err(e) = relay.run().await {
@@ -358,6 +371,7 @@ async fn main() -> anyhow::Result<()> {
 
     // 5. Inicia o Consumidor de Auditoria (Consolidação) em background
     let pool_clone = pool.clone();
+    let pool_global_clone = pool_global.clone();
     let consumidor_audit = transport::bus::nome_consumidor("data_postgres_audit_consumer");
     let audit_consumer = transport::bus::Consumer::new(
         transport::bus::STREAM_SEGURANCA,
@@ -373,7 +387,8 @@ async fn main() -> anyhow::Result<()> {
             if let Err(e) = audit_consumer
                 .run_batch(move |evts| {
                     let pool = pool_clone.clone();
-                    async move { processar_eventos_auditoria_lote(pool, evts).await }
+                    let pool_global = pool_global_clone.clone();
+                    async move { processar_eventos_auditoria_lote(pool, pool_global, evts).await }
                 })
                 .await
             {
@@ -389,6 +404,7 @@ async fn main() -> anyhow::Result<()> {
     // abandonado — sem o piso, o mesmo lote de auditoria seria consolidado duas
     // vezes, duplicando linhas em `audit_log`.
     let pool_retry = pool.clone();
+    let pool_global_retry = pool_global.clone();
     let bus_client_retry = bus_client;
     let consumidor_audit_retry = consumidor_audit.clone();
     // Supervisionado pelo mesmo motivo do relay: este loop é quem resgata o lote
@@ -404,9 +420,11 @@ async fn main() -> anyhow::Result<()> {
             loop {
                 tick.tick().await;
                 let pool_c = pool_retry.clone();
+                let pool_global_c = pool_global_retry.clone();
                 let handler = move |evts| {
                     let pool = pool_c.clone();
-                    async move { processar_eventos_auditoria_lote(pool, evts).await }
+                    let pool_global = pool_global_c.clone();
+                    async move { processar_eventos_auditoria_lote(pool, pool_global, evts).await }
                 };
                 if let Err(e) = transport::bus::reprocessar_pendentes_uma_vez_batch(
                     &bus_client_retry,
@@ -428,7 +446,7 @@ async fn main() -> anyhow::Result<()> {
     // do pendente mais antigo de cada grupo vigiado, tamanho da DLQ e backlog da outbox.
     lag_filas::iniciar(
         bus_conn.clone(),
-        pool.clone(),
+        pool_global,
         std::time::Duration::from_secs(30),
     );
 
@@ -937,9 +955,10 @@ async fn main() -> anyhow::Result<()> {
         })
         .route("DefinirPrioridade", move |env| {
             let state = state_for_prioridade.clone();
-            Box::pin(
-                async move { handler_definir_prioridade(state.atendimento.as_ref(), env).await },
-            )
+            Box::pin(async move {
+                handler_definir_prioridade(state.atendimento.as_ref(), state.audit.as_ref(), env)
+                    .await
+            })
         })
         .route("BuscarAtendimentoAtivoPorTelefone", move |env| {
             let state = state_for_ativo_por_telefone.clone();
@@ -2333,7 +2352,7 @@ async fn handler_get_thread(store: &dyn ports::AtendimentoStore, env: Envelope) 
                 serde_json::json!({ "atendimento_id": atendimento_id, "mensagens": itens }),
             )
         }
-        Err(err) => erro(error_core::AppError::Database(err.to_string()), &env),
+        Err(err) => erro(err.into(), &env),
     }
 }
 
@@ -3959,21 +3978,22 @@ async fn handler_iniciar_atendimento_manual(
 
     // O teto vem antes da criação, e a contagem ignora conversas que já
     // trocaram mensagem: quem responde a quem escreveu não é limitado por
-    // nada. Uma falha ao contar não barra ninguém — o teto protege de abuso,
-    // e transformá-lo em ponto único de falha impediria o uso legítimo por um
-    // problema que não é do usuário.
-    if let Ok(abertas) = store.contar_conversas_abertas_hoje(&ctx).await {
-        if abertas >= TETO_DIARIO_CONVERSAS_MANUAIS {
-            return erro(
-                error_core::AppError::Conflict(format!(
-                    "Você já abriu {abertas} conversas hoje sem trocar mensagem \
-                     (o limite é {TETO_DIARIO_CONVERSAS_MANUAIS}). O limite existe \
-                     para o WhatsApp não denunciar o seu número por disparo em \
-                     massa. Amanhã ele reinicia."
-                )),
-                &env,
-            );
-        }
+    // nada. Sem a contagem, recusa: a conversa é gravada neste mesmo banco, e
+    // seguir às cegas deixaria um disparo em massa passar durante a falha.
+    let abertas = match store.contar_conversas_abertas_hoje(&ctx).await {
+        Ok(n) => n,
+        Err(err) => return erro(err.into(), &env),
+    };
+    if abertas >= TETO_DIARIO_CONVERSAS_MANUAIS {
+        return erro(
+            error_core::AppError::Conflict(format!(
+                "Você já abriu {abertas} conversas hoje sem trocar mensagem \
+                 (o limite é {TETO_DIARIO_CONVERSAS_MANUAIS}). O limite existe \
+                 para o WhatsApp não denunciar o seu número por disparo em \
+                 massa. Amanhã ele reinicia."
+            )),
+            &env,
+        );
     }
 
     match store
@@ -6115,7 +6135,7 @@ async fn handler_listar_timeline(store: &dyn ports::AtendimentoStore, env: Envel
                 serde_json::json!({ "eventos": itens }),
             )
         }
-        Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
+        Err(e) => erro(e.into(), &env),
     }
 }
 
@@ -6306,8 +6326,9 @@ async fn handler_desativar_etiqueta(
 /// P4 — o quadro em CSV.
 ///
 /// Sai com nome e telefone de cliente: é exportação de PII em massa, e por isso
-/// é auditada com a contagem de linhas — a auditoria registra que saiu e
-/// quanto saiu, nunca o conteúdo.
+/// é auditada com a contagem de linhas e os filtros — a auditoria registra que
+/// saiu, quanto e de qual recorte, nunca o conteúdo. A busca pode ser o nome ou
+/// o telefone de um cliente: dela só fica se houve (`tem_busca`).
 #[tracing::instrument(skip_all, fields(rpc = "ExportarQuadro", tenant_id = %env.tenant_id))]
 async fn handler_exportar_quadro(
     store: &dyn ports::AtendimentoStore,
@@ -6340,6 +6361,13 @@ async fn handler_exportar_quadro(
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
     };
+
+    let filtros_auditados = serde_json::json!({
+        "departamento_id": departamento_id,
+        "somente_meus": filtro.somente_meus,
+        "somente_nao_lidos": filtro.somente_nao_lidos,
+        "tem_busca": !filtro.busca.is_empty(),
+    });
 
     let ctx = contexto_do_envelope(&env);
     // Teto alto o bastante para a operação de um dia e baixo o bastante para a
@@ -6376,7 +6404,10 @@ async fn handler_exportar_quadro(
                     &env,
                     "atendimento.quadro_exportado",
                     format!("Quadro exportado: {} conversas", linhas.len()),
-                    serde_json::json!({ "linhas": linhas.len() }),
+                    serde_json::json!({
+                        "linhas": linhas.len(),
+                        "filtros": filtros_auditados,
+                    }),
                 )
                 .await;
             ok_reply(
@@ -6498,6 +6529,7 @@ async fn handler_atribuir_atendimento(
 #[tracing::instrument(skip_all, fields(rpc = "DefinirPrioridade", tenant_id = %env.tenant_id))]
 async fn handler_definir_prioridade(
     store: &dyn ports::AtendimentoStore,
+    audit: &dyn ports::AuditPort,
     env: Envelope,
 ) -> Envelope {
     let payload_json: serde_json::Value = match serde_json::from_slice(&env.payload) {
@@ -6533,11 +6565,26 @@ async fn handler_definir_prioridade(
         .definir_prioridade(&ctx, atendimento_id, &prioridade)
         .await
     {
-        Ok(definida) => ok_reply(
-            &env,
-            "DefinirPrioridadeReply",
-            serde_json::json!({ "definida": definida }),
-        ),
+        Ok(definida) => {
+            if definida {
+                audit
+                    .publish(
+                        &env,
+                        "atendimento.prioridade_alterada",
+                        format!("Atendimento {atendimento_id}: prioridade alterada"),
+                        serde_json::json!({
+                            "atendimento_id": atendimento_id,
+                            "prioridade": prioridade,
+                        }),
+                    )
+                    .await;
+            }
+            ok_reply(
+                &env,
+                "DefinirPrioridadeReply",
+                serde_json::json!({ "definida": definida }),
+            )
+        }
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
     }
 }
@@ -15154,7 +15201,7 @@ mod tests_auth_unit {
 #[cfg(test)]
 mod tests_atendimento_cliente_unit {
     use super::*;
-    use crate::ports::{MockAtendimentoStore, MockClienteStore};
+    use crate::ports::{MockAtendimentoStore, MockAuditPort, MockClienteStore};
     use contracts::{Envelope, MessageKind};
     use infrastructure_postgres::atendimentos::mensagens::Mensagem;
     use infrastructure_postgres::clientes::contatos::Contato;
@@ -15402,6 +15449,131 @@ mod tests_atendimento_cliente_unit {
         let resp = handler_get_thread(&store, env).await;
 
         assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// A prioridade alterada entra na trilha; a que não achou a conversa, não.
+    #[tokio::test]
+    async fn definir_prioridade_audita_so_o_que_mudou() {
+        for definida in [true, false] {
+            let mut store = MockAtendimentoStore::new();
+            store
+                .expect_definir_prioridade()
+                .times(1)
+                .returning(move |_, _, _| Ok(definida));
+            let mut audit = MockAuditPort::new();
+            audit
+                .expect_publish()
+                .withf(|_, evento, _, contexto| {
+                    evento == "atendimento.prioridade_alterada"
+                        && contexto["atendimento_id"] == 7
+                        && contexto["prioridade"] == "alta"
+                })
+                .times(usize::from(definida))
+                .returning(|_, _, _, _| ());
+            let env = envelope_com_payload(
+                "DefinirPrioridade",
+                serde_json::json!({ "atendimento_id": 7, "prioridade": "Alta" }),
+            );
+
+            let resp = handler_definir_prioridade(&store, &audit, env).await;
+
+            assert_eq!(resp.kind, MessageKind::Reply as i32);
+        }
+    }
+
+    /// A trilha da exportação diz o recorte, mas nunca o texto buscado, que pode
+    /// ser o nome ou o telefone de um cliente.
+    #[tokio::test]
+    async fn exportacao_audita_os_filtros_sem_o_texto_da_busca() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_exportar_quadro()
+            .withf(|_, _, filtro, _| filtro.busca == "Fulana de Tal")
+            .times(1)
+            .returning(|_, _, _, _| Ok(vec![]));
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, mensagem, contexto| {
+                evento == "atendimento.quadro_exportado"
+                    && !mensagem.contains("Fulana")
+                    && *contexto
+                        == serde_json::json!({
+                            "linhas": 0,
+                            "filtros": {
+                                "departamento_id": 4,
+                                "somente_meus": true,
+                                "somente_nao_lidos": false,
+                                "tem_busca": true,
+                            },
+                        })
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+        let env = envelope_com_payload(
+            "ExportarQuadro",
+            serde_json::json!({
+                "departamento_id": 4, "somente_meus": true, "busca": " Fulana de Tal ",
+            }),
+        );
+
+        let resp = handler_exportar_quadro(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Sem conseguir contar as conversas abertas hoje, não abre outra.
+    #[tokio::test]
+    async fn falha_na_contagem_do_teto_recusa_a_conversa_manual() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_contar_conversas_abertas_hoje()
+            .times(1)
+            .returning(|_| {
+                Err(infrastructure_postgres::DbError::ConfigError(
+                    "banco fora".into(),
+                ))
+            });
+        store.expect_iniciar_atendimento_manual().never();
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().never();
+        let env = envelope_com_payload(
+            "IniciarAtendimentoManual",
+            serde_json::json!({ "contato_id": 1, "fluxo_id": 2, "etapa_inicial_id": 3 }),
+        );
+
+        let resp = handler_iniciar_atendimento_manual(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Error as i32);
+    }
+
+    /// Quem não acessa a conversa recebe a negação, não um erro de banco.
+    #[tokio::test]
+    async fn conversa_de_outro_fluxo_responde_permissao_negada() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_listar_mensagens()
+            .times(2)
+            .returning(|_, _, _, _, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+        store
+            .expect_listar_timeline()
+            .times(1)
+            .returning(|_, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+
+        for payload in [
+            serde_json::json!({ "atendimento_id": 1 }),
+            serde_json::json!({ "atendimento_id": 1, "before_id": 42 }),
+        ] {
+            let env = envelope_com_payload("GetThread", payload);
+            let resp = handler_get_thread(&store, env).await;
+            assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
+        }
+        let env = envelope_com_payload(
+            "ListarTimelineAtendimento",
+            serde_json::json!({ "atendimento_id": 1 }),
+        );
+        let resp = handler_listar_timeline(&store, env).await;
+        assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
     }
 
     #[tokio::test]

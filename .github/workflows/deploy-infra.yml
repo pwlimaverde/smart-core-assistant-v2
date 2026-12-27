@@ -51,8 +51,8 @@ jobs:
       observability: ${{ steps.saida.outputs.observability }}
       evolution: ${{ steps.saida.outputs.evolution }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
         id: filtro
         if: github.event_name == 'push'
         with:
@@ -85,7 +85,7 @@ jobs:
     outputs:
       imagem: ${{ steps.tag.outputs.imagem }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Valida ANTES de publicar: Caddyfile inválido deixa o site inteiro fora.
       - name: caddy validate
         run: |
@@ -93,13 +93,13 @@ jobs:
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - id: tag
         run: echo "imagem=ghcr.io/${{ github.repository }}/smartcore-edge:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: docker/edge
           file: docker/edge/Dockerfile
@@ -118,16 +118,16 @@ jobs:
     outputs:
       imagem: ${{ steps.tag.outputs.imagem }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: tag
         run: echo "imagem=ghcr.io/${{ github.repository }}/smartcore-provider-edge:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/server/Dockerfile
@@ -151,7 +151,7 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}":/ws busybox \
             chown -R "$(id -u):$(id -g)" /ws
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Docker login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 

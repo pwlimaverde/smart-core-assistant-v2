@@ -1004,6 +1004,12 @@ impl AtendimentoStore for PgAtendimentoStore {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         run_in_tenant_transaction(&self.pool, tenant_id, move |mut tx| async move {
+            infrastructure_postgres::atendimentos::mensagens::exigir_leitura_da_conversa(
+                &mut tx,
+                &ctx,
+                atendimento_id,
+            )
+            .await?;
             let rows = sqlx::query_as::<_, Mensagem>(
                 r#"SELECT * FROM oraculo_mensagem
                    WHERE tenant_id = $1 AND atendimento_id = $2

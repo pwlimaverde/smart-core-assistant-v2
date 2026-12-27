@@ -1,7 +1,7 @@
 ---
 type: skill
 name: Plan Restructuring
-description: Etapa final de qualquer planejamento. Normaliza a origem do plano (conversa, doc_dev ou .context/plans) em um diretório próprio dentro de .context/plans/{feature}/, levanta libs internas e serviços externos, coleta documentação atual (PRIMEIRO consulta a central local doc_dev/libs/; só recorre a context7 quando o doc local falta/está desatualizado, e nesse caso atualiza o doc local; WebSearch/WebFetch para serviços externos) em info_aux_{feature}.md, reestrutura o plano completo, e por fim cria o plano canônico via MCP dotcontext (scaffoldPlan + workflow-init) referenciando esses arquivos e deixando o workflow pronto para implementação. Na conclusão, consolida o canônico dentro da pasta e move tudo para archive/.
+description: "Etapa final de qualquer planejamento: normaliza a origem do plano em .context/plans/{feature}/, levanta libs e serviços externos, reúne documentação atual (primeiro doc_dev/libs, depois Context7 ou web) em info_aux, reestrutura o plano completo, cria o plano canônico no dotcontext com o workflow pronto para implementar e, na conclusão, arquiva a pasta."
 skillSlug: plan-restructuring
 phases: [P]
 skills: [feature-breakdown]

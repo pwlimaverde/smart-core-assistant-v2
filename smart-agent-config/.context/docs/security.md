@@ -47,9 +47,10 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **O que sai:** o texto da mensagem em digitação, depois da pausa, para o provedor configurado.
   Telefone, documento, número de 5 dígitos ou mais, e-mail e link viram marcadores antes do envio.
   **Nome de pessoa, endereço por extenso e assunto da conversa não são mascarados.**
-- **Maritaca (opcional):** o DPA dela veda treino e guarda entrada e saída por até 30 dias. Só os
-  modelos com sufixo `-br-sp` têm inferência e logs no Brasil; use-os para dado de cliente. A chave
-  é global (`MARITACA_API_KEY`), cifrada, e vazia deixa o provedor inativo.
+- **Maritaca (texto padrão na dev):** dado de cliente só em modelo com sufixo `-br-sp`
+  (`S5-br-sp`), com inferência e processamento no Brasil. Condições publicadas, na seção
+  "Provedores de IA e dados" abaixo. A chave é global (`MARITACA_API_KEY`), cifrada, e vazia
+  deixa o provedor inativo.
 - **Reserva do robô:** com `LLM_RESERVA_CLASS` preenchida, a conversa vai a um segundo provedor quando o
   primeiro falha. Na cota gratuita do Google o conteúdo pode ser usado para melhorar os produtos dele.
   O texto da sugestão de escrita nunca vai à reserva.
@@ -61,6 +62,42 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
   resposta passa por conferência em código.
 - **Limite conhecido:** a conferência garante números, links e tamanho, não o sentido. Uma negação
   perdida passa; por isso a prévia é inteira e a troca exige clique.
+
+## Provedores de IA e dados
+
+Decisões de 27/12/2026 (plano `fechamento-completo-v2`, A16, A17 e A24).
+
+- **Maritaca:** só modelos `-br-sp`. Conferido em 27/12/2026 na
+  [política de privacidade](https://www.maritaca.ai/en/privacy) (versão de 08/12/2026) e no
+  [DPA](https://www.maritaca.ai/en/dpa) públicos:
+  - o DPA é emitido sob a LGPD (Lei 13.709/2018); o cliente é o controlador e a Maritaca, a
+    operadora;
+  - entrada e saída ficam guardadas por até 30 dias e não são usadas para treino nem avaliação;
+    há registros de infraestrutura, sem conteúdo, guardados por até 18 meses;
+  - os logs do tráfego `-br-sp` são guardados e processados só no Brasil. O DPA lista nuvem no
+    Brasil, nos EUA e na União Europeia, por isso o sufixo é obrigatório.
+- **Sem compra de créditos:** a conta fica na faixa inicial, com 60 requisições por minuto
+  ([limites](https://docs.maritaca.ai/pt/rate-limits), conferidos em 27/12/2026). Comprar
+  créditos é custo novo e exige pedido do dono.
+- **Mídia (imagem, vídeo e áudio de reserva):** segue no Gemini, em plano pago. A Maritaca só faz
+  OCR, não substitui a leitura de imagem e vídeo.
+- **Resumo do site do cliente (C5):** não será feito. Retomar exige plano novo.
+
+## Tetos de gasto de IA
+
+Aprovados pelo dono em 27/12/2026 e aplicados por ele no painel de cada provedor (não há como
+conferir a partir do repositório nem do servidor).
+
+| Provedor | Teto | Observação |
+|---|---|---|
+| Google (Gemini) | US$ 10 | aviso em US$ 5 |
+| Maritaca | R$ 50 | |
+| Jev (TypeSafe) | US$ 5 | |
+| OpenAI | US$ 3 | |
+| Groq | US$ 3 | |
+
+O sistema ainda não mede o gasto de todas as chamadas. O alerta em 80% de cada teto entra com o
+item B20 do plano.
 
 ## Webhook Security
 
