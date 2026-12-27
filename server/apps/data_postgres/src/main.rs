@@ -166,12 +166,24 @@ async fn main() -> anyhow::Result<()> {
     // é o único pool com BYPASSRLS e serve as consultas cross-tenant do superusuário
     // operacional em runtime (ex.: AdminListAllConnectedInstances).
     let admin_pool = if std::env::var("DATABASE_ADMIN_URL").is_ok() {
-        let ap = infrastructure_postgres::criar_admin_pool(2).await?;
+        let ap = infrastructure_postgres::criar_admin_pool(5).await?;
         infrastructure_postgres::inicializar_banco_dados(&ap).await?;
         Some(ap)
     } else {
         infrastructure_postgres::inicializar_banco_dados(&pool).await?;
         None
+    };
+    // Tarefas do próprio serviço que atravessam tenants (relay da outbox, auditoria
+    // sem tenant, contagem da fila): a RLS com `FORCE` as deixaria vendo zero linhas.
+    let pool_global = match &admin_pool {
+        Some(ap) => ap.clone(),
+        None => {
+            tracing::warn!(
+                "sem DATABASE_ADMIN_URL: com a role de runtime (NOBYPASSRLS) a outbox não \
+                 é publicada e a auditoria sem tenant é recusada"
+            );
+            pool.clone()
+        }
     };
     tracing::info!("Banco de dados PostgreSQL conectado e migrations executadas.");
 
@@ -265,7 +277,7 @@ async fn main() -> anyhow::Result<()> {
     let audit_port: std::sync::Arc<dyn ports::AuditPort> =
         std::sync::Arc::new(adapters::RedisAuditPort::new(bus_conn.clone()));
     let tenant_store: std::sync::Arc<dyn ports::TenantStore> =
-        std::sync::Arc::new(adapters::PgTenantStore::new(pool.clone()));
+        std::sync::Arc::new(adapters::PgTenantStore::new(pool.clone(), admin_pool.clone()));
     let auth_store: std::sync::Arc<dyn ports::AuthStore> =
         std::sync::Arc::new(adapters::PgAuthStore::new(pool.clone(), admin_pool.clone()));
     let atendimento_store: std::sync::Arc<dyn ports::AtendimentoStore> = std::sync::Arc::new(
@@ -347,7 +359,7 @@ async fn main() -> anyhow::Result<()> {
     // Supervisionado: sem isso, um panic aqui matava só a task. O processo
     // continuava `running`, o Docker via tudo bem, e os eventos paravam de sair
     // do outbox — a stack de pé sem publicar nada.
-    let relay = OutboxRelay::new(pool.clone(), bus_conn.clone());
+    let relay = OutboxRelay::new(pool.clone(), pool_global.clone(), bus_conn.clone());
     observability::supervisionar("outbox_relay", "data_postgres", audit_supervisao.clone(), {
         async move {
             if let Err(e) = relay.run().await {
@@ -358,6 +370,7 @@ async fn main() -> anyhow::Result<()> {
 
     // 5. Inicia o Consumidor de Auditoria (Consolidação) em background
     let pool_clone = pool.clone();
+    let pool_global_clone = pool_global.clone();
     let consumidor_audit = transport::bus::nome_consumidor("data_postgres_audit_consumer");
     let audit_consumer = transport::bus::Consumer::new(
         transport::bus::STREAM_SEGURANCA,
@@ -373,7 +386,8 @@ async fn main() -> anyhow::Result<()> {
             if let Err(e) = audit_consumer
                 .run_batch(move |evts| {
                     let pool = pool_clone.clone();
-                    async move { processar_eventos_auditoria_lote(pool, evts).await }
+                    let pool_global = pool_global_clone.clone();
+                    async move { processar_eventos_auditoria_lote(pool, pool_global, evts).await }
                 })
                 .await
             {
@@ -389,6 +403,7 @@ async fn main() -> anyhow::Result<()> {
     // abandonado — sem o piso, o mesmo lote de auditoria seria consolidado duas
     // vezes, duplicando linhas em `audit_log`.
     let pool_retry = pool.clone();
+    let pool_global_retry = pool_global.clone();
     let bus_client_retry = bus_client;
     let consumidor_audit_retry = consumidor_audit.clone();
     // Supervisionado pelo mesmo motivo do relay: este loop é quem resgata o lote
@@ -404,9 +419,11 @@ async fn main() -> anyhow::Result<()> {
             loop {
                 tick.tick().await;
                 let pool_c = pool_retry.clone();
+                let pool_global_c = pool_global_retry.clone();
                 let handler = move |evts| {
                     let pool = pool_c.clone();
-                    async move { processar_eventos_auditoria_lote(pool, evts).await }
+                    let pool_global = pool_global_c.clone();
+                    async move { processar_eventos_auditoria_lote(pool, pool_global, evts).await }
                 };
                 if let Err(e) = transport::bus::reprocessar_pendentes_uma_vez_batch(
                     &bus_client_retry,
@@ -428,7 +445,7 @@ async fn main() -> anyhow::Result<()> {
     // do pendente mais antigo de cada grupo vigiado, tamanho da DLQ e backlog da outbox.
     lag_filas::iniciar(
         bus_conn.clone(),
-        pool.clone(),
+        pool_global,
         std::time::Duration::from_secs(30),
     );
 

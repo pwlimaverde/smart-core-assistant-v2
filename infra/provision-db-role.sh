@@ -27,7 +27,7 @@
 #   APP_RT_PASSWORD="<senha-forte-nova>" \
 #   bash infra/provision-db-role.sh
 #
-# Pré-requisito: psql instalado; DATABASE_ADMIN_URL aponta para smartcore_app
+# Pré-requisito: psql 14 ou mais novo; DATABASE_ADMIN_URL aponta para smartcore_app
 # (a role administrativa/bootstrap do ambiente).
 # =============================================================================
 set -euo pipefail
@@ -45,18 +45,23 @@ echo "============================================================"
 echo " Provisionamento da role de runtime não-superuser (N4.1)"
 echo "============================================================"
 
-psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -v rt_pw="$APP_RT_PASSWORD" <<'SQL'
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smartcore_app_rt') THEN
-        EXECUTE format(
-            'CREATE ROLE smartcore_app_rt LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD %L',
-            :'rt_pw'
-        );
-    ELSE
-        EXECUTE format('ALTER ROLE smartcore_app_rt PASSWORD %L', :'rt_pw');
-    END IF;
-END $$;
+# `\getenv` (psql 14+) em vez de `-v`: a senha não aparece na lista de processos.
+export APP_RT_PASSWORD
+psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+\getenv rt_pw APP_RT_PASSWORD
+-- `format` + `\gexec`, e não um bloco DO: o psql não troca `:'rt_pw'` dentro de
+-- `$$ ... $$`, e o script falhava com erro de sintaxe. Só o SELECT externo recebe
+-- a senha; `%L` a entrega como literal.
+SELECT format('CREATE ROLE smartcore_app_rt LOGIN PASSWORD %L', :'rt_pw')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'smartcore_app_rt')
+\gexec
+
+-- Reaplicado também quando a role já existe: uma role criada à mão com atributo
+-- a mais anularia a RLS sem ninguém perceber.
+SELECT format(
+    'ALTER ROLE smartcore_app_rt LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE '
+    'NOREPLICATION PASSWORD %L', :'rt_pw')
+\gexec
 
 GRANT USAGE ON SCHEMA public TO smartcore_app_rt;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO smartcore_app_rt;

@@ -103,6 +103,24 @@ jobs:
         # método async de trait — não há o que corrigir no nosso código.
         run: cargo clippy --all-targets --all-features -- -D warnings -A clippy::double_must_use
 
+      # O script que cria a role em dev e prod: criar, repetir com outra senha e
+      # recusar a antiga. No fim apaga a role, para o bootstrap abaixo partir do zero.
+      - name: infra/provision-db-role.sh (role de runtime)
+        env:
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5434/smartcore_v2
+        run: |
+          set -euo pipefail
+          entra() { PGPASSWORD="$1" psql -h localhost -p 5434 -U smartcore_app_rt -d smartcore_v2 -Atc \
+            "SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = current_user"; }
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE smartcore_app LOGIN PASSWORD 'smartcore_app' NOBYPASSRLS"
+          APP_RT_PASSWORD="com'aspas\"e\$cifrao" bash infra/provision-db-role.sh
+          [ "$(entra "com'aspas\"e\$cifrao")" = f ]
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE smartcore_app_rt BYPASSRLS"
+          APP_RT_PASSWORD="segunda-senha" bash infra/provision-db-role.sh
+          [ "$(entra segunda-senha)" = f ]
+          if entra "com'aspas\"e\$cifrao" 2>/dev/null; then echo "::error::a senha antiga ainda entra"; exit 1; fi
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP OWNED BY smartcore_app_rt" -c "DROP ROLE smartcore_app_rt"
+
       # Cria o role restrito smartcore_app_rt (NOBYPASSRLS) e configura privilégios
       # padrão para as tabelas que as migrations criam em runtime (rodadas pelo
       # role admin = postgres). Sem isto, a conexão DATABASE_URL (app) não enxerga
