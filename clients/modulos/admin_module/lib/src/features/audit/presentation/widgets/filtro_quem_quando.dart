@@ -111,6 +111,9 @@ class FiltroQuemQuando extends StatelessWidget {
       onChanged(valor.comPeriodo(periodo, inicio, fim));
       return;
     }
+    // Avisa antes de abrir o calendário: se a pessoa desistir, a mudança de
+    // volta refaz o campo, que senão ficaria preso em "Escolher datas…".
+    onChanged(valor.comPeriodo(periodo, null, null));
     final hoje = agora();
     final faixa = await showDateRangePicker(
       context: context,

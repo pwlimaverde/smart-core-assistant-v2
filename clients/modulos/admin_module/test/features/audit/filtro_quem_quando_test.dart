@@ -65,5 +65,16 @@ void main() {
 
     await tester.enterText(find.byType(TextFormField), '');
     expect(valor.userId, isNull);
+
+    // Desistir das datas volta para o que o filtro de fato aplica.
+    await tester.tap(find.text('Ontem'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escolher datas…').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(valor.inicio, isNull);
+    expect(find.text('Todo o período'), findsOneWidget);
+    expect(find.text('Escolher datas…'), findsNothing);
   });
 }
