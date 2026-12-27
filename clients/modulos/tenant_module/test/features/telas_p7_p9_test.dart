@@ -397,7 +397,7 @@ void main() {
     ) async {
       registrar();
       when(() => client.renameMyWhatsappInstance(any())).thenThrow(
-        const GrpcError.invalidArgument(
+        const proto.GrpcError.invalidArgument(
           'já existe uma conexão com esse nome',
         ),
       );
