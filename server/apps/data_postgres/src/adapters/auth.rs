@@ -20,7 +20,8 @@ pub struct PgAuthStore {
     pub pool: PgPool,
     /// Pool com BYPASSRLS, para a listagem global do superusuário (D7).
     ///
-    /// O login não precisa dele — `auth_user` não tem RLS. A listagem precisa,
+    /// `auth_user` não tem RLS; o vínculo do login (`buscar_tenant_user`) e a
+    /// listagem precisam deste pool. A listagem,
     /// porque junta `tenants_tenant` e `tenants_tenantuser`, que têm RLS com
     /// FORCE: sem BYPASSRLS os LEFT JOIN devolveriam NULL em toda linha e a tela
     /// mostraria todo mundo "sem tenant" — um dado errado com cara de certo.
@@ -95,8 +96,17 @@ impl AuthStore for PgAuthStore {
 
     #[tracing::instrument(skip_all, fields(user_id = user_id))]
     async fn buscar_tenant_user(&self, user_id: i32) -> Result<Option<TenantUser>, DbError> {
+        // No login ainda não há tenant na sessão: com a role de runtime a RLS
+        // devolveria "sem vínculo" e ninguém entraria.
+        if self.admin_pool.is_none() {
+            tracing::warn!(
+                "buscar_tenant_user sem DATABASE_ADMIN_URL: a RLS de \
+                 tenants_tenantuser esconderá o vínculo do usuário"
+            );
+        }
+        let pool = self.admin_pool.as_ref().unwrap_or(&self.pool);
         PostgresTenantUserRepository
-            .buscar_por_user_id(&self.pool, user_id)
+            .buscar_por_user_id(pool, user_id)
             .await
     }
 
