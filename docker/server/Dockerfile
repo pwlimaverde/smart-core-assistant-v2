@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # Base com toolchain + ferramentas de geração de contratos (flatc/protoc).
-# Pin de versão concreta para cache determinístico.
-FROM rust:1-bookworm AS chef
+# Base com versão exata. O compilador que vale é o de server/rust-toolchain.toml:
+# o rustup da imagem o instala sozinho quando a versão difere da base.
+FROM rust:1.100.1-bookworm AS chef
 RUN cargo install cargo-chef --locked
 RUN apt-get update && apt-get install -y --no-install-recommends \
         protobuf-compiler wget unzip ca-certificates \

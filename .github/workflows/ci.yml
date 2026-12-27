@@ -52,9 +52,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Instala toolchain Rust estável
-        uses: dtolnay/rust-toolchain@stable
+      # Mesma versão de server/rust-toolchain.toml (trocar nos dois).
+      - name: Instala toolchain Rust fixa
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.101.0
           components: rustfmt, clippy
 
       - name: Cache Cargo
@@ -262,7 +264,9 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
