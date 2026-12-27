@@ -36,6 +36,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from loguru import logger
 from py_return_success_or_error import (
     AppError,
     DataSource,
@@ -107,6 +108,7 @@ from ia_engine_jev.llm.provider_factory import modelo_do_provedor
 from ia_engine_jev.perguntas import conferencia as pc
 from ia_engine_jev.perguntas import trechos as ptr
 from ia_engine_jev.perguntas.leitura import PedidoDeLeitura
+from ia_engine_jev.prazos import PRAZO_DO_RESPONDER_S
 from ia_engine_jev.shared.history import ChatTurnTuple
 from ia_engine_jev.shared.valor_livre import CampoACopiar, copiar_valores
 from ia_engine_jev.typesafe import ClienteJev, RespostaJev, Uso
@@ -179,6 +181,11 @@ class DadosResposta:
     uso: Uso = field(default_factory=Uso)
     duracao_ms: int = 0
     etapas: tuple[tuple[str, int], ...] = ()
+
+
+# Reescrever (4 s) e conferir (2 s): com menos que isso a escalada não termina.
+MINIMO_PARA_ESCALAR_S = 6.0
+FOLGA_DA_RESPOSTA_S = 0.5
 
 
 def _ms(inicio: float) -> int:
@@ -382,39 +389,53 @@ class ResponderJevDataSource(DataSource[DadosResposta, ResponderJevParameters]):
         modelo_llm = spec_redacao.model
         escalada = False
 
-        # 6. Escalada: o modelo maior reescreve com as correções.
+        # 6. Escalada: o modelo maior reescreve com as correções, se houver tempo.
+        # Sem ele (ou se estourar) vale a primeira redação, com o desfecho de quem
+        # já escalou: perder o prazo deixaria o cliente sem resposta nenhuma.
         if fim == "escalar":
-            escalada = True
-            spec_escalada = _spec(p.llm, p.politica.modelo_escalada)
-            modelo_llm = spec_escalada.model
             t = time.perf_counter()
-            corrigido = replace(
-                pedido,
-                correcoes=[CORRECOES[x] for x in conf.problemas if x in CORRECOES],
-            )
-            texto = await gerar_texto(
-                self._chat_model_factory(spec_escalada),
-                montar_prompt_sistema(corrigido, p.agora),
-                p.mensagem,
-                p.historico,
-            )
-            conf_resp2 = await p.jev.perguntar(
-                "conferencia_escalada",
-                pc.estado_da_resposta(
-                    p.mensagem, texto, evid_conferencia, p.persona_bot
-                ),
-                pc.perguntas_da_resposta(nunca_pedir=p.politica.nunca_pedir),
-                prioridade=prioridade,
-            )
-            respostas.append(conf_resp2)
-            conf = conferir(
-                conf_resp2,
-                texto=texto,
-                exige_apoio=exige_apoio,
-                limite_perguntas=limite,
-                limiares=p.limiares,
-                piso_b4=p.piso_b4,
-            )
+            livre = PRAZO_DO_RESPONDER_S - FOLGA_DA_RESPOSTA_S - (t - inicio)
+            corrigida: tuple[str, RespostaJev] | None = None
+            spec_escalada = _spec(p.llm, p.politica.modelo_escalada)
+            if livre >= MINIMO_PARA_ESCALAR_S:
+                corrigido = replace(
+                    pedido,
+                    correcoes=[CORRECOES[x] for x in conf.problemas if x in CORRECOES],
+                )
+                try:
+                    async with asyncio.timeout(livre):
+                        novo_texto = await gerar_texto(
+                            self._chat_model_factory(spec_escalada),
+                            montar_prompt_sistema(corrigido, p.agora),
+                            p.mensagem,
+                            p.historico,
+                        )
+                        nova_conferencia = await p.jev.perguntar(
+                            "conferencia_escalada",
+                            pc.estado_da_resposta(
+                                p.mensagem, novo_texto, evid_conferencia, p.persona_bot
+                            ),
+                            pc.perguntas_da_resposta(
+                                nunca_pedir=p.politica.nunca_pedir
+                            ),
+                            prioridade=prioridade,
+                        )
+                    corrigida = (novo_texto, nova_conferencia)
+                except TimeoutError:
+                    logger.warning("escalada sem tempo; ficando com a 1ª redação")
+            if corrigida is not None:
+                escalada = True
+                modelo_llm = spec_escalada.model
+                texto, conf_resp2 = corrigida
+                respostas.append(conf_resp2)
+                conf = conferir(
+                    conf_resp2,
+                    texto=texto,
+                    exige_apoio=exige_apoio,
+                    limite_perguntas=limite,
+                    limiares=p.limiares,
+                    piso_b4=p.piso_b4,
+                )
             fim = desfecho(
                 conf, ja_escalada=True, limiares=p.limiares, sinais_cfg=p.sinais
             )

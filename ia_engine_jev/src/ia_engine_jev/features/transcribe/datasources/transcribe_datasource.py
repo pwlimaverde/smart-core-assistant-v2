@@ -30,8 +30,8 @@ TranscriberFactory = Callable[[LlmProviderSpec], AudioTranscriber]
 
 _SUMMARY_FALLBACK_LEN = 200
 # A transcrição já está pronta quando o resumo começa: modelo lento não pode
-# estourar o prazo do worker (60 s) e jogar a transcrição fora.
-_PRAZO_DO_RESUMO_S = 15.0
+# estourar o prazo do worker (75 s) e jogar a transcrição fora.
+_PRAZO_DO_RESUMO_S = 10.0
 
 
 class TranscribeDataSource(DataSource[TranscricaoBruta, TranscribeParameters]):

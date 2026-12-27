@@ -349,8 +349,8 @@ pub fn nome_consumidor(prefixo: &str) -> String {
 /// pelo stanzaId, mas o envio ao WhatsApp não é).
 ///
 /// O piso tem de ser MAIOR que a duração máxima de um handler. O pior caso do
-/// `worker` é a resposta da IA (`SMARTCORE_IA_ENGINE_TIMEOUT_TEXT_MS` = 8s × 3
-/// tentativas + backoff 0/1/2 ≈ 27s) somada às RPCs de persistência e envio;
+/// `worker` é a mídia (75s, uma tentativa) ou a resposta da IA (embedding e
+/// resposta, até 26s; ver `ia_client::resilient`), somada às RPCs de persistência e envio;
 /// 120s deixa margem confortável e ainda recupera um evento travado em ~2–3 min.
 pub const MIN_IDLE_REPROCESSAMENTO_MS: usize = 120_000;
 
