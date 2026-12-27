@@ -2333,7 +2333,7 @@ async fn handler_get_thread(store: &dyn ports::AtendimentoStore, env: Envelope) 
                 serde_json::json!({ "atendimento_id": atendimento_id, "mensagens": itens }),
             )
         }
-        Err(err) => erro(error_core::AppError::Database(err.to_string()), &env),
+        Err(err) => erro(err.into(), &env),
     }
 }
 
@@ -6115,7 +6115,7 @@ async fn handler_listar_timeline(store: &dyn ports::AtendimentoStore, env: Envel
                 serde_json::json!({ "eventos": itens }),
             )
         }
-        Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
+        Err(e) => erro(e.into(), &env),
     }
 }
 
@@ -15402,6 +15402,35 @@ mod tests_atendimento_cliente_unit {
         let resp = handler_get_thread(&store, env).await;
 
         assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Quem não acessa a conversa recebe a negação, não um erro de banco.
+    #[tokio::test]
+    async fn conversa_de_outro_fluxo_responde_permissao_negada() {
+        let mut store = MockAtendimentoStore::new();
+        store
+            .expect_listar_mensagens()
+            .times(2)
+            .returning(|_, _, _, _, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+        store
+            .expect_listar_timeline()
+            .times(1)
+            .returning(|_, _| Err(infrastructure_postgres::DbError::PermissionDenied));
+
+        for payload in [
+            serde_json::json!({ "atendimento_id": 1 }),
+            serde_json::json!({ "atendimento_id": 1, "before_id": 42 }),
+        ] {
+            let env = envelope_com_payload("GetThread", payload);
+            let resp = handler_get_thread(&store, env).await;
+            assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
+        }
+        let env = envelope_com_payload(
+            "ListarTimelineAtendimento",
+            serde_json::json!({ "atendimento_id": 1 }),
+        );
+        let resp = handler_listar_timeline(&store, env).await;
+        assert_eq!(resp.error.expect("erro").code, "AUTH_INSUFFICIENT_SCOPE");
     }
 
     #[tokio::test]

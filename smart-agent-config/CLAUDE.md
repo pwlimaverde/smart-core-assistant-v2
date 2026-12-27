@@ -1,6 +1,6 @@
 # Project Rules and Guidelines
 
-> Auto-generated from .context/docs on 2026-09-06T13:21:01.086Z
+> Arquivo mantido à mão (não é gerado nem sincronizado). O detalhe de cada tema fica em `.context/docs/`.
 
 ## README
 
@@ -9,14 +9,14 @@
 Welcome to the repository knowledge base. Start with the project overview, then dive into specific guides as needed.
 
 ## Core Guides
-- [Project Overview](./project-overview.md)
-- [Architecture Notes](./architecture.md)
-- [Development Workflow](./development-workflow.md)
-- [Testing Strategy](./testing-strategy.md)
-- [Glossary & Domain Concepts](./glossary.md)
-- [Data Flow & Integrations](./data-flow.md)
-- [Security & Compliance Notes](./security.md)
-- [Tooling & Productivity Guide](./tooling.md)
+- [Project Overview](./.context/docs/project-overview.md)
+- [Architecture Notes](./.context/docs/architecture.md)
+- [Development Workflow](./.context/docs/development-workflow.md)
+- [Testing Strategy](./.context/docs/testing-strategy.md)
+- [Glossary & Domain Concepts](./.context/docs/glossary.md)
+- [Data Flow & Integrations](./.context/docs/data-flow.md)
+- [Security & Compliance Notes](./.context/docs/security.md)
+- [Tooling & Productivity Guide](./.context/docs/tooling.md)
 
 ## ⚠️ dotcontext 1.1.1 — não exportar contexto sem reverter os agents depois
 
