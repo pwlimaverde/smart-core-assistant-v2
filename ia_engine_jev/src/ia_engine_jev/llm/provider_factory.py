@@ -13,6 +13,7 @@ from langchain.chat_models import init_chat_model
 from loguru import logger
 
 from ia_engine_jev.domain.models import LlmProviderSpec
+from ia_engine_jev.llm.consumo import ContadorDeTokens
 from ia_engine_jev.llm.errors import ProviderConfigException
 from ia_engine_jev.llm.reserva import ChatComReserva
 from ia_engine_jev.telemetry import contar_reserva_llm
@@ -153,6 +154,7 @@ def build_chat_model(spec: LlmProviderSpec) -> BaseChatModel:
     kwargs["temperature"] = spec.temperature
     if spec.api_key:
         kwargs["api_key"] = spec.api_key
+    kwargs["callbacks"] = [ContadorDeTokens(provider, model)]
     integracao = provider
     if provider == _MARITACA_PROVIDER:
         integracao = "openai"

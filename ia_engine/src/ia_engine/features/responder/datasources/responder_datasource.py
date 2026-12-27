@@ -25,6 +25,7 @@ from ia_engine.features.responder.domain.parameters import (
     CampoPendente,
     ResponderParameters,
 )
+from ia_engine.llm.consumo import registrar_embedding
 from ia_engine.llm.errors import LlmOutputInesperadoException
 from ia_engine.llm.falha_provedor import status_http
 from ia_engine.shared.history import to_lc_messages
@@ -101,13 +102,14 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         try:
             embeddings = self._embeddings_factory(parameters.embeddings_provider)
             training_vec: list[float] | None = None
+            textos = [mascarar(parameters.mensagem).texto, mascarar(resposta).texto]
             async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
-                message_vec = await embeddings.aembed_query(
-                    mascarar(parameters.mensagem).texto
-                )
-                response_vec = await embeddings.aembed_query(mascarar(resposta).texto)
+                message_vec = await embeddings.aembed_query(textos[0])
+                response_vec = await embeddings.aembed_query(textos[1])
                 if treinamento and treinamento.strip():
                     training_vec = await embeddings.aembed_query(treinamento)
+                    textos.append(treinamento)
+            registrar_embedding(parameters.embeddings_provider, textos)
         except Exception as exc:  # noqa: BLE001 — a resposta vale sem o score
             # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
             logger.warning(

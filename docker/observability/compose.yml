@@ -124,14 +124,14 @@ services:
   prometheus:
     image: prom/prometheus:v3.12.0
     # Retencao explicita: sem "command", o entrypoint usa so os defaults da
-    # imagem. Declarar aqui documenta a decisao (14 dias, ver P5 do plano de
-    # observabilidade) e blinda contra mudanca de default em versao futura.
+    # imagem. 35 dias: os alertas de teto dos provedores de IA somam 30 dias de
+    # consumo (a base inteira ocupa menos de 1 GB).
     # Atencao: declarar "command" SUBSTITUI o do entrypoint por inteiro, entao
     # os caminhos padrao de config/storage precisam ser repetidos.
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.time=35d
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus

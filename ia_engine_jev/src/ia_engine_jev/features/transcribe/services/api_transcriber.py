@@ -30,6 +30,8 @@ from pydantic import SecretStr
 from ia_engine_jev.domain.models import LlmProviderSpec
 from ia_engine_jev.llm.errors import ProviderConfigException
 from ia_engine_jev.llm.falha_provedor import status_http
+from ia_engine_jev.shared.duracao_audio import segundos_do_audio
+from ia_engine_jev.telemetry import registrar_audio
 
 _tracer = trace.get_tracer("ia_engine_jev")
 
@@ -37,6 +39,8 @@ _GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 _DEFAULT_GROQ_MODEL = "whisper-large-v3-turbo"
 _DEFAULT_OPENAI_MODEL = "gpt-4o-mini-transcribe"
 _GROQ_PROVIDER = "groq"
+# A Groq cobra ao menos 10 s por chamada (console.groq.com/docs/speech-to-text).
+_MINIMO_COBRADO_GROQ_S = 10.0
 _OPENAI_PROVIDER = "openai"
 
 # Chaves opcionais em `extra_params` para armar o fallback OpenAI por tenant
@@ -150,6 +154,10 @@ class ApiTranscriber:
                     language=language,
                 )
                 text = (getattr(result, "text", "") or "").strip()
+                segundos = segundos_do_audio(audio_bytes)
+                if attempt.provider == _GROQ_PROVIDER:
+                    segundos = max(segundos, _MINIMO_COBRADO_GROQ_S)
+                registrar_audio(attempt.provider, attempt.model, segundos)
                 span.set_attribute(
                     "ia.transcribe.duration_ms",
                     (time.perf_counter() - start) * 1000,
