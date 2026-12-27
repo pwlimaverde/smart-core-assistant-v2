@@ -28,6 +28,7 @@ from ia_engine.features.responder.domain.parameters import (
 from ia_engine.llm.errors import LlmOutputInesperadoException
 from ia_engine.llm.falha_provedor import status_http
 from ia_engine.shared.history import to_lc_messages
+from ia_engine.shared.mascara import mascarar
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
@@ -93,15 +94,18 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         """Vetores da pergunta, da resposta e do treinamento (se houver).
 
         Melhor esforço: eles só medem uma resposta que já está pronta, e perder
-        a medida não justifica deixar o cliente sem resposta.
+        a medida não justifica deixar o cliente sem resposta. Os textos do cliente
+        vão sem telefone nem documento.
         """
         treinamento = parameters.dados_treinamento
         try:
             embeddings = self._embeddings_factory(parameters.embeddings_provider)
             training_vec: list[float] | None = None
             async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
-                message_vec = await embeddings.aembed_query(parameters.mensagem)
-                response_vec = await embeddings.aembed_query(resposta)
+                message_vec = await embeddings.aembed_query(
+                    mascarar(parameters.mensagem).texto
+                )
+                response_vec = await embeddings.aembed_query(mascarar(resposta).texto)
                 if treinamento and treinamento.strip():
                     training_vec = await embeddings.aembed_query(treinamento)
         except Exception as exc:  # noqa: BLE001 — a resposta vale sem o score

@@ -54,11 +54,13 @@ class TextoMascarado:
         return f"TextoMascarado(marcadores={len(self.originais)})"
 
     def restaurar(self, texto: str) -> str:
-        """Devolve o conteúdo de cada marcador."""
+        """Devolve o conteúdo de cada marcador; o que o modelo inventou fica."""
 
         def trocar(achado: re.Match[str]) -> str:
             indice = int(achado.group()[4:-1]) - 1
-            return self.originais[indice]
+            if 0 <= indice < len(self.originais):
+                return self.originais[indice]
+            return achado.group()
 
         return re.sub(_MARCADOR, trocar, texto)
 

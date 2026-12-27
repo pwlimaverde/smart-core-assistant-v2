@@ -47,6 +47,12 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **O que sai:** o texto da mensagem em digitação, depois da pausa, para o provedor configurado.
   Telefone, documento, número de 5 dígitos ou mais, e-mail e link viram marcadores antes do envio.
   **Nome de pessoa, endereço por extenso e assunto da conversa não são mascarados.**
+- **Outras funções de IA que mascaram:** o resumo da transcrição e o sentimento usam os mesmos
+  marcadores, devolvidos ao texto depois; o texto de busca na base e o do score da resposta vão sem
+  telefone, documento e e-mail.
+- **O que não é mascarado, e por quê:** a resposta do robô e a extração de dados (o robô precisa
+  confirmar o telefone ou o documento com o cliente, e a extração existe para lê-los) e imagem e áudio
+  (o dado está dentro do arquivo). Por isso essas chamadas só usam provedor pago, sem treino.
 - **Maritaca (texto padrão na dev):** dado de cliente só em modelo com sufixo `-br-sp`
   (`S5-br-sp`), com inferência e processamento no Brasil. Condições publicadas, na seção
   "Provedores de IA e dados" abaixo. A chave é global (`MARITACA_API_KEY`), cifrada, e vazia

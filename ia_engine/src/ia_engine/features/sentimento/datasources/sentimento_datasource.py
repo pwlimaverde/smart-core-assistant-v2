@@ -19,6 +19,7 @@ from ia_engine.features.sentimento.domain.parameters import (
     SentimentoParameters,
 )
 from ia_engine.shared.history import history_to_text
+from ia_engine.shared.mascara import mascarar
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 
@@ -57,6 +58,11 @@ class SentimentoDataSource(DataSource[Any, SentimentoParameters]):
             [("system", system), ("human", _HUMAN_PROMPT)]
         )
         chain = prompt | llm.with_structured_output(AnaliseAvaliacao)
-        return await chain.ainvoke(
-            {"chat_history": history_to_text(parameters.historico)}
-        )
+        # A nota não depende de telefone nem documento: vão como marcadores.
+        conversa = mascarar(history_to_text(parameters.historico))
+        analise = await chain.ainvoke({"chat_history": conversa.texto})
+        if isinstance(analise, AnaliseAvaliacao) and analise.feedback:
+            return analise.model_copy(
+                update={"feedback": conversa.restaurar(analise.feedback)}
+            )
+        return analise
