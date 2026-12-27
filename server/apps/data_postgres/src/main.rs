@@ -13203,17 +13203,67 @@ async fn handler_query_audit_log(
             )
         }
     };
-    let event_type = payload
-        .get("event_type")
+    // Período e usuário seguem a mesma regra: ilegível é recusado, nunca ignorado.
+    let instante = |campo: &str| match payload.get(campo) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => match v.as_i64() {
+            Some(0) => Ok(None),
+            Some(ms) if ms > 0 => chrono::DateTime::from_timestamp_millis(ms)
+                .map(Some)
+                .ok_or(()),
+            _ => Err(()),
+        },
+    };
+    let (Ok(desde), Ok(ate)) = (instante("inicio_ms"), instante("fim_ms")) else {
+        return erro(
+            error_core::AppError::Validation("período inválido".into()),
+            &env,
+        );
+    };
+    if matches!((desde, ate), (Some(d), Some(a)) if d >= a) {
+        return erro(
+            error_core::AppError::Validation("o início do período é depois do fim".into()),
+            &env,
+        );
+    }
+    let user_id = match payload.get("user_id").and_then(|v| v.as_i64()) {
+        None | Some(0) => None,
+        Some(id) => match i32::try_from(id) {
+            Ok(id) if id > 0 => Some(id),
+            _ => {
+                return erro(
+                    error_core::AppError::Validation("user_id inválido".into()),
+                    &env,
+                )
+            }
+        },
+    };
+    let origem = payload
+        .get("origem")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let limit = payload.get("limit").and_then(|v| v.as_i64()).unwrap_or(50) as i32;
-    let offset = payload.get("offset").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        .unwrap_or_default();
+    if !["", "mcp", "painel"].contains(&origem) {
+        return erro(
+            error_core::AppError::Validation("origem inválida".into()),
+            &env,
+        );
+    }
+    let filtro = infrastructure_postgres::auditoria::audit_log::FiltroAuditoria {
+        tenant_id,
+        evento: payload
+            .get("event_type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        user_id,
+        desde,
+        ate,
+        origem: origem.to_string(),
+        limit: payload.get("limit").and_then(|v| v.as_i64()).unwrap_or(50),
+        offset: payload.get("offset").and_then(|v| v.as_i64()).unwrap_or(0),
+    };
 
-    match store
-        .query_audit_log(tenant_id, event_type, limit, offset)
-        .await
-    {
+    match store.query_audit_log(filtro.clone()).await {
         Ok((list, total_count)) => {
             // Ler o log de auditoria é, em qualquer modelo de auditoria, evento
             // auditável de primeira ordem: é o que denuncia alguém vasculhando
@@ -13229,9 +13279,13 @@ async fn handler_query_audit_log(
                     "Log de auditoria consultado".to_string(),
                     serde_json::json!({
                         "tenant_filtrado": tenant_id.map(|t| t.to_string()),
-                        "evento_filtrado": event_type_para_log(&payload),
-                        "limit": limit,
-                        "offset": offset,
+                        "evento_filtrado": (!filtro.evento.is_empty()).then_some(&filtro.evento),
+                        "usuario_filtrado": user_id,
+                        "desde": desde.map(|d| d.to_rfc3339()),
+                        "ate": ate.map(|d| d.to_rfc3339()),
+                        "origem": filtro.origem,
+                        "limit": filtro.limit,
+                        "offset": filtro.offset,
                         "retornadas": list.len(),
                     }),
                 )
@@ -13247,16 +13301,6 @@ async fn handler_query_audit_log(
         }
         Err(e) => erro(error_core::AppError::Database(e.to_string()), &env),
     }
-}
-
-/// Filtro de tipo de evento usado na consulta, para o registro do acesso.
-/// Relido do payload porque o valor original é movido para o store.
-fn event_type_para_log(payload: &serde_json::Value) -> Option<String> {
-    payload
-        .get("event_type")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
 }
 
 async fn handler_get_service_health(
@@ -17591,6 +17635,80 @@ mod tests_quota_unit {
 
         assert_eq!(resp.kind, MessageKind::Error as i32);
         assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+    }
+
+    /// "O que o agente de X fez ontem": o recorte chega inteiro à consulta e
+    /// fica no registro de quem consultou.
+    #[tokio::test]
+    async fn query_audit_log_recorta_por_usuario_periodo_e_origem() {
+        let mut store = MockOperacionalStore::new();
+        store
+            .expect_query_audit_log()
+            .withf(|f| {
+                f.tenant_id.is_none()
+                    && f.user_id == Some(9)
+                    && f.desde.map(|d| d.timestamp_millis()) == Some(1_000)
+                    && f.ate.map(|d| d.timestamp_millis()) == Some(2_000)
+                    && f.origem == "mcp"
+                    && f.evento.is_empty()
+                    && f.limit == 20
+            })
+            .times(1)
+            .returning(|_| Ok((vec![], 0)));
+        let mut audit = MockAuditPort::new();
+        audit
+            .expect_publish()
+            .withf(|_, evento, _, contexto| {
+                evento == "audit_log_consultado"
+                    && contexto["usuario_filtrado"] == 9
+                    && contexto["origem"] == "mcp"
+                    && contexto["evento_filtrado"].is_null()
+            })
+            .times(1)
+            .returning(|_, _, _, _| ());
+        let env = envelope_com_payload(
+            "QueryAuditLog",
+            serde_json::json!({
+                "tenant_id": "", "event_type": "", "limit": 20, "offset": 0,
+                "user_id": 9, "inicio_ms": 1_000, "fim_ms": 2_000, "origem": "mcp",
+            }),
+        );
+
+        let resp = handler_query_audit_log(&store, &audit, env).await;
+
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+    }
+
+    /// Cliente antigo não manda os campos novos (chegam zerados): nada filtra. E
+    /// filtro ilegível é recusado, em vez de devolver a trilha inteira.
+    #[tokio::test]
+    async fn query_audit_log_zerado_nao_filtra_e_ilegivel_e_recusado() {
+        let mut store = MockOperacionalStore::new();
+        store
+            .expect_query_audit_log()
+            .withf(|f| f.user_id.is_none() && f.desde.is_none() && f.ate.is_none())
+            .times(1)
+            .returning(|_| Ok((vec![], 0)));
+        let mut audit = MockAuditPort::new();
+        audit.expect_publish().times(1).returning(|_, _, _, _| ());
+        let consulta = |campos: serde_json::Value| envelope_com_payload("QueryAuditLog", campos);
+        let zerado = serde_json::json!({
+            "user_id": 0, "inicio_ms": 0, "fim_ms": 0, "origem": "",
+        });
+        let resp = handler_query_audit_log(&store, &audit, consulta(zerado)).await;
+        assert_eq!(resp.kind, MessageKind::Reply as i32);
+
+        for ilegivel in [
+            serde_json::json!({ "user_id": -1 }),
+            serde_json::json!({ "inicio_ms": -5 }),
+            serde_json::json!({ "fim_ms": "ontem" }),
+            serde_json::json!({ "fim_ms": i64::MAX }),
+            serde_json::json!({ "inicio_ms": 2_000, "fim_ms": 1_000 }),
+            serde_json::json!({ "origem": "qualquer" }),
+        ] {
+            let resp = handler_query_audit_log(&store, &audit, consulta(ilegivel)).await;
+            assert_eq!(resp.error.expect("erro").code, "VALIDATION_FAILED");
+        }
     }
 
     /// Helper: monta um Envelope mínimo com método e payload arbitrários, com um

@@ -9,6 +9,7 @@ import 'package:web/web.dart' as web;
 import '../../domain/model/audit_log_entry.dart';
 import '../../../tenants/domain/model/tenant.dart';
 import '../controllers/audit_controller.dart';
+import '../widgets/filtro_quem_quando.dart';
 import '../../../../shared/widgets/admin_drawer.dart';
 
 class AuditPage extends StatefulWidget {
@@ -23,6 +24,7 @@ class _AuditPageState extends State<AuditPage> {
   List<Tenant> _tenants = [];
   String? _selectedTenantId;
   String? _selectedEventType;
+  QuemQuando _quemQuando = const QuemQuando();
   bool _isExporting = false;
 
   // Paginação client-side sobre o RPC QueryAuditLog (limit/offset já suportados
@@ -85,6 +87,10 @@ class _AuditPageState extends State<AuditPage> {
       eventType: _selectedEventType,
       limit: _pageSize,
       offset: _currentOffset,
+      userId: _quemQuando.userId,
+      inicio: _quemQuando.inicio,
+      fim: _quemQuando.fim,
+      origem: _quemQuando.origem,
     );
     final state = _controller.state;
     if (mounted && state is SuccessState<List<AuditLogEntry>>) {
@@ -298,6 +304,16 @@ class _AuditPageState extends State<AuditPage> {
                     child: const Text('Filtrar'),
                   ),
                 ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+            AppCard(
+              padding: const EdgeInsets.all(16),
+              child: FiltroQuemQuando(
+                valor: _quemQuando,
+                onChanged: (v) => setState(() => _quemQuando = v),
+                onSubmitted: _applyFilters,
               ),
             ),
 

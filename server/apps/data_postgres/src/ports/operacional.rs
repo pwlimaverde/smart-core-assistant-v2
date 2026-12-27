@@ -128,10 +128,7 @@ pub trait OperacionalStore: Send + Sync {
     /// Consulta paginada do audit_log; retorna `(entradas_json, total)`.
     async fn query_audit_log(
         &self,
-        tenant_id: Option<Uuid>,
-        event_type: Option<String>,
-        limit: i32,
-        offset: i32,
+        filtro: infrastructure_postgres::auditoria::audit_log::FiltroAuditoria,
     ) -> Result<(Vec<serde_json::Value>, i64), DbError>;
 
     /// Health dos serviços de infraestrutura (Postgres + Redis), com latências.

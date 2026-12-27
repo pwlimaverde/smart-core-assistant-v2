@@ -342,3 +342,133 @@ async fn test_audit_log_user_deletion_sets_null() {
     // 4. Teardown
     tx.rollback().await.expect("Falha ao reverter transação");
 }
+
+/// "O que o agente de X fez ontem": usuário, período (fim exclusive) e origem
+/// recortam juntos, e o total acompanha o recorte, não a página.
+#[tokio::test]
+async fn consulta_do_superusuario_recorta_por_usuario_periodo_e_origem() {
+    use infrastructure_postgres::auditoria::audit_log::{consultar_auditoria, FiltroAuditoria};
+
+    let admin_pool = obter_admin_pool_teste().await;
+    let evento = format!("RECORTE_{}", Uuid::new_v4());
+    let mut usuarios = Vec::new();
+    for _ in 0..2 {
+        let nome = format!("recorte_{}", Uuid::new_v4());
+        let id: i32 = sqlx::query_scalar(
+            "INSERT INTO auth_user (username, email, is_active, is_staff, is_superuser)
+             VALUES ($1, $2, true, false, false) RETURNING id",
+        )
+        .bind(&nome)
+        .bind(format!("{nome}@teste.exemplo"))
+        .fetch_one(&admin_pool)
+        .await
+        .unwrap();
+        usuarios.push(id);
+    }
+    let dia = |d: u32, h: u32| {
+        chrono::NaiveDate::from_ymd_opt(2026, 3, d)
+            .unwrap()
+            .and_hms_opt(h, 0, 0)
+            .unwrap()
+            .and_utc()
+    };
+    let agente = "SmartCoreAssistant-MCP/get_thread (grant 00000000-0000-0000-0000-000000000000)";
+    for (rotulo, usuario, quando, user_agent) in [
+        ("agente-inicio", usuarios[0], dia(10, 0), Some(agente)),
+        ("agente-tarde", usuarios[0], dia(10, 15), Some(agente)),
+        ("pessoa", usuarios[0], dia(10, 12), Some("Mozilla/5.0")),
+        ("sem-origem", usuarios[0], dia(10, 13), None),
+        ("agente-dia-seguinte", usuarios[0], dia(11, 0), Some(agente)),
+        ("agente-de-outro", usuarios[1], dia(10, 12), Some(agente)),
+    ] {
+        let entrada = NewAuditLogEntry {
+            tenant_id: None,
+            level: "INFO".into(),
+            service: "teste".into(),
+            trace_id: None,
+            event: evento.clone(),
+            message: rotulo.into(),
+            context: serde_json::json!({}),
+            user_id: Some(usuario),
+            ip_address: None,
+            user_agent: user_agent.map(str::to_string),
+            timestamp: Some(quando),
+        };
+        inserir_audit_log_global(&admin_pool, &entrada)
+            .await
+            .unwrap();
+    }
+
+    let ontem_do_agente = FiltroAuditoria {
+        evento: evento.clone(),
+        user_id: Some(usuarios[0]),
+        desde: Some(dia(10, 0)),
+        ate: Some(dia(11, 0)),
+        origem: "mcp".into(),
+        limit: 50,
+        ..Default::default()
+    };
+    let casos = [
+        (
+            ontem_do_agente.clone(),
+            vec!["agente-tarde", "agente-inicio"],
+            2,
+        ),
+        (
+            FiltroAuditoria {
+                origem: "painel".into(),
+                ..ontem_do_agente.clone()
+            },
+            vec!["sem-origem", "pessoa"],
+            2,
+        ),
+        (
+            FiltroAuditoria {
+                limit: 1,
+                offset: 1,
+                ..ontem_do_agente.clone()
+            },
+            vec!["agente-inicio"],
+            2,
+        ),
+        (
+            FiltroAuditoria {
+                tenant_id: Some(Uuid::new_v4()),
+                ..ontem_do_agente.clone()
+            },
+            vec![],
+            0,
+        ),
+    ];
+    let mut resultados = Vec::new();
+    for (filtro, ..) in &casos {
+        resultados.push(consultar_auditoria(&admin_pool, filtro).await.unwrap());
+    }
+    let sem_recorte = FiltroAuditoria {
+        evento: evento.clone(),
+        limit: 50,
+        ..Default::default()
+    };
+    let (_, todos) = consultar_auditoria(&admin_pool, &sem_recorte)
+        .await
+        .unwrap();
+
+    // Limpa antes de conferir: aqui não há transação para desfazer.
+    sqlx::query("DELETE FROM audit_log WHERE event = $1")
+        .bind(&evento)
+        .execute(&admin_pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM auth_user WHERE id = ANY($1)")
+        .bind(&usuarios)
+        .execute(&admin_pool)
+        .await
+        .unwrap();
+
+    assert_eq!(todos, 6);
+    for ((filtro, esperadas, total), (linhas, contadas)) in casos.iter().zip(&resultados) {
+        let lidas: Vec<&str> = linhas.iter().map(|l| l.message.as_str()).collect();
+        assert_eq!(&lidas, esperadas, "{filtro:?}");
+        assert_eq!(contadas, total, "{filtro:?}");
+    }
+}

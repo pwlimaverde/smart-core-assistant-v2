@@ -753,11 +753,15 @@ void main() {
           datasource: QueryAuditLogDatasource(client: client),
         ),
       )(
-        const QueryAuditLogParameters(
+        QueryAuditLogParameters(
           tenantId: 't9',
           eventType: 'login.falhou',
           limit: 25,
           offset: 50,
+          userId: 12,
+          inicio: DateTime(2026, 2, 28),
+          fim: DateTime(2026, 3, 1),
+          origem: 'mcp',
         ),
       );
 
@@ -768,6 +772,10 @@ void main() {
       expect(enviado.eventType, 'login.falhou');
       expect(enviado.limit, 25);
       expect(enviado.offset, 50);
+      expect(enviado.userId, 12);
+      expect(enviado.inicioMs, ms(DateTime(2026, 2, 28)));
+      expect(enviado.fimMs, ms(DateTime(2026, 3, 1)));
+      expect(enviado.origem, 'mcp');
     });
 
     blocTest<AuditController, ViewState<List<AuditLogEntry>>>(

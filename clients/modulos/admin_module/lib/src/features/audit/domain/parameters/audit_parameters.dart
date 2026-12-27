@@ -11,10 +11,24 @@ final class QueryAuditLogParameters extends Parameters {
   final int? limit;
   final int? offset;
 
+  /// Quem agiu; nulo = todos.
+  final int? userId;
+
+  /// Período: do início, inclusive, ao fim, exclusive. Nulo = sem limite.
+  final DateTime? inicio;
+  final DateTime? fim;
+
+  /// `mcp` = só os agentes, `painel` = só as pessoas; nulo = tudo.
+  final String? origem;
+
   const QueryAuditLogParameters({
     this.tenantId,
     this.eventType,
     this.limit,
     this.offset,
+    this.userId,
+    this.inicio,
+    this.fim,
+    this.origem,
   });
 }
