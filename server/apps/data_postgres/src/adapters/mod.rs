@@ -17,6 +17,9 @@ pub mod uniao;
 pub mod vouchers;
 pub mod whatsapp;
 
+#[cfg(test)]
+mod testes_rls;
+
 pub use atendimento::PgAtendimentoStore;
 pub use audit::RedisAuditPort;
 pub use auth::PgAuthStore;

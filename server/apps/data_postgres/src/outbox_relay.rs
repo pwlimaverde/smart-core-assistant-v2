@@ -202,8 +202,13 @@ pub struct OutboxRelay {
 
 impl OutboxRelay {
     /// Cria uma nova instância do OutboxRelay.
-    pub fn new(pool: PgPool, redis_conn: ConnectionManager) -> Self {
-        let store = PgOutboxStore::new(pool.clone(), redis_conn);
+    ///
+    /// `pool` só escuta o canal (prende uma conexão). `pool_global` lê e marca a
+    /// fila, que é de todos os tenants: a `outbox` tem RLS com `FORCE`, e com a
+    /// role de runtime a drenagem veria zero linhas, sem erro nenhum — nenhuma
+    /// mensagem chegaria ao barramento.
+    pub fn new(pool: PgPool, pool_global: PgPool, redis_conn: ConnectionManager) -> Self {
+        let store = PgOutboxStore::new(pool_global, redis_conn);
         Self {
             pool,
             store,
