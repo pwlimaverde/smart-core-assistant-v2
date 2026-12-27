@@ -82,6 +82,11 @@ e `{dev,prod}.vars` (portas, redes de telemetria, retenção de backup, MinIO s�
 
 Se o smoke reprovar, o `deploy.sh` volta sozinho para o `previous` e o job fica
 vermelho; a tag beta **não** é criada. Correção: `git revert` na `dev` (nunca force-push).
+Exceção (dev e prod): se a release reprovada **já migrou o banco**, o `deploy.sh` não volta,
+porque a imagem anterior não sobe nele (§6). Ele para, lista as migrações, mostra o dump
+pré-deploy e deixa os containers novos como estão; `current` segue na versão anterior e o
+marcador sai como `status=recusado-migracao`. Aí não reverta a migração: corrija para frente
+ou restaure (§8).
 
 Mudança só de compose/scripts (`docker/stack`, `docker/backup`, `docker/init-scripts`,
 `infra/deploy`, `VERSION`) gera nova beta **sem rebuild**: as imagens são promovidas
@@ -173,10 +178,15 @@ ls -t /opt/smartcore/prod/backups-deploy/ | head
 cd /opt/smartcore/prod/releases/current
 docker compose -p smart-core-v2-prod --project-directory . -f docker-compose.base.yml -f prod.override.yml \
   --env-file .env --env-file prod.vars --env-file images.env stop data_postgres worker runtime_api control_plane
-docker compose ... exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' \
+# DESTRUTIVO: apaga o schema atual. Sem isto, sobram as tabelas criadas pela migração nova.
+docker compose ... exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"'
+docker compose ... exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' \
   < /opt/smartcore/prod/backups-deploy/<arquivo>.dump
-docker compose ... up -d
+docker compose ... up -d --remove-orphans
 ```
+Depois de um deploy reprovado com migração, `current` já é a versão anterior: o `up -d` acima
+a sobe no banco restaurado. Nos demais casos, use o rollback (§6) depois de restaurar.
 (Script `infra/restore-postgres.sh` cobre o caso geral.)
 
 ## 9. Segredos

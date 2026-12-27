@@ -39,27 +39,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-rc\.[0-9]+$ ]] || { echo "::error::tag '$TAG' não é vX.Y.Z-rc.N"; exit 1; }
-          final="${BASH_REMATCH[1]}"
-          if git rev-parse -q --verify "refs/tags/v$final" >/dev/null; then
-            echo "::error::v$final já foi lançada — RC de versão publicada não faz sentido"; exit 1
-          fi
-          git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/dev:refs/remotes/origin/dev'
-          beta=$(git tag --points-at "$SHA" -l 'v*-beta.*' | sort -V | tail -n1)
-          if [ -n "$beta" ] && git merge-base --is-ancestor "$SHA" origin/dev; then
-            echo "ok  commit implantado na dev como $beta"
-          elif git merge-base --is-ancestor "$SHA" origin/main; then
-            beta=""; echo "ok  commit pertence à main (hotfix)"
-          else
-            echo "::error::$SHA não tem tag beta na dev nem está na main — RC recusado."; exit 1
-          fi
-          {
-            echo "versao=${TAG#v}"
-            echo "final=$final"
-            echo "beta=${beta#v}"
-          } >> "$GITHUB_OUTPUT"
+        run: infra/deploy/gate-origem.sh rc
 
   verifica-ci:
     name: Exige CI verde no commit
