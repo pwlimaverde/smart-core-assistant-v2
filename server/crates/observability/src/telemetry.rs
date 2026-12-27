@@ -9,7 +9,7 @@ use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, Env
 /// Deve ser chamado no início de cada binário (gateway, worker, runtime_api, control_plane).
 pub fn init_telemetry(
     service_name: &str,
-    env: &str,
+    ambiente_padrao: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Camada fmt para imprimir logs estruturados em JSON no stdout
     let json_layer = fmt::layer()
@@ -22,6 +22,12 @@ pub fn init_telemetry(
     // Filtro de nível por RUST_LOG ou padrão info
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
+    let ambiente = ambiente_de_execucao(
+        std::env::var("SMARTCORE_ENV").ok().as_deref(),
+        std::env::var("OTEL_SERVICE_NAMESPACE").ok().as_deref(),
+        ambiente_padrao,
+    );
+
     // Verifica se a telemetria do SDK do OpenTelemetry foi desativada via variavel de ambiente
     let otel_disabled = std::env::var("OTEL_SDK_DISABLED")
         .map(|v| v.to_lowercase() == "true")
@@ -33,7 +39,7 @@ pub fn init_telemetry(
 
         tracing::info!(
             service = service_name,
-            environment = env,
+            environment = %ambiente,
             "Telemetria inicializada no modo local (apenas stdout JSON, OTel desativado)."
         );
         return Ok(());
@@ -46,31 +52,13 @@ pub fn init_telemetry(
     let otlp_endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
         .unwrap_or_else(|_| "http://localhost:4317".into());
 
-    // Namespace do serviço dentro da stack de observabilidade COMPARTILHADA
-    // entre dev e prod (ver docker/{dev,prod}/.env.example: OTEL_SERVICE_NAMESPACE
-    // já vem setado como "smart-core-v2-dev"/"smart-core-v2-prod" nos dois
-    // ambientes) — mas nunca era lido aqui. Resultado prático hoje: todos os 9
-    // binários chamam init_telemetry(..., "production") com a string LITERAL
-    // hardcoded (não reflete o ambiente real de execução), então
-    // deployment.environment sempre sai "production" em Tempo/Prometheus,
-    // mesmo rodando via docker/dev/compose.yml. Quando o prod subir, as duas
-    // stacks ficariam misturadas sob o mesmo valor, sem filtro possível.
+    // Namespace do serviço na stack de observabilidade, que dev e prod dividem.
     let namespace = std::env::var("OTEL_SERVICE_NAMESPACE").ok();
-    let deployment_environment = namespace
-        .as_deref()
-        .map(|ns| {
-            if ns.contains("dev") {
-                "development"
-            } else {
-                "production"
-            }
-        })
-        .unwrap_or(env);
 
     // Resource com metadados do serviço
     let mut resource_attrs = vec![
         KeyValue::new("service.name", service_name.to_string()),
-        KeyValue::new("deployment.environment", deployment_environment.to_string()),
+        KeyValue::new("deployment.environment", ambiente.clone()),
     ];
     if let Some(ns) = namespace {
         resource_attrs.push(KeyValue::new("service.namespace", ns));
@@ -109,11 +97,31 @@ pub fn init_telemetry(
 
     tracing::info!(
         service = service_name,
-        environment = env,
+        environment = %ambiente,
         "Telemetria inicializada com sucesso (stdout JSON + OTLP gRPC)."
     );
 
     Ok(())
+}
+
+/// O ambiente que marca logs, traces e métricas: `SMARTCORE_ENV`; sem ela, o que o
+/// namespace da telemetria indica; sem os dois, o padrão de quem chama. Os nomes
+/// são os que os painéis já usam (`development` e `production`).
+fn ambiente_de_execucao(
+    smartcore_env: Option<&str>,
+    namespace: Option<&str>,
+    padrao: &str,
+) -> String {
+    match smartcore_env.map(str::trim).filter(|v| !v.is_empty()) {
+        Some("dev") => "development".into(),
+        Some("prod") => "production".into(),
+        Some(outro) => outro.into(),
+        None => match namespace {
+            Some(ns) if ns.contains("dev") => "development".into(),
+            Some(_) => "production".into(),
+            None => padrao.into(),
+        },
+    }
 }
 
 /// Inicializa o pipeline de MÉTRICAS via OTLP/gRPC, reaproveitando o mesmo endpoint e
@@ -143,4 +151,23 @@ pub fn shutdown_telemetry() {
     tracing::info!("Encerrando telemetria — flushing spans e métricas pendentes...");
     global::shutdown_tracer_provider();
     // Em opentelemetry v0.24, não há global::shutdown_meter_provider()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ambiente_de_execucao;
+
+    #[test]
+    fn ambiente_vem_da_variavel_depois_do_namespace_e_por_fim_do_padrao() {
+        for (env, ns, esperado) in [
+            (Some("dev"), Some("smart-core-v2-prod"), "development"),
+            (Some("prod"), None, "production"),
+            (Some("homologacao"), None, "homologacao"),
+            (Some(" "), Some("smartcore-dev"), "development"),
+            (None, Some("smart-core-v2-prod"), "production"),
+            (None, None, "local"),
+        ] {
+            assert_eq!(ambiente_de_execucao(env, ns, "local"), esperado);
+        }
+    }
 }
