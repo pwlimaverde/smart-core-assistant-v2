@@ -1,5 +1,5 @@
 ---
-description: "Etapa final de qualquer planejamento. Normaliza a origem do plano (conversa, doc_dev ou .context/plans) em um diretório próprio dentro de .context/plans/{feature}/, levanta libs internas e serviços externos, coleta documentação atual (PRIMEIRO con…"
+description: "Etapa final de qualquer planejamento: normaliza a origem do plano em .context/plans/{feature}/, levanta libs e serviços externos, reúne documentação atual (primeiro doc_dev/libs, depois Context7 ou web) em info_aux, reestrutura o plano completo, c…"
 disable-model-invocation: true
 argument-hint: [detalhes opcionais]
 ---
