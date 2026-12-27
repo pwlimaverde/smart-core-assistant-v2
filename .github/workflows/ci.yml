@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    # PR do Dependabot já roda pelo gatilho `pull_request`.
+    branches: ['**', '!dependabot/**']
   pull_request:
     branches: [main, dev]
 
@@ -14,6 +15,10 @@ jobs:
   rust:
     name: Rust — lint e testes
     runs-on: ubuntu-latest
+    env:
+      # Só linha e arquivo no debuginfo: a pilha de um teste que quebra continua
+      # legível, e o `target` (o que pesa no cache) encolhe.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
     # Infra de teste: Postgres (com pgvector) e Redis sobem como service containers
     # nas portas que os testes esperam (5434 e 6379/6380). Não há ambiente local
@@ -50,7 +55,7 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Mesma versão de server/rust-toolchain.toml (trocar nos dois).
       - name: Instala toolchain Rust fixa
@@ -213,7 +218,7 @@ jobs:
 
       - name: Publica lcov Rust como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rust-lcov
           path: server/coverage/rust-lcov.info
@@ -245,15 +250,21 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.101.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
+      - uses: actions/checkout@v7
+      # Binário pronto do RustSec, por versão e hash: compilar levava minutos e
+      # ocupava 91 MB de cache por branch.
       - name: Instala cargo-audit
-        run: cargo install cargo-audit --locked
+        env:
+          VERSAO: 0.23.0
+          SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+        run: |
+          set -euo pipefail
+          nome="cargo-audit-x86_64-unknown-linux-gnu-v$VERSAO"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$nome.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSAO/$nome.tgz"
+          echo "$SHA256  $RUNNER_TEMP/$nome.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$nome.tgz" -C "$RUNNER_TEMP"
+          install -m 755 "$RUNNER_TEMP/$nome/cargo-audit" "$HOME/.cargo/bin/cargo-audit"
       - name: cargo audit
         working-directory: server
         run: cargo audit
@@ -265,7 +276,7 @@ jobs:
     name: ia_engine — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -308,7 +319,7 @@ jobs:
 
       - name: Publica cobertura ia_engine como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ia-engine-coverage
           path: ia_engine/coverage.xml
@@ -320,7 +331,7 @@ jobs:
     name: ia_engine_jev — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -352,7 +363,7 @@ jobs:
 
       - name: Publica cobertura ia_engine_jev como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ia-engine-jev-coverage
           path: ia_engine_jev/coverage.xml
@@ -364,7 +375,7 @@ jobs:
     name: mcp_server — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -400,7 +411,7 @@ jobs:
 
       - name: Publica cobertura mcp_server como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mcp-server-coverage
           path: mcp_server/coverage.xml
@@ -416,7 +427,7 @@ jobs:
       run:
         working-directory: smart-agent-config
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Testes dos ganchos (unittest)
         run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
       - name: Testes do vigia dos serviços do VPS (unittest)
@@ -434,7 +445,7 @@ jobs:
     name: Infra — compose, scripts, workflows e borda
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: compose config (dev e prod) com env de exemplo
         run: |
           set -euo pipefail
@@ -504,7 +515,7 @@ jobs:
       # versão é decisão explícita. Os `cp -r` de deploy-infra.sh e bundle.sh já
       # viraram `cp -R` (fix/shellcheck-infra), então a troca não reprova mais por isso.
       - name: shellcheck (infra/deploy)
-        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh docker/backup/enviar_remoto.sh
+        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh infra/ci/*.sh docker/backup/enviar_remoto.sh
       # Cópia dos dumps para fora da VM: desligada por padrão, sem segredo no log,
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
@@ -523,6 +534,25 @@ jobs:
           docker run --rm -v "$PWD/docker/edge/Caddyfile":/etc/caddy/Caddyfile:ro caddy:2-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
+  # Cada branch grava o próprio cache do Rust; sem limpeza, o repositório passa dos
+  # 10 GB e o GitHub descarta o que ainda serve. Ver infra/ci/limpa-cache.sh.
+  limpa_cache:
+    name: Cache — limpa o de branches mescladas
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Apaga caches sem leitor
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infra/ci/limpa-cache.sh
+
   # Detecta se o app Flutter já existe.
   # hashFiles() NÃO funciona em if de nível de job (avaliado antes do checkout),
   # por isso a detecção roda num job próprio com checkout e expõe um output.
@@ -532,7 +562,7 @@ jobs:
     outputs:
       flutter: ${{ steps.check.outputs.flutter }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: check
         run: |
           if [ -f clients/pubspec.yaml ]; then
@@ -547,7 +577,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.flutter == 'true'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -622,7 +652,7 @@ jobs:
 
       - name: Publica lcov Flutter como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flutter-lcov
           path: coverage/flutter-lcov.info
