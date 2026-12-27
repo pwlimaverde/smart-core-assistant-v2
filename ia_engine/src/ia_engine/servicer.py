@@ -154,6 +154,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 language=request.language,
                 transcription_provider=config.spec_transcription(),
                 resumo_provider=config.spec_llm(),
+                prompts=dict(config.prompts),
             )
         )
         match result:

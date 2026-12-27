@@ -12,6 +12,7 @@ Referências externas: `.context/plans/sugestao-de-escrita/info_aux_sugestao-de-
 
 > **Estado em 2026-12-22:** F1 a F7 implementadas na `dev` (beta do servidor `v0.2.5-beta.59`; Windows `win-v0.2.5-beta.5`). O recurso está bloqueado em todas as empresas.
 > **Falta da F8: medir a IA.** O provedor da dev recusou as 30 chamadas (HTTP 429). Nenhuma sugestão foi gerada, então latência, qualidade e preservação de números pelo modelo **não foram medidas**. Uma nova tentativa 40 minutos depois também foi recusada. **Motivo confirmado:** a chave da dev é da cota gratuita do Gemini, com 20 chamadas por dia por modelo (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`). A leitura de mídia da dev usa a mesma chave e também é recusada desde as 18h UTC. A medição pede 30 chamadas: só cabe com cobrança ativa, que também é a condição da seção 7 para ligar o recurso. **Não ligar para nenhuma empresa antes da medição.**
+> **Atualização de 27/12/2026:** a chave do Google da dev passou a ter cobrança e a cota gratuita não vale mais para ela; o texto padrão da dev é a Maritaca. A medição segue pendente (B2).
 > Para medir, com a cota de volta (para na primeira recusa; use uma empresa da dev):
 > `docker exec -i smart-core-v2-dev-ia_engine-1 python - 127.0.0.1:50060 <tenant_id> < smart-agent-config/.context/plans/sugestao-de-escrita/medir_sugestao.py`
 > **Diferença do plano:** na F7 o canal `smartcore/ortografia` é chamado direto pelo `operacional_module`, como o canal da janela já era. As pontes `lib/platform/corretor_ortografico_{native,web}.dart` não foram necessárias.
@@ -354,7 +355,7 @@ Usar o histórico da conversa; sugerir a resposta pronta; escolher tom; traduç�
 ## 12. O que não foi verificado
 
 - Latência e qualidade do Gemini nesta tarefa: a medição foi tentada e recusada pelo provedor (429).
-- ~~Se a `GOOGLE_API_KEY` da dev é de projeto com cobrança.~~ Verificado em 2026-12-22: **não é**; a recusa traz a cota `FreeTier`. Existe outra configuração, `GOOGLE_API_KEY_FREE`, que o código não usa.
+- ~~Se a `GOOGLE_API_KEY` da dev é de projeto com cobrança.~~ Verificado em 2026-12-22: não era (a recusa trazia a cota `FreeTier`). Resolvido em 27/12/2026 (item A3): a conta tem cobrança. Existe outra configuração, `GOOGLE_API_KEY_FREE`, que o código não usa.
 - Preço do `gpt-4o-mini`, configurado na prod: não consultado.
 - Aceitação de `max_retries`, `timeout` e parâmetros de raciocínio na versão travada do projeto: conferido na documentação, não executado. Os testes da F2 confirmam.
 - Exigência jurídica específica da ANPD para provedores de IA: não achei fonte que trate do caso.

@@ -235,3 +235,48 @@ async def test_modelo_de_resumo_invalido_nao_perde_a_transcricao(
     )
     assert resultado.transcricao == "conteúdo transcrito"
     assert resultado.resumo == "conteúdo transcrito"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("prompts", "esperado"),
+    [
+        ({"PROMPT_TRANSCRIBE_RESUMO": "Liste só os pedidos."}, "Liste só os pedidos."),
+        ({"PROMPT_TRANSCRIBE_RESUMO": "  "}, "Resuma em português"),
+        ({}, "Resuma em português"),
+    ],
+)
+async def test_resumo_usa_o_prompt_da_empresa(
+    monkeypatch: pytest.MonkeyPatch, prompts: dict[str, str], esperado: str
+):
+    async def _fake_download(_url: str, **_kwargs: Any) -> bytes:
+        return b"audio-bytes"
+
+    monkeypatch.setattr(
+        "ia_engine.features.transcribe.datasources.transcribe_datasource"
+        ".download_media",
+        _fake_download,
+    )
+    recebidos: list[str] = []
+
+    class _Modelo:
+        async def ainvoke(self, prompt: str) -> Any:
+            recebidos.append(prompt)
+            return "resumo"
+
+    datasource = TranscribeDataSource(
+        transcriber_factory=lambda _spec: _FakeTranscriberComTexto(),
+        chat_model_factory=lambda _spec: _Modelo(),
+    )
+    resultado = await datasource(
+        TranscribeParameters(
+            url="https://r2.example/audio.ogg",
+            mimetype="audio/ogg",
+            language="pt",
+            transcription_provider=SPEC,
+            resumo_provider=SPEC,
+            prompts=prompts,
+        )
+    )
+    assert recebidos[0].startswith(esperado)
+    assert f"<transcricao>\n{resultado.transcricao}\n</transcricao>" in recebidos[0]
