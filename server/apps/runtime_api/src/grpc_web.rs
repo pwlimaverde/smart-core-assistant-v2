@@ -2513,7 +2513,8 @@ impl AdminFacade {
     /// para conter disparo em massa, não para ser mais um ponto de falha entre
     /// o operador e o cliente — e um tenant que não consegue abrir conversa
     /// nenhuma porque o cache caiu é um problema maior do que o que se está
-    /// prevenindo.
+    /// prevenindo. O teto que não falha aberto é o do `data_postgres`, que conta
+    /// no próprio banco e recusa se não conseguir contar.
     async fn conferir_teto_de_atendimento_ativo(
         &self,
         tenant_id: &Uuid,
