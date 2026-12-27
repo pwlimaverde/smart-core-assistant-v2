@@ -164,3 +164,47 @@ def test_fabrica_prende_o_contador_ao_modelo():
     chat = build_chat_model(GEMINI)
     assert isinstance(chat.callbacks, list)
     assert isinstance(chat.callbacks[0], ContadorDeFalhas)
+
+
+# --------------------------------------- outro modelo da mesma conta (visão)
+class _Falha(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__("x")
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+@pytest.mark.parametrize("estruturado", [True, False])
+async def test_conta_recusada_nao_gasta_a_reserva_do_mesmo_provedor(
+    status: int, estruturado: bool
+):
+    reserva = _chat(texto="reserva")
+    par = _par(_chat(erro=_Falha(status)), reserva)
+    par.nome_principal = par.nome_reserva = "google_genai"
+    alvo: Any = par.with_structured_output(dict) if estruturado else par
+    with pytest.raises(_Falha):
+        await alvo.ainvoke("oi")
+    assert reserva.chamadas == 0
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_modelo_fora_do_ar_usa_outro_modelo_da_mesma_conta(status: int):
+    par = _par(_chat(erro=_Falha(status)), _chat(texto="reserva"))
+    par.nome_principal = par.nome_reserva = "google_genai"
+    saida = await par.with_structured_output(dict).ainvoke("oi")
+    assert saida == {"texto": "reserva"}
+
+
+async def test_sem_credito_no_principal_usa_a_reserva_de_outra_conta():
+    par = _par(_chat(erro=_Falha(402)), _chat(texto="reserva"))
+    assert (await par.ainvoke("oi")).content == "reserva"
+
+
+def test_prazo_da_especificacao_chega_a_reserva():
+    chat = build_chat_model(
+        replace(
+            GEMINI, reserva=replace(GEMINI, model="gemini-3.5-flash-lite"), prazo_s=25.0
+        )
+    )
+    assert isinstance(chat, ChatComReserva)
+    assert chat.prazo_s == 25.0

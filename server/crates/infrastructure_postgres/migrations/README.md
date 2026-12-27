@@ -100,3 +100,6 @@ funciona (o sqlx recusa subir); prefira corrigir com uma versão nova.
 A **0077** guarda a fila da reanálise de mídia (`midia_analise_*` em
 `oraculo_mensagem`). As colunas só somam; para desligar, use
 `SMARTCORE_MIDIA_REANALISE=false` no worker.
+
+A **0079** cadastra a reserva da visão (`VISION_RESERVA_*`) e da transcrição
+(`TRANSCRICAO_RESERVA_*`), as duas no Google. Para desligar, deixe o valor vazio.

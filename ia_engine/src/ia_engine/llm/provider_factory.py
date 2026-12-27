@@ -15,7 +15,7 @@ from loguru import logger
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.llm.errors import ProviderConfigException
 from ia_engine.llm.observador import ContadorDeFalhas
-from ia_engine.llm.reserva import ChatComReserva
+from ia_engine.llm.reserva import PRAZO_DO_PRINCIPAL_S, ChatComReserva
 from ia_engine.telemetry import contar_reserva_llm
 
 if TYPE_CHECKING:
@@ -138,6 +138,7 @@ def _com_reserva(spec: LlmProviderSpec, reserva: LlmProviderSpec) -> BaseChatMod
         reserva=segundo,
         nome_principal=spec.provider,
         nome_reserva=reserva.provider,
+        prazo_s=spec.prazo_s or PRAZO_DO_PRINCIPAL_S,
     )
 
 

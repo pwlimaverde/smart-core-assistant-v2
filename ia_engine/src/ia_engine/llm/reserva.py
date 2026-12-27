@@ -20,7 +20,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from loguru import logger
 
-from ia_engine.llm.falha_provedor import status_http
+from ia_engine.llm.falha_provedor import motivo_da_falha, status_http
 from ia_engine.telemetry import contar_falha_provedor, contar_reserva_llm
 
 # O worker espera 8 s pela resposta inteira: o principal precisa desistir com
@@ -29,7 +29,7 @@ PRAZO_DO_PRINCIPAL_S = 4.0
 
 
 class ChatComReserva(BaseChatModel):
-    """Chama `principal`; em qualquer falha dele, `reserva`."""
+    """Chama `principal`; se falhar, `reserva` (ver `_mesma_conta_recusada`)."""
 
     principal: BaseChatModel
     reserva: BaseChatModel
@@ -62,6 +62,8 @@ class ChatComReserva(BaseChatModel):
             async with prazo:
                 mensagem = await self.principal.ainvoke(messages, stop=stop, **kwargs)
         except Exception as exc:  # noqa: BLE001 — a reserva responde
+            if self._mesma_conta_recusada(exc):
+                raise
             self._avisar(exc, estourou=prazo.expired())
             mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=mensagem)])
@@ -84,10 +86,20 @@ class ChatComReserva(BaseChatModel):
                 async with prazo:
                     return await principal.ainvoke(entrada)
             except Exception as exc:  # noqa: BLE001 — a reserva responde
+                if self._mesma_conta_recusada(exc):
+                    raise
                 self._avisar(exc, estourou=prazo.expired())
                 return await reserva.ainvoke(entrada)
 
         return RunnableLambda(chamar)
+
+    def _mesma_conta_recusada(self, exc: Exception) -> bool:
+        """Sem crédito ou com a chave recusada, outro modelo da mesma conta
+        falharia igual."""
+        return self.nome_principal == self.nome_reserva and motivo_da_falha(exc) in (
+            "sem_credito",
+            "credencial",
+        )
 
     def _avisar(self, exc: Exception, *, estourou: bool) -> None:
         # Só o tipo e o status: a mensagem do provedor pode citar a conversa.

@@ -335,6 +335,22 @@ pub async fn resolve_runtime_config(
         ),
         llm_reserva_class: core.get("LLM_RESERVA_CLASS").cloned().unwrap_or_default(),
         llm_reserva_model: core.get("LLM_RESERVA_MODEL").cloned().unwrap_or_default(),
+        vision_reserva_provider: core
+            .get("VISION_RESERVA_PROVIDER")
+            .cloned()
+            .unwrap_or_default(),
+        vision_reserva_model: core
+            .get("VISION_RESERVA_MODEL")
+            .cloned()
+            .unwrap_or_default(),
+        transcricao_reserva_provider: core
+            .get("TRANSCRICAO_RESERVA_PROVIDER")
+            .cloned()
+            .unwrap_or_default(),
+        transcricao_reserva_model: core
+            .get("TRANSCRICAO_RESERVA_MODEL")
+            .cloned()
+            .unwrap_or_default(),
         prompts,
         // Só o global: a chave do Jev é da plataforma. Ler o JSONB do tenant
         // aqui deixaria um tenant usar outra conta TypeSafe.
