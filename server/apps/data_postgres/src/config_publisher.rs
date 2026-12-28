@@ -77,6 +77,10 @@ pub struct RuntimeConfigDto {
     /// Reserva do texto (vazias = sem reserva). Lidas pelos motores de IA.
     pub llm_reserva_class: String,
     pub llm_reserva_model: String,
+    pub vision_reserva_provider: String,
+    pub vision_reserva_model: String,
+    pub transcricao_reserva_provider: String,
+    pub transcricao_reserva_model: String,
     /// Prompts de sistema resolvidos pela mesma cascata (tenant > global).
     /// Chave ausente => o `ia_engine` usa o default versionado no código dele.
     pub prompts: HashMap<String, String>,
@@ -134,6 +138,10 @@ impl From<&RuntimeConfig> for RuntimeConfigDto {
             maritaca_api_key: cfg.maritaca_api_key.expose_secret().to_string(),
             llm_reserva_class: cfg.llm_reserva_class.clone(),
             llm_reserva_model: cfg.llm_reserva_model.clone(),
+            vision_reserva_provider: cfg.vision_reserva_provider.clone(),
+            vision_reserva_model: cfg.vision_reserva_model.clone(),
+            transcricao_reserva_provider: cfg.transcricao_reserva_provider.clone(),
+            transcricao_reserva_model: cfg.transcricao_reserva_model.clone(),
             prompts: cfg.prompts.clone(),
             typesafe_api_key: cfg.typesafe_api_key.expose_secret().to_string(),
             jev_modelo: cfg.jev_modelo.clone(),
