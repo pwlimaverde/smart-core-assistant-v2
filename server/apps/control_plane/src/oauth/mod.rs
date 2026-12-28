@@ -876,18 +876,10 @@ async fn token_por_refresh(estado: OauthState, form: TokenForm) -> Response {
     // conhecemos o tenant antes de ler o grant, a consulta usa o tenant nulo e
     // o handler do lado de lá aceita a busca por id: é rota interna, e o
     // `grant_id` é imprevisível.
-    let resposta = match chamar_pg(
-        &estado.pg,
-        "GetMcpGrantComSegredo",
-        Uuid::nil(),
-        0,
-        &[],
-        serde_json::json!({ "grant_id": grant_id.to_string() }),
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(_) => {
+    let resposta = match grant_com_segredo(&estado, Uuid::nil(), 0, grant_id).await {
+        Ok(Some(v)) => v,
+        Err(()) => return erro_token_indisponivel(),
+        Ok(None) => {
             return erro_token(
                 StatusCode::BAD_REQUEST,
                 "invalid_grant",
@@ -1151,17 +1143,10 @@ async fn token_exchange(
 
     // O grant precisa continuar vivo: revogar no painel corta o acesso na
     // próxima troca, e não só quando o access token expira.
-    let grant_ok = chamar_pg(
-        &estado.pg,
-        "GetMcpGrantComSegredo",
-        tenant_id,
-        user_id,
-        &[],
-        serde_json::json!({ "grant_id": grant_id.to_string() }),
-    )
-    .await
-    .is_ok();
-    if !grant_ok {
+    let Ok(grant) = grant_com_segredo(&estado, tenant_id, user_id, grant_id).await else {
+        return erro_token_indisponivel();
+    };
+    if grant.is_none() {
         // Token válido de um consentimento revogado: o aplicativo continua
         // tentando depois que o dono o desconectou.
         auditar_recusa_da_troca(
@@ -1280,6 +1265,44 @@ fn novo_traceparent() -> String {
         Uuid::now_v7().simple(),
         &Uuid::now_v7().simple().to_string()[..16]
     )
+}
+
+/// O consentimento e o hash do refresh guardado.
+///
+/// `Ok(None)` é recusa (não existe ou foi revogado); `Err` é falha passageira.
+/// Um banco fora do ar saía como `invalid_grant`, e o aplicativo descartava uma
+/// autorização que continuava válida.
+async fn grant_com_segredo(
+    estado: &OauthState,
+    tenant_id: Uuid,
+    user_id: i32,
+    grant_id: Uuid,
+) -> Result<Option<serde_json::Value>, ()> {
+    let req = envelope_pg(
+        "GetMcpGrantComSegredo",
+        tenant_id,
+        user_id,
+        &[],
+        &serde_json::json!({ "grant_id": grant_id.to_string() }),
+    );
+    let resp = estado
+        .pg
+        .call(req, Duration::from_secs(5))
+        .await
+        .map_err(|e| tracing::error!(%grant_id, erro = %e, "não li o consentimento MCP"))?;
+    if resp.kind == MessageKind::Error as i32 {
+        let erro = resp.error.unwrap_or_default();
+        return match error_core::AppError::from_envelope(&erro) {
+            error_core::AppError::Validation(_) => Ok(None),
+            outro => {
+                tracing::error!(%grant_id, erro = %outro, "não li o consentimento MCP");
+                Err(())
+            }
+        };
+    }
+    serde_json::from_slice(&resp.payload)
+        .map(Some)
+        .map_err(|e| tracing::error!(%grant_id, erro = %e, "consentimento MCP ilegível"))
 }
 
 /// Chamada RPC ao `data_postgres` com o envelope de identidade preenchido.
@@ -1412,6 +1435,9 @@ async fn escopos_atuais_do_usuario(
     );
     Ok(Some(escopos))
 }
+
+#[cfg(test)]
+mod testes_fluxo;
 
 #[cfg(test)]
 mod tests {
