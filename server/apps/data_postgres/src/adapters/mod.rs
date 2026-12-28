@@ -18,6 +18,8 @@ pub mod vouchers;
 pub mod whatsapp;
 
 #[cfg(test)]
+mod testes_atendimento;
+#[cfg(test)]
 mod testes_rls;
 
 pub use atendimento::PgAtendimentoStore;
