@@ -23,9 +23,10 @@ from loguru import logger
 from ia_engine_jev.llm.falha_provedor import status_http
 from ia_engine_jev.telemetry import contar_reserva_llm
 
-# O worker espera 8 s pela resposta inteira: o principal precisa desistir com
-# tempo de a reserva responder.
+# Os dois juntos cabem no prazo de cada função de texto no servidor Rust
+# (`ia_client/src/resilient.rs`): o principal desiste com tempo de a reserva responder.
 PRAZO_DO_PRINCIPAL_S = 4.0
+PRAZO_DA_RESERVA_S = 5.0
 
 
 class ChatComReserva(BaseChatModel):
@@ -36,6 +37,7 @@ class ChatComReserva(BaseChatModel):
     nome_principal: str
     nome_reserva: str
     prazo_s: float = PRAZO_DO_PRINCIPAL_S
+    prazo_da_reserva_s: float = PRAZO_DA_RESERVA_S
 
     @property
     def _llm_type(self) -> str:
@@ -62,7 +64,8 @@ class ChatComReserva(BaseChatModel):
                 mensagem = await self.principal.ainvoke(messages, stop=stop, **kwargs)
         except Exception as exc:  # noqa: BLE001 — a reserva responde
             self._avisar(exc)
-            mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
+            async with asyncio.timeout(self.prazo_da_reserva_s):
+                mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=mensagem)])
 
     def with_structured_output(
@@ -83,7 +86,8 @@ class ChatComReserva(BaseChatModel):
                     return await principal.ainvoke(entrada)
             except Exception as exc:  # noqa: BLE001 — a reserva responde
                 self._avisar(exc)
-                return await reserva.ainvoke(entrada)
+                async with asyncio.timeout(self.prazo_da_reserva_s):
+                    return await reserva.ainvoke(entrada)
 
         return RunnableLambda(chamar)
 

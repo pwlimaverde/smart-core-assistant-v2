@@ -353,9 +353,10 @@ impl std::fmt::Display for IaEngineError {
 impl std::error::Error for IaEngineError {}
 
 impl IaEngineError {
-    /// `true` quando vale a pena retentar (erro transitório de rede/disponibilidade).
+    /// `true` quando dá para repetir na hora. Prazo esgotado não: o provedor pode
+    /// ter trabalhado (e cobrado), e quem espera já esperou.
     pub fn retentavel(&self) -> bool {
-        matches!(self, IaEngineError::Timeout | IaEngineError::Unavailable(_))
+        matches!(self, IaEngineError::Unavailable(_))
     }
 }
 
