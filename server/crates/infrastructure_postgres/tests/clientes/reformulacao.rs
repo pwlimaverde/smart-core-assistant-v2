@@ -1105,7 +1105,7 @@ async fn test_lid_conhecido_nao_vira_contato() {
     configurar_tenant_transacao(&mut tx, tenant_b.id).await;
     let ctx_b = criar_contexto_teste(tenant_b.id);
     let dele = repo.salvar(&mut tx, &ctx_b, lid, None).await.unwrap();
-    assert_eq!(dele.telefone, lid);
+    assert_eq!(dele.telefone.as_deref(), Some(lid));
 
     tx.rollback().await.unwrap();
 }
