@@ -1269,7 +1269,8 @@ pub async fn conversa_da_mensagem(
     let conhecido = if so_lid {
         contato_numeros::telefone_do_lid(tx, ctx, telefone).await?
     } else {
-        None
+        // LID que chegou sem a marca, no lugar do telefone.
+        contato_numeros::telefone_por_tras(tx, ctx, telefone).await?
     };
     let telefone = conhecido.as_deref().unwrap_or(telefone);
     contato_numeros::travar(tx, ctx, telefone).await?;

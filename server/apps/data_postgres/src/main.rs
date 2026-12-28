@@ -4130,8 +4130,11 @@ async fn handler_resolve_atendimento_para_contato(
             // responder e a mensagem vai para dead-letter. Falhar aqui não pode
             // perder a mensagem recebida: só registra e segue.
             if let Some(instancia) = instance_id.filter(|id| *id > 0) {
-                // Só o LID, com o telefone já conhecido: o vínculo é do telefone.
-                let jid = if lid.as_deref() == Some(phone.as_str()) {
+                // Só o LID, com ou sem a marca, e o telefone já conhecido: o
+                // vínculo é do telefone.
+                let jid = if lid.as_deref() == Some(phone.as_str())
+                    || !domain_whatsapp::telefone::mesmo_telefone(&phone, &conversa.telefone)
+                {
                     conversa.telefone
                 } else {
                     phone
