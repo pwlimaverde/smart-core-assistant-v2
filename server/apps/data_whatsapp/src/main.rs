@@ -1512,6 +1512,9 @@ const RECUPERACAO_CELULAR: &str = "celular";
 /// pedir o celular. A reconciliação roda a cada 5 min; um ciclo e uma folga.
 const RELIGANDO_LIMITE_S: i64 = 360;
 
+/// Marca da sessão encerrada de propósito (ver `passou_do_limite`).
+const RELIGANDO_ENCERRADA: i64 = 0;
+
 fn chave_religando(name: &str) -> String {
     format!("whatsapp:religando:{name}")
 }
@@ -1530,7 +1533,7 @@ async fn dar_religada_por_esgotada(state: &AppState, name: &str) {
     let mut redis = state.redis_conn.clone();
     let _: Result<(), _> = redis::cmd("SET")
         .arg(chave_religando(name))
-        .arg(0)
+        .arg(RELIGANDO_ENCERRADA)
         .arg("EX")
         .arg(86_400)
         .query_async(&mut redis)
@@ -1557,7 +1560,13 @@ async fn religada_esgotada(state: &AppState, name: &str) -> bool {
         .query_async(&mut redis)
         .await;
     let desde: Result<Option<i64>, _> = redis::cmd("GET").arg(&chave).query_async(&mut redis).await;
-    matches!(desde, Ok(Some(d)) if agora - d > RELIGANDO_LIMITE_S)
+    passou_do_limite(desde.ok().flatten(), agora)
+}
+
+/// Sem marca, a queda acabou de começar. A marca zero é a da sessão encerrada
+/// de propósito: já nasce fora do prazo.
+fn passou_do_limite(desde: Option<i64>, agora: i64) -> bool {
+    desde.is_some_and(|d| agora - d > RELIGANDO_LIMITE_S)
 }
 
 /// Quem resolve a queda: o servidor (`automatica`) ou o dono do celular, lendo
@@ -4140,12 +4149,9 @@ mod tests {
                             "provider": "meta_cloud"
                         })
                     } else {
-                        // Id 43: instância própria do teste que depende da marca
-                        // `whatsapp:religando` no Redis, comum a todos os testes.
-                        let id = pedido.get("id").and_then(|v| v.as_i64()).unwrap_or(42);
                         serde_json::json!({
-                            "id": id,
-                            "name": if id == 43 { "instancia-voltando" } else { "instancia-test" },
+                            "id": 42,
+                            "name": "instancia-test",
                             "api_key": "inst-key-123",
                             "provider": "evolution"
                         })
@@ -4585,6 +4591,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn religada_tem_prazo_e_sessao_encerrada_ja_nasce_fora_dele() {
+        let agora = 1_800_000_000;
+        assert!(!passou_do_limite(None, agora));
+        assert!(!passou_do_limite(Some(agora - RELIGANDO_LIMITE_S), agora));
+        assert!(passou_do_limite(
+            Some(agora - RELIGANDO_LIMITE_S - 1),
+            agora
+        ));
+        assert!(passou_do_limite(Some(RELIGANDO_ENCERRADA), agora));
+    }
+
     /// Regressao dupla da tela de conexao do WhatsApp.
     ///
     /// A evolution-go responde o pareamento pendente como
@@ -4646,8 +4664,6 @@ mod tests {
     #[tokio::test]
     async fn status_de_sessao_pareada_voltando_nao_inicia_pareamento() {
         let (server, state, pg_handle) = setup_test_env().await;
-        // Uma marca de execução anterior contaria como queda antiga.
-        esquecer_religada(&state, "instancia-voltando").await;
 
         Mock::given(method("GET"))
             .and(path("/instance/status"))
@@ -4660,7 +4676,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/instance/all"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "data": [{ "name": "instancia-voltando", "jid": "551100000000:1@s.whatsapp.net", "connected": false }]
+                "data": [{ "name": "instancia-test", "jid": "551100000000:1@s.whatsapp.net", "connected": false }]
             })))
             .mount(&server)
             .await;
@@ -4674,7 +4690,7 @@ mod tests {
             kind: MessageKind::Request as i32,
             method: "GetWhatsappInstanceStatus".to_string(),
             tenant_id: "00000000-0000-0000-0000-000000000001".to_string(),
-            payload: serde_json::to_vec(&serde_json::json!({ "id": 43 })).unwrap(),
+            payload: serde_json::to_vec(&serde_json::json!({ "id": 42 })).unwrap(),
             ..Default::default()
         };
 
@@ -4683,11 +4699,6 @@ mod tests {
         assert_eq!(corpo["connection_state"], "connecting");
         assert_eq!(corpo["recuperacao"], "automatica");
         assert!(corpo["qr_code"].is_null());
-
-        // Encerrada de propósito, a mesma sessão passa a pedir o celular.
-        dar_religada_por_esgotada(&state, "instancia-voltando").await;
-        assert!(religada_esgotada(&state, "instancia-voltando").await);
-        esquecer_religada(&state, "instancia-voltando").await;
 
         pg_handle.abort();
     }
