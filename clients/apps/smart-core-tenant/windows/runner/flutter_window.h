@@ -60,6 +60,9 @@ class FlutterWindow : public Win32Window {
   // O primeiro quadro já foi desenhado e a janela, mostrada (Show()). Antes
   // disso, mostrar exibiria uma janela vazia.
   bool janela_pronta_ = false;
+  // O app foi reaberto por uma atualização feita com a janela oculta: volta só
+  // na bandeja. Pedir a janela antes do primeiro quadro cancela.
+  bool iniciar_oculto_ = false;
   UINT msg_taskbar_created_ = 0;
 };
 
