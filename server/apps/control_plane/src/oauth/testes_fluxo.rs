@@ -266,6 +266,7 @@ async fn autorizacao_sem_pkce_volta_ao_cliente_com_erro() {
             client_id: CLIENTE.into(),
             client_name: "Cliente".into(),
             redirect_uris: vec![RETORNO.into()],
+            client_uri: None,
         },
     )
     .await;
