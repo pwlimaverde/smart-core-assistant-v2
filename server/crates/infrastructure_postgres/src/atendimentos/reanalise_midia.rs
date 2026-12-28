@@ -117,6 +117,7 @@ pub async fn registrar(
     mensagem_id: i32,
     resultado: &ResultadoReanalise,
 ) -> Result<Option<String>, DbError> {
+    ctx.exigir_qualquer(&["operacional:admin"])?;
     let estado: Option<(String,)> = match resultado {
         ResultadoReanalise::Analisada { analise, resumo } => {
             sqlx::query_as(

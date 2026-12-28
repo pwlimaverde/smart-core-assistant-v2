@@ -20,7 +20,9 @@ const TELEFONE: &str = "5511950000377";
 async fn conversa(tx: &mut Transaction<'_, Postgres>) -> (RequestContext, i32) {
     let tenant = criar_tenant_para_teste(tx, "Tenant Reanálise").await;
     configurar_tenant_transacao(tx, tenant.id).await;
-    let ctx = criar_contexto_teste(tenant.id);
+    let mut ctx = criar_contexto_teste(tenant.id);
+    // O escopo do scheduler, que varre todas as empresas.
+    ctx.user_scopes.push("operacional:admin".into());
     let contato = PostgresContatoRepository
         .salvar(tx, &ctx, TELEFONE, Some("Contato"))
         .await
