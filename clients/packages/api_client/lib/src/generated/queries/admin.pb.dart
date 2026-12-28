@@ -5734,12 +5734,20 @@ class QueryAuditLogRequest extends $pb.GeneratedMessage {
     $core.String? eventType,
     $core.int? limit,
     $core.int? offset,
+    $core.int? userId,
+    $fixnum.Int64? inicioMs,
+    $fixnum.Int64? fimMs,
+    $core.String? origem,
   }) {
     final result = create();
     if (tenantId != null) result.tenantId = tenantId;
     if (eventType != null) result.eventType = eventType;
     if (limit != null) result.limit = limit;
     if (offset != null) result.offset = offset;
+    if (userId != null) result.userId = userId;
+    if (inicioMs != null) result.inicioMs = inicioMs;
+    if (fimMs != null) result.fimMs = fimMs;
+    if (origem != null) result.origem = origem;
     return result;
   }
 
@@ -5761,6 +5769,10 @@ class QueryAuditLogRequest extends $pb.GeneratedMessage {
     ..aOS(2, _omitFieldNames ? '' : 'eventType')
     ..aI(3, _omitFieldNames ? '' : 'limit')
     ..aI(4, _omitFieldNames ? '' : 'offset')
+    ..aI(5, _omitFieldNames ? '' : 'userId')
+    ..aInt64(6, _omitFieldNames ? '' : 'inicioMs')
+    ..aInt64(7, _omitFieldNames ? '' : 'fimMs')
+    ..aOS(8, _omitFieldNames ? '' : 'origem')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -5817,6 +5829,42 @@ class QueryAuditLogRequest extends $pb.GeneratedMessage {
   $core.bool hasOffset() => $_has(3);
   @$pb.TagNumber(4)
   void clearOffset() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get userId => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set userId($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasUserId() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearUserId() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get inicioMs => $_getI64(5);
+  @$pb.TagNumber(6)
+  set inicioMs($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasInicioMs() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearInicioMs() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get fimMs => $_getI64(6);
+  @$pb.TagNumber(7)
+  set fimMs($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasFimMs() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearFimMs() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get origem => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set origem($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasOrigem() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearOrigem() => $_clearField(8);
 }
 
 class QueryAuditLogResponse extends $pb.GeneratedMessage {
