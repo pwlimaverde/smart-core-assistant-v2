@@ -23,9 +23,10 @@ from loguru import logger
 from ia_engine_jev.llm.falha_provedor import motivo_da_falha, status_http
 from ia_engine_jev.telemetry import contar_falha_provedor, contar_reserva_llm
 
-# O worker espera 8 s pela resposta inteira: o principal precisa desistir com
-# tempo de a reserva responder.
+# Os dois juntos cabem no prazo de cada função de texto no servidor Rust
+# (`ia_client/src/resilient.rs`): o principal desiste com tempo de a reserva responder.
 PRAZO_DO_PRINCIPAL_S = 4.0
+PRAZO_DA_RESERVA_S = 5.0
 
 
 class ChatComReserva(BaseChatModel):
@@ -36,9 +37,7 @@ class ChatComReserva(BaseChatModel):
     nome_principal: str
     nome_reserva: str
     prazo_s: float = PRAZO_DO_PRINCIPAL_S
-    # `None` = quem chama limita. Na mídia há teto: passar da espera do worker faria
-    # ele repetir, e pagar, a chamada inteira.
-    prazo_da_reserva_s: float | None = None
+    prazo_da_reserva_s: float = PRAZO_DA_RESERVA_S
 
     @property
     def _llm_type(self) -> str:

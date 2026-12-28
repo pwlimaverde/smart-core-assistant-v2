@@ -123,6 +123,7 @@ from ia_engine_jev.features.transcribe import (
 )
 from ia_engine_jev.llm.embeddings_factory import build_embeddings
 from ia_engine_jev.llm.provider_factory import build_chat_model
+from ia_engine_jev.prazos import PRAZO_DO_RESPONDER_S, com_prazo
 from ia_engine_jev.shared.history import ChatTurnTuple
 from ia_engine_jev.telemetry import (
     contar_reserva,
@@ -192,6 +193,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 language=request.language,
                 transcription_provider=config.spec_transcription(),
                 resumo_provider=config.spec_llm(),
+                prompts=dict(config.prompts),
             )
         )
         match result:
@@ -361,6 +363,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 assert_never(result)
 
     @observar_rpc("Responder", "ia.responder")
+    @com_prazo(PRAZO_DO_RESPONDER_S)
     async def Responder(
         self, request: pb.ResponderRequest, context: grpc.aio.ServicerContext
     ) -> pb.ResponderResponse:

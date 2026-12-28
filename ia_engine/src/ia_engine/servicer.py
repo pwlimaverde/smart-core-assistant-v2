@@ -97,6 +97,7 @@ from ia_engine.features.transcribe import (
 )
 from ia_engine.llm.embeddings_factory import build_embeddings
 from ia_engine.llm.provider_factory import build_chat_model
+from ia_engine.prazos import PRAZO_DO_RESPONDER_S, com_prazo
 from ia_engine.shared.history import ChatTurnTuple
 from ia_engine.telemetry import anotar_span, observar_rpc, registrar_tokens
 
@@ -154,6 +155,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 language=request.language,
                 transcription_provider=config.spec_transcription(),
                 resumo_provider=config.spec_llm(),
+                prompts=dict(config.prompts),
             )
         )
         match result:
@@ -279,6 +281,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 assert_never(result)
 
     @observar_rpc("Responder", "ia.responder")
+    @com_prazo(PRAZO_DO_RESPONDER_S)
     async def Responder(
         self, request: pb.ResponderRequest, context: grpc.aio.ServicerContext
     ) -> pb.ResponderResponse:

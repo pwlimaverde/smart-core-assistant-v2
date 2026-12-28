@@ -33,7 +33,7 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
     ("openai", "openai"),
 )
 
-# O worker espera 60 s ou mais pela mídia inteira: principal e reserva cabem juntos.
+# O worker espera 75 s pela mídia inteira: download, principal e reserva cabem.
 _PRAZO_DA_MIDIA_S = 25.0
 
 
