@@ -292,7 +292,9 @@ impl WhatsappStore for PgWhatsappStore {
         lid: Option<String>,
         instance_id: Option<i32>,
     ) -> Result<bool, DbError> {
-        use infrastructure_postgres::clientes::contato_numeros::{telefone_do_lid, telefone_por_tras};
+        use infrastructure_postgres::clientes::contato_numeros::{
+            telefone_do_lid, telefone_por_tras,
+        };
         use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
         let repo = PostgresWhiteListRepository;
         let ctx = ctx.clone();
