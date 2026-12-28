@@ -996,9 +996,13 @@ async fn test_mensagem_so_com_lid() {
 /// número estrangeiro de 14 ou 15 dígitos continua entrando.
 #[tokio::test]
 async fn test_lid_conhecido_nao_vira_contato() {
+    use domain_contatos::ItemDeAgenda;
     use domain_whatsapp::telefone::ErroTelefone;
     use infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem;
     use infrastructure_postgres::clientes::contato_numeros::{adicionar, DesfechoNumero};
+    use infrastructure_postgres::clientes::importacao::{
+        aplicar_itens, DesfechoImportacao, FonteDoLote, PedidoDeImportacao, TETO_ALTERACOES,
+    };
     use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
     use infrastructure_postgres::DbError;
     let pool = obter_pool_teste().await;
@@ -1045,6 +1049,33 @@ async fn test_lid_conhecido_nao_vira_contato() {
         )
         .await;
     assert!(recusado(r.unwrap_err()));
+
+    // Planilha com o LID na coluna do telefone: fora, e contado.
+    let itens = [
+        ItemDeAgenda::de_um_numero(lid.into(), "Ana Planilha".into()),
+        ItemDeAgenda::de_um_numero("5511988880009".into(), "Bia".into()),
+    ];
+    let fonte = FonteDoLote::Arquivo {
+        formato: "csv".into(),
+        conteudo_sha256: "0".repeat(64),
+    };
+    let simulado = aplicar_itens(
+        &mut tx,
+        &ctx,
+        &fonte,
+        &itens,
+        PedidoDeImportacao {
+            simulacao: true,
+            teto: TETO_ALTERACOES,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let DesfechoImportacao::Simulado(c) = simulado else {
+        panic!("era só a simulação: {simulado:?}")
+    };
+    assert_eq!((c.novos, c.sem_telefone), (1, 1));
 
     // O tamanho não decide: estrangeiro longo entra pela mensagem e à mão.
     let fora = conversa_da_mensagem(&mut tx, &ctx, estrangeiro, None, None)

@@ -292,7 +292,7 @@ impl WhatsappStore for PgWhatsappStore {
         lid: Option<String>,
         instance_id: Option<i32>,
     ) -> Result<bool, DbError> {
-        use infrastructure_postgres::clientes::contato_numeros::telefone_do_lid;
+        use infrastructure_postgres::clientes::contato_numeros::{telefone_do_lid, telefone_por_tras};
         use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
         let repo = PostgresWhiteListRepository;
         let ctx = ctx.clone();
@@ -302,7 +302,9 @@ impl WhatsappStore for PgWhatsappStore {
             // o telefone já conhecido do LID.
             let conhecido = match (&telefone, &lid) {
                 (None, Some(l)) => telefone_do_lid(&mut tx, &ctx, l).await?,
-                _ => None,
+                // O LID pode vir sem a marca, no lugar do telefone.
+                (Some(t), _) => telefone_por_tras(&mut tx, &ctx, t).await?,
+                (None, None) => None,
             };
             let mut res = false;
             for numero in [&telefone, &lid, &conhecido].into_iter().flatten() {
