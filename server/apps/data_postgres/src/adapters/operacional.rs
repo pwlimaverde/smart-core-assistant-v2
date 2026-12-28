@@ -784,87 +784,33 @@ impl OperacionalStore for PgOperacionalStore {
     #[tracing::instrument(skip_all)]
     async fn query_audit_log(
         &self,
-        tenant_id: Option<Uuid>,
-        event_type: Option<String>,
-        limit: i32,
-        offset: i32,
+        filtro: infrastructure_postgres::auditoria::audit_log::FiltroAuditoria,
     ) -> Result<(Vec<serde_json::Value>, i64), DbError> {
-        let mut query_str = "SELECT id, tenant_id, timestamp, level, service, trace_id, event, message, context, user_id, ip_address FROM audit_log WHERE 1=1".to_string();
-        let mut count_str = "SELECT COUNT(*) FROM audit_log WHERE 1=1".to_string();
-
-        let bind_tenant = tenant_id.is_some();
-        let event_type = event_type.filter(|s| !s.is_empty());
-        let bind_event = event_type.is_some();
-
-        if bind_tenant {
-            query_str.push_str(" AND tenant_id = $1");
-            count_str.push_str(" AND tenant_id = $1");
-        }
-        let event_index = if bind_tenant { 2 } else { 1 };
-        if bind_event {
-            query_str.push_str(&format!(" AND event = ${event_index}"));
-            count_str.push_str(&format!(" AND event = ${event_index}"));
-        }
-
-        let limit_index = if bind_tenant && bind_event {
-            3
-        } else if bind_tenant || bind_event {
-            2
-        } else {
-            1
-        };
-        let offset_index = limit_index + 1;
-        query_str.push_str(&format!(
-            " ORDER BY timestamp DESC LIMIT ${limit_index} OFFSET ${offset_index}"
-        ));
-
-        let mut q = sqlx::query(sqlx::AssertSqlSafe(query_str));
-        let mut c = sqlx::query(sqlx::AssertSqlSafe(count_str));
-        if let Some(t) = tenant_id {
-            q = q.bind(t);
-            c = c.bind(t);
-        }
-        if let Some(ref e) = event_type {
-            q = q.bind(e.clone());
-            c = c.bind(e.clone());
-        }
-        q = q.bind(limit).bind(offset);
-
+        // `audit_log` tem RLS com FORCE: só o pool administrativo enxerga todos.
         let pool = self.pool_global();
-        let rows = q.fetch_all(pool).await?;
-        let count_row = c.fetch_one(pool).await?;
-        let total_count: i64 = count_row.get(0);
-
-        let list = rows
+        let (linhas, total) =
+            infrastructure_postgres::auditoria::audit_log::consultar_auditoria(pool, &filtro)
+                .await?;
+        let lista = linhas
             .into_iter()
-            .map(|row| {
-                let id: Uuid = row.get("id");
-                let tenant_id: Option<Uuid> = row.get("tenant_id");
-                let timestamp: chrono::DateTime<chrono::Utc> = row.get("timestamp");
-                let level: String = row.get("level");
-                let service: String = row.get("service");
-                let trace_id: Option<String> = row.get("trace_id");
-                let event: String = row.get("event");
-                let message: String = row.get("message");
-                let context: serde_json::Value = row.get("context");
-                let user_id: Option<i32> = row.get("user_id");
-                let ip_address: Option<String> = row.get("ip_address");
+            .map(|l| {
                 serde_json::json!({
-                    "id": id.to_string(),
-                    "tenant_id": tenant_id.map(|u| u.to_string()).unwrap_or_default(),
-                    "created_at": timestamp.timestamp_millis(),
-                    "level": level,
-                    "service": service,
-                    "trace_id": trace_id.unwrap_or_default(),
-                    "event_type": event,
-                    "description": message,
-                    "context": context,
-                    "user_id": user_id.unwrap_or(0),
-                    "ip_address": ip_address.unwrap_or_default(),
+                    "id": l.id.to_string(),
+                    "tenant_id": l.tenant_id.map(|u| u.to_string()).unwrap_or_default(),
+                    "created_at": l.timestamp.timestamp_millis(),
+                    "level": l.level,
+                    "service": l.service,
+                    "trace_id": l.trace_id.unwrap_or_default(),
+                    "event_type": l.event,
+                    "description": l.message,
+                    "context": l.context,
+                    "user_id": l.user_id.unwrap_or(0),
+                    "ip_address": l.ip_address.unwrap_or_default(),
+                    "user_agent": l.user_agent.unwrap_or_default(),
                 })
             })
             .collect();
-        Ok((list, total_count))
+        Ok((lista, total))
     }
 
     #[tracing::instrument(skip_all)]

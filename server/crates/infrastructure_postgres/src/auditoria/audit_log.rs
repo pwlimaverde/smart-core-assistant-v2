@@ -226,6 +226,76 @@ pub async fn buscar_audit_logs_admin(
     Ok(rows)
 }
 
+/// Recorte da consulta do superusuário. Campo vazio não filtra.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FiltroAuditoria {
+    pub tenant_id: Option<Uuid>,
+    pub evento: String,
+    pub user_id: Option<i32>,
+    /// Início do período, inclusive.
+    pub desde: Option<DateTime<Utc>>,
+    /// Fim do período, exclusive.
+    pub ate: Option<DateTime<Utc>>,
+    /// `""` = tudo, `"mcp"` = só agentes, `"painel"` = só pessoas.
+    pub origem: String,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// A trilha de todos os tenants no recorte pedido, da mais recente para a mais
+/// antiga, com o total de registros do recorte.
+///
+/// Exige pool com BYPASSRLS: no de runtime, a RLS esconde os registros.
+#[tracing::instrument(level = "debug", skip_all, err)]
+pub async fn consultar_auditoria(
+    executor: &PgPool,
+    filtro: &FiltroAuditoria,
+) -> Result<(Vec<AuditLogEntry>, i64), DbError> {
+    // Um filtro só para a página e o total, para os dois nunca discordarem.
+    macro_rules! recorte {
+        () => {
+            r#"
+        FROM audit_log
+        WHERE ($1::uuid IS NULL OR tenant_id = $1)
+          AND ($2::text = '' OR event = $2)
+          AND ($3::int IS NULL OR user_id = $3)
+          AND ($4::timestamptz IS NULL OR timestamp >= $4)
+          AND ($5::timestamptz IS NULL OR timestamp < $5)
+          AND ($6::text = ''
+               OR ($6::text = 'mcp' AND user_agent LIKE 'SmartCoreAssistant-MCP/%')
+               OR ($6::text = 'painel'
+                   AND COALESCE(user_agent, '') NOT LIKE 'SmartCoreAssistant-MCP/%'))
+        "#
+        };
+    }
+    let linhas = sqlx::query_as::<_, AuditLogEntry>(concat!(
+        "SELECT id, tenant_id, timestamp, level, service, trace_id,
+                event, message, context, user_id, ip_address, created_at, user_agent",
+        recorte!(),
+        "ORDER BY timestamp DESC, id DESC LIMIT $7 OFFSET $8"
+    ))
+    .bind(filtro.tenant_id)
+    .bind(&filtro.evento)
+    .bind(filtro.user_id)
+    .bind(filtro.desde)
+    .bind(filtro.ate)
+    .bind(&filtro.origem)
+    .bind(filtro.limit)
+    .bind(filtro.offset)
+    .fetch_all(executor)
+    .await?;
+    let total: i64 = sqlx::query_scalar(concat!("SELECT COUNT(*)", recorte!()))
+        .bind(filtro.tenant_id)
+        .bind(&filtro.evento)
+        .bind(filtro.user_id)
+        .bind(filtro.desde)
+        .bind(filtro.ate)
+        .bind(&filtro.origem)
+        .fetch_one(executor)
+        .await?;
+    Ok((linhas, total))
+}
+
 /// Busca apenas os registros de auditoria globais do sistema (onde tenant_id IS NULL).
 /// Uso restrito do pool administrativo.
 #[tracing::instrument(level = "debug", skip(admin_pool), fields(limit, offset), err)]

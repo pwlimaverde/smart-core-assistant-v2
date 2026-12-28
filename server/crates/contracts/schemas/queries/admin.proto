@@ -485,6 +485,14 @@ message QueryAuditLogRequest {
   string event_type = 2;
   int32 limit = 3;
   int32 offset = 4;
+  // Quem agiu (id do usuário); 0 = todos.
+  int32 user_id = 5;
+  // Período em milissegundos desde a época: do início, inclusive, ao fim,
+  // exclusive. 0 = sem limite.
+  int64 inicio_ms = 6;
+  int64 fim_ms = 7;
+  // "" = tudo; "mcp" = só os agentes; "painel" = só as pessoas.
+  string origem = 8;
 }
 
 message QueryAuditLogResponse {

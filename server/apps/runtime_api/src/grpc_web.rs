@@ -9770,6 +9770,10 @@ impl AdminService for AdminFacade {
             "event_type": inner.event_type,
             "limit": inner.limit,
             "offset": inner.offset,
+            "user_id": inner.user_id,
+            "inicio_ms": inner.inicio_ms,
+            "fim_ms": inner.fim_ms,
+            "origem": inner.origem,
         });
 
         let env_req = Envelope {
@@ -9833,7 +9837,7 @@ impl AdminService for AdminFacade {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or_default()
                                 .to_string(),
-                            user_agent: String::new(),
+                            user_agent: texto_do(item, "user_agent"),
                             created_at: item
                                 .get("created_at")
                                 .and_then(|v| v.as_i64())

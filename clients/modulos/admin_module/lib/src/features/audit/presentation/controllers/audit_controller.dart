@@ -23,6 +23,10 @@ final class AuditController extends BaseController<List<AuditLogEntry>> {
     String? eventType,
     int? limit,
     int? offset,
+    int? userId,
+    DateTime? inicio,
+    DateTime? fim,
+    String? origem,
   }) => execute(
     () => _queryUsecase(
       QueryAuditLogParameters(
@@ -30,6 +34,10 @@ final class AuditController extends BaseController<List<AuditLogEntry>> {
         eventType: eventType,
         limit: limit,
         offset: offset,
+        userId: userId,
+        inicio: inicio,
+        fim: fim,
+        origem: origem,
       ),
     ),
   );

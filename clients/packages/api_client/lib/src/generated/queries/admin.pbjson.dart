@@ -1595,14 +1595,20 @@ const QueryAuditLogRequest$json = {
     {'1': 'event_type', '3': 2, '4': 1, '5': 9, '10': 'eventType'},
     {'1': 'limit', '3': 3, '4': 1, '5': 5, '10': 'limit'},
     {'1': 'offset', '3': 4, '4': 1, '5': 5, '10': 'offset'},
+    {'1': 'user_id', '3': 5, '4': 1, '5': 5, '10': 'userId'},
+    {'1': 'inicio_ms', '3': 6, '4': 1, '5': 3, '10': 'inicioMs'},
+    {'1': 'fim_ms', '3': 7, '4': 1, '5': 3, '10': 'fimMs'},
+    {'1': 'origem', '3': 8, '4': 1, '5': 9, '10': 'origem'},
   ],
 };
 
 /// Descriptor for `QueryAuditLogRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List queryAuditLogRequestDescriptor = $convert.base64Decode(
-    'ChRRdWVyeUF1ZGl0TG9nUmVxdWVzdBIbCgl0ZW5hbnRfaWQYASABKAlSCHRlbmFudElkEh0KCm'
-    'V2ZW50X3R5cGUYAiABKAlSCWV2ZW50VHlwZRIUCgVsaW1pdBgDIAEoBVIFbGltaXQSFgoGb2Zm'
-    'c2V0GAQgASgFUgZvZmZzZXQ=');
+    'ChRRdWVyeUF1ZGl0TG9nUmVxdWVzdBIbCgl0ZW5hbnRfaWQYASABKAlSCHRlbmFudElkEh0KCmV2'
+    'ZW50X3R5cGUYAiABKAlSCWV2ZW50VHlwZRIUCgVsaW1pdBgDIAEoBVIFbGltaXQSFgoGb2Zmc2V0'
+    'GAQgASgFUgZvZmZzZXQSFwoHdXNlcl9pZBgFIAEoBVIGdXNlcklkEhsKCWluaWNpb19tcxgGIAEo'
+    'A1IIaW5pY2lvTXMSFQoGZmltX21zGAcgASgDUgVmaW1NcxIWCgZvcmlnZW0YCCABKAlSBm9yaWdl'
+    'bQ==');
 
 @$core.Deprecated('Use queryAuditLogResponseDescriptor instead')
 const QueryAuditLogResponse$json = {
