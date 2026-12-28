@@ -45,7 +45,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}":/ws busybox \
             chown -R "$(id -u):$(id -g)" /ws
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Docker login to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin

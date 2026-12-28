@@ -9,6 +9,24 @@
 #include "flutter/generated_plugin_registrant.h"
 #include "instancia_unica.h"
 
+namespace {
+
+// Recado deste processo para o que o Velopack abre depois de atualizar: "a
+// janela estava oculta". Vai pelo ambiente, que o Update.exe repassa ao app.
+constexpr wchar_t kEnvIniciarOculto[] = L"SMARTCORE_INICIAR_OCULTO";
+
+// Lê o recado e o apaga: vale para uma abertura só e não vaza para os
+// processos que o app abrir.
+bool ConsumirIniciarOculto() {
+  wchar_t valor[2];
+  const DWORD tamanho =
+      ::GetEnvironmentVariableW(kEnvIniciarOculto, valor, ARRAYSIZE(valor));
+  ::SetEnvironmentVariableW(kEnvIniciarOculto, nullptr);
+  return tamanho == 1 && valor[0] == L'1';
+}
+
+}  // namespace
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              bool com_bandeja)
     : project_(project), com_bandeja_(com_bandeja) {}
@@ -39,6 +57,7 @@ bool FlutterWindow::OnCreate() {
   if (com_bandeja_) {
     HWND janela = GetHandle();
     bandeja_.Adicionar(janela);
+    iniciar_oculto_ = ConsumirIniciarOculto();
     // "TaskbarCreated": o Explorer reiniciou e o ícone precisa voltar.
     msg_taskbar_created_ = ::RegisterWindowMessageW(L"TaskbarCreated");
     // Defesa barata caso o app rode elevado: sem o filtro, o UIPI barra as
@@ -52,7 +71,11 @@ bool FlutterWindow::OnCreate() {
   }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    // Sem o ícone na bandeja, a janela aparece mesmo assim: oculta, o app
+    // ficaria inalcançável.
+    if (!iniciar_oculto_ || !bandeja_.Visivel()) {
+      this->Show();
+    }
     janela_pronta_ = true;
   });
 
@@ -92,11 +115,16 @@ void FlutterWindow::RegistrarCanalDaJanela() {
           resultado->Success();
         } else if (metodo == "removerIcone") {
           // Antes do updateAndRestart do Velopack, que sai por ExitProcess
-          // sem passar pelo OnDestroy: evita o ícone fantasma.
+          // sem passar pelo OnDestroy: evita o ícone fantasma. Com a janela
+          // oculta, a versão nova também volta oculta.
+          if (com_bandeja_ && GetHandle() && !::IsWindowVisible(GetHandle())) {
+            ::SetEnvironmentVariableW(kEnvIniciarOculto, L"1");
+          }
           bandeja_.Remover();
           resultado->Success();
         } else if (metodo == "adicionarIcone") {
           // A atualização falhou e o app segue aberto: o ícone volta.
+          ::SetEnvironmentVariableW(kEnvIniciarOculto, nullptr);
           if (com_bandeja_ && GetHandle()) {
             bandeja_.Adicionar(GetHandle());
           }
@@ -111,6 +139,7 @@ void FlutterWindow::MostrarJanela() {
   HWND janela = GetHandle();
   if (!janela || !janela_pronta_) {
     // Ainda subindo: a janela aparece sozinha no primeiro quadro.
+    iniciar_oculto_ = false;
     return;
   }
   ::ShowWindow(janela, ::IsIconic(janela) ? SW_RESTORE : SW_SHOW);

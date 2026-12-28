@@ -248,8 +248,8 @@ class _ConfigAvancadaFormState extends State<ConfigAvancadaForm> {
           'de IA, que propõe uma versão melhor. Telefones, documentos, e-mails '
           'e links são escondidos antes do envio; nomes e assuntos, não. Cada '
           'sugestão tem custo no provedor: use uma chave com cobrança ativa, '
-          'porque a cota gratuita pode usar os textos para treino. A mudança '
-          'vale na próxima conversa aberta.',
+          'em que os textos não servem para treino. A mudança vale na próxima '
+          'conversa aberta.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),

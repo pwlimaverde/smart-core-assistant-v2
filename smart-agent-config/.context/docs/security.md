@@ -42,8 +42,8 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 
 ## Texto digitado e IA (sugestão de escrita)
 
-- **O recurso nasce bloqueado.** Ligar por empresa é decisão do dono, e só com chave de IA paga: na
-  cota gratuita o provedor pode usar os textos para treino.
+- **O recurso nasce bloqueado.** Ligar por empresa é decisão do dono, e só com chave de IA paga, em
+  que os textos não servem para treino. A conta do Google em uso é paga (item A3, 27/12/2026).
 - **O que sai:** o texto da mensagem em digitação, depois da pausa, para o provedor configurado.
   Telefone, documento, número de 5 dígitos ou mais, e-mail e link viram marcadores antes do envio.
   **Nome de pessoa, endereço por extenso e assunto da conversa não são mascarados.**
@@ -52,8 +52,12 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
   "Provedores de IA e dados" abaixo. A chave é global (`MARITACA_API_KEY`), cifrada, e vazia
   deixa o provedor inativo.
 - **Reserva do robô:** com `LLM_RESERVA_CLASS` preenchida, a conversa vai a um segundo provedor quando o
-  primeiro falha. Na cota gratuita do Google o conteúdo pode ser usado para melhorar os produtos dele.
+  primeiro falha. A chave do Google é paga: o conteúdo não é usado para melhorar os produtos dele.
   O texto da sugestão de escrita nunca vai à reserva.
+- **Reserva de imagem, vídeo e áudio:** `VISION_RESERVA_*` e `TRANSCRICAO_RESERVA_*` nascem no Google, com
+  a mesma chave que já descreve as imagens. Com isso, um áudio que a Groq não transcrever vai ao Google, e a
+  foto de uma empresa que use outro provedor de visão também, quando ele falhar. Valor vazio desliga; pôr
+  OpenAI na visão leva a mídia a mais um operador.
 - **O que fica no nosso lado:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
   Redis. O cache é memória do `runtime_api`, com 10 minutos de validade e chave em SHA-256.
 - **Aviso:** no primeiro uso em cada aparelho a pessoa lê que o texto vai à IA antes do primeiro

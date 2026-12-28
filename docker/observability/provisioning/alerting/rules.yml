@@ -164,6 +164,45 @@ groups:
                     type: lt
                     params: [1]
 
+      - uid: backup-do-evolution-atrasado
+        title: Backup do Evolution atrasado
+        condition: C
+        # 2 h: na primeira subida a observabilidade e o Evolution entram em
+        # sequência, e o primeiro dump sai logo que o container do backup sobe.
+        for: 2h
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: "Menos de dois dumps do Evolution (evogo_auth e evogo_users) nas ultimas 26 horas. Sem eles, perder o volume obriga cada empresa a parear o WhatsApp de novo."
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              # Pelo log: o watchdog da aplicação não enxerga a stack do Evolution.
+              expr: 'sum(count_over_time({compose_service="pg_backup_evolution"} |= `backup.concluido` [26h])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [2]
+
       - uid: taxa-erro-grpc-alta
         title: Taxa de erro gRPC/RPC interna alta
         condition: C
@@ -886,3 +925,81 @@ groups:
                 - evaluator:
                     type: gt
                     params: [0]
+
+      # Uma recusa já basta: sem crédito ou sem chave, nada se resolve sozinho. A
+      # série nasce em 1, e o `increase` da primeira amostra é zero; por isso a
+      # série que não existia no começo da janela entra pelo próprio valor.
+      - uid: ia-provedor-sem-credito-ou-credencial
+        title: Provedor de IA sem crédito ou com a chave recusada
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: >-
+            O provedor {{ $labels.provedor }} recusou chamadas nos últimos 10 minutos ({{ $labels.motivo }}). sem_credito: pôr crédito na conta ou esperar o teto do mês virar; a mídia fica na fila da reanálise. credencial: conferir a chave na configuração geral.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "sum by (provedor, motivo) ((smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"} unless smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"} offset 10m) or increase(smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"}[10m]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+
+      # Áudio sem fala tem resultado próprio (`sem_fala`) e não conta como falha.
+      - uid: midia-analise-falhando
+        title: Análise de mídia falhando
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            Três ou mais áudios, imagens ou vídeos ficaram sem análise nos últimos 30 minutos. A mensagem chega ao chat com o anexo, sem descrição, e a IA responde sem saber o que há nele. A auditoria midia.analise_falhou traz o motivo e a empresa.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 1800, to: 0 }
+            model:
+              expr: "sum((smartcore_midia_analise_total{resultado=\"falhou\"} unless smartcore_midia_analise_total{resultado=\"falhou\"} offset 30m) or increase(smartcore_midia_analise_total{resultado=\"falhou\"}[30m]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]

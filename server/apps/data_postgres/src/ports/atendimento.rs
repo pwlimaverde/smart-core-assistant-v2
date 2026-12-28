@@ -10,6 +10,7 @@ use infrastructure_postgres::atendimentos::encaminhamento::{
 use infrastructure_postgres::atendimentos::mensagens::{
     AnexoMidia, DestinoEnvioOutbound, Mensagem,
 };
+use infrastructure_postgres::atendimentos::reanalise_midia::{MidiaSemAnalise, ResultadoReanalise};
 use infrastructure_postgres::operacional::fluxos::FluxoDisponivel;
 use infrastructure_postgres::{DbError, RequestContext};
 use uuid::Uuid;
@@ -761,6 +762,25 @@ pub trait AtendimentoStore: Send + Sync {
         ctx: &RequestContext,
         mensagem_id: i32,
     ) -> Result<(), DbError>;
+
+    /// Reserva o próximo lote da reanálise de mídia. Varredura CROSS-TENANT:
+    /// exige `admin_pool` (BYPASSRLS).
+    async fn reservar_midias_sem_analise(
+        &self,
+        ctx: &RequestContext,
+        limite: i64,
+        tipos: Vec<String>,
+        idade_max_dias: i32,
+    ) -> Result<Vec<MidiaSemAnalise>, DbError>;
+
+    /// Registra o desfecho de uma tentativa da reanálise e devolve o estado da
+    /// mídia; `None` quando não havia o que mudar.
+    async fn registrar_reanalise_midia(
+        &self,
+        ctx: &RequestContext,
+        mensagem_id: i32,
+        resultado: ResultadoReanalise,
+    ) -> Result<Option<String>, DbError>;
 
     /// Resolve instância/telefone de destino para o envio outbound de uma
     /// mensagem do atendente (elo outbox->outbound, N1.3).

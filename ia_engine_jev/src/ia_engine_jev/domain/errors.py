@@ -45,6 +45,16 @@ class ProviderIndisponivelError(AppError):
 
 @final
 @dataclass(frozen=True)
+class ProviderSemCreditoError(AppError):
+    """Conta do provedor sem crédito ou com o teto de gasto atingido.
+
+    FAILED_PRECONDITION: repetir agora só falha de novo. Volta a funcionar
+    quando alguém põe crédito ou o teto do mês vira.
+    """
+
+
+@final
+@dataclass(frozen=True)
 class MediaDownloadError(AppError):
     """Falha ao baixar mídia da URL pré-assinada (FAILED_PRECONDITION)."""
 

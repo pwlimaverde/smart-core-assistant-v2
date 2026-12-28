@@ -23,11 +23,13 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import logging
 import os
 import sys
 import time
 import traceback
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from datetime import UTC
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
@@ -117,6 +119,10 @@ def configurar_logs() -> None:
     log de uma falha não levava ao trace dela. `SMARTCORE_LOG_FORMAT=texto`
     volta ao formato legível para rodar local.
     """
+    # O httpx registra a URL de cada chamada em INFO, e a da mídia é
+    # pré-assinada. Vale nos dois formatos, por isso vem antes do retorno.
+    for nome in ("httpx", "httpcore"):
+        logging.getLogger(nome).setLevel(logging.WARNING)
     if os.getenv("SMARTCORE_LOG_FORMAT", "").lower() == "texto":
         return
     logger.remove()
@@ -191,6 +197,39 @@ def _obter_metricas() -> _Metricas:
     return _metricas
 
 
+# RPC em atendimento: a fábrica de modelos não sabe para quem trabalha.
+_rpc_atual: ContextVar[str] = ContextVar("rpc_atual", default="desconhecido")
+
+_PROVEDORES_CONHECIDOS = frozenset(
+    {"openai", "groq", "google_genai", "maritaca", "typesafe"}
+)
+_falhas_do_provedor: Any = None
+
+
+def contar_falha_provedor(provedor: str, motivo: str) -> None:
+    """`smartcore_ia_provedor_falha_total{rpc,provedor,motivo}`.
+
+    Uma por chamada recusada, inclusive a que a reserva cobriu: conta sem
+    crédito precisa aparecer antes de a reserva também parar.
+    """
+    global _falhas_do_provedor
+    if _falhas_do_provedor is None:
+        _falhas_do_provedor = metrics.get_meter(_SERVICE_NAME).create_counter(
+            "smartcore_ia_provedor_falha_total",
+            description="Chamadas recusadas pelo provedor de IA, por RPC e motivo",
+        )
+    nome = (provedor or "").strip().lower()
+    _falhas_do_provedor.add(
+        1,
+        {
+            "rpc": _rpc_atual.get(),
+            # Vem da configuração: texto livre não pode virar série nova.
+            "provedor": nome if nome in _PROVEDORES_CONHECIDOS else "outro",
+            "motivo": motivo,
+        },
+    )
+
+
 class _ComTenant(Protocol):
     tenant_id: str
 
@@ -218,6 +257,8 @@ def observar_rpc(
         ) -> _Resp:
             inicio = time.perf_counter()
             tenant_id = request.tenant_id
+            # Sem `reset`: cada RPC do grpc.aio roda na própria task.
+            _rpc_atual.set(rpc)
             with trace.get_tracer(_SERVICE_NAME).start_as_current_span(span) as s:
                 s.set_attribute("ia.rpc", rpc)
                 s.set_attribute("tenant_id", tenant_id)

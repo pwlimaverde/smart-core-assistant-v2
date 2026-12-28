@@ -219,8 +219,11 @@ async fn roteiro(pool: &PgPool) {
     );
 }
 
-#[tokio::test]
-async fn test_salto_da_0054_ate_a_ultima() {
+/// Roda `roteiro` num banco próprio, apagado no fim mesmo se ele falhar.
+async fn em_banco_proprio<F>(roteiro: impl FnOnce(PgPool) -> F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
     carregar_env_teste();
     let url = std::env::var("DATABASE_ADMIN_URL").expect("DATABASE_ADMIN_URL");
     let opcoes = PgConnectOptions::from_str(&url).unwrap();
@@ -241,8 +244,7 @@ async fn test_salto_da_0054_ate_a_ultima() {
         .await
         .unwrap();
     // Em tarefa separada: se uma conferência falhar, o banco sai mesmo assim.
-    let p = pool.clone();
-    let resultado = tokio::spawn(async move { roteiro(&p).await }).await;
+    let resultado = tokio::spawn(roteiro(pool.clone())).await;
     pool.close().await;
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "DROP DATABASE {banco} WITH (FORCE)"
@@ -253,4 +255,100 @@ async fn test_salto_da_0054_ate_a_ultima() {
     if let Err(erro) = resultado {
         std::panic::resume_unwind(erro.into_panic());
     }
+}
+
+#[tokio::test]
+async fn test_salto_da_0054_ate_a_ultima() {
+    em_banco_proprio(|pool| async move { roteiro(&pool).await }).await;
+}
+
+async fn setting(pool: &PgPool, chave: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT value FROM settings_manager_coresettings WHERE key = $1")
+        .bind(chave)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+async fn gravar(pool: &PgPool, chave: &str, valor: &str) {
+    sqlx::query(
+        "INSERT INTO settings_manager_coresettings (key, value) VALUES ($1, $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(chave)
+    .bind(valor)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// 0078 num banco novo: nenhum padrão aponta para modelo com data de saída.
+#[tokio::test]
+async fn test_0078_troca_os_modelos_padrao() {
+    em_banco_proprio(|pool| async move {
+        MIGRACOES.run_to(76, &pool).await.expect("até a 0076");
+        assert_eq!(setting(&pool, "MODEL").await.unwrap(), "gpt-4o-mini");
+        MIGRACOES.run(&pool).await.expect("até a última");
+
+        for (chave, esperado) in [
+            ("LLM_CLASS", "ChatMaritaca"),
+            ("MODEL", "S5-br-sp"),
+            ("LLM_RESERVA_CLASS", "ChatGoogleGenerativeAI"),
+            ("LLM_RESERVA_MODEL", "gemini-3.5-flash-lite"),
+            ("VISION_PROVIDER", "google"),
+            ("VISION_MODEL", "gemini-3.5-flash-lite"),
+            ("TRANSCRIPTION_PROVIDER", "groq"),
+            ("TRANSCRIPTION_MODEL", "whisper-large-v3-turbo"),
+            ("EMBEDDINGS_MODEL", "text-embedding-3-small"),
+            ("AUTH_FALLBACK_ROLE_HABILITADO", "false"),
+        ] {
+            assert_eq!(setting(&pool, chave).await.as_deref(), Some(esperado));
+        }
+        let vencidos: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM feature_flags WHERE key = 'chat_gpt_4o')
+                  + (SELECT COUNT(*) FROM settings_manager_coresettings
+                      WHERE description LIKE '%cota gratuita%')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(vencidos, 0);
+        // O que o login consulta: sem permissão explícita, só leitura.
+        assert!(
+            !infrastructure_postgres::tenants::tenants::fallback_de_papel_habilitado(&pool)
+                .await
+                .unwrap()
+        );
+    })
+    .await;
+}
+
+/// 0078 sobre valores escolhidos por alguém: nada muda, nem pela metade.
+#[tokio::test]
+async fn test_0078_preserva_valor_personalizado() {
+    let escolhidos = [
+        // Só o modelo é próprio; o provedor é o padrão antigo.
+        ("LLM_CLASS", "ChatOpenAI"),
+        ("MODEL", "gpt-escolhido"),
+        // Só o provedor é próprio.
+        ("VISION_PROVIDER", "groq"),
+        ("VISION_MODEL", "gpt-4o"),
+        // Par todo próprio.
+        ("TRANSCRIPTION_PROVIDER", "groq"),
+        ("TRANSCRIPTION_MODEL", "whisper-large-v3"),
+        ("LLM_RESERVA_CLASS", "ChatGroq"),
+        ("LLM_RESERVA_MODEL", "modelo-escolhido"),
+        ("AUTH_FALLBACK_ROLE_HABILITADO", "true"),
+    ];
+    em_banco_proprio(move |pool| async move {
+        MIGRACOES.run_to(76, &pool).await.expect("até a 0076");
+        for (chave, valor) in escolhidos {
+            gravar(&pool, chave, valor).await;
+        }
+        MIGRACOES.run(&pool).await.expect("até a última");
+        for (chave, valor) in escolhidos {
+            assert_eq!(setting(&pool, chave).await.as_deref(), Some(valor));
+        }
+    })
+    .await;
 }
