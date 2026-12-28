@@ -4140,9 +4140,12 @@ mod tests {
                             "provider": "meta_cloud"
                         })
                     } else {
+                        // Id 43: instância própria do teste que depende da marca
+                        // `whatsapp:religando` no Redis, comum a todos os testes.
+                        let id = pedido.get("id").and_then(|v| v.as_i64()).unwrap_or(42);
                         serde_json::json!({
-                            "id": 42,
-                            "name": "instancia-test",
+                            "id": id,
+                            "name": if id == 43 { "instancia-voltando" } else { "instancia-test" },
                             "api_key": "inst-key-123",
                             "provider": "evolution"
                         })
@@ -4644,7 +4647,7 @@ mod tests {
     async fn status_de_sessao_pareada_voltando_nao_inicia_pareamento() {
         let (server, state, pg_handle) = setup_test_env().await;
         // Uma marca de execução anterior contaria como queda antiga.
-        esquecer_religada(&state, "instancia-test").await;
+        esquecer_religada(&state, "instancia-voltando").await;
 
         Mock::given(method("GET"))
             .and(path("/instance/status"))
@@ -4657,7 +4660,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/instance/all"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "data": [{ "name": "instancia-test", "jid": "551100000000:1@s.whatsapp.net", "connected": false }]
+                "data": [{ "name": "instancia-voltando", "jid": "551100000000:1@s.whatsapp.net", "connected": false }]
             })))
             .mount(&server)
             .await;
@@ -4671,7 +4674,7 @@ mod tests {
             kind: MessageKind::Request as i32,
             method: "GetWhatsappInstanceStatus".to_string(),
             tenant_id: "00000000-0000-0000-0000-000000000001".to_string(),
-            payload: serde_json::to_vec(&serde_json::json!({ "id": 42 })).unwrap(),
+            payload: serde_json::to_vec(&serde_json::json!({ "id": 43 })).unwrap(),
             ..Default::default()
         };
 
@@ -4682,9 +4685,9 @@ mod tests {
         assert!(corpo["qr_code"].is_null());
 
         // Encerrada de propósito, a mesma sessão passa a pedir o celular.
-        dar_religada_por_esgotada(&state, "instancia-test").await;
-        assert!(religada_esgotada(&state, "instancia-test").await);
-        esquecer_religada(&state, "instancia-test").await;
+        dar_religada_por_esgotada(&state, "instancia-voltando").await;
+        assert!(religada_esgotada(&state, "instancia-voltando").await);
+        esquecer_religada(&state, "instancia-voltando").await;
 
         pg_handle.abort();
     }
