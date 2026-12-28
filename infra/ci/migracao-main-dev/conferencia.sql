@@ -10,11 +10,9 @@ INSERT INTO conferencia.perda_esperada
 SELECT 'oraculo_cliente_contatos', 1 FROM conferencia.caso WHERE com_sujeira;
 -- 0078: `chat_gpt_4o`, que ninguém lia.
 INSERT INTO conferencia.perda_esperada
-SELECT 'feature_flags', 1
- WHERE EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = 78)
-   AND NOT EXISTS (SELECT 1 FROM feature_flags WHERE key = 'chat_gpt_4o')
-   AND (SELECT linhas FROM conferencia.antes WHERE tabela = 'feature_flags')
-       > (SELECT COUNT(*) FROM feature_flags);
+SELECT 'feature_flags', COUNT(*) FROM conferencia.linha
+ WHERE tabela = 'feature_flags' AND chave = 'chat_gpt_4o'
+   AND EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = 78);
 
 DO $$
 DECLARE r RECORD; depois BIGINT; perda BIGINT;
@@ -24,12 +22,19 @@ BEGIN
             INSERT INTO conferencia.falha VALUES (format('a tabela %s sumiu', r.tabela));
             CONTINUE;
         END IF;
-        EXECUTE format('SELECT COUNT(*) FROM public.%I', r.tabela) INTO depois;
+        IF r.chave IS NULL THEN
+            EXECUTE format('SELECT COUNT(*) FROM public.%I', r.tabela) INTO depois;
+        ELSE
+            -- As mesmas linhas: linha nova não esconde linha apagada.
+            EXECUTE format('SELECT COUNT(*) FROM public.%I x JOIN conferencia.linha l
+                              ON l.tabela = %L AND l.chave = x.%I::text',
+                           r.tabela, r.tabela, r.chave) INTO depois;
+        END IF;
         SELECT COALESCE(MAX(linhas), 0) INTO perda
           FROM conferencia.perda_esperada WHERE tabela = r.tabela;
         IF depois < r.linhas - perda THEN
             INSERT INTO conferencia.falha
-            VALUES (format('%s: %s linhas antes, %s depois (perda esperada: %s)',
+            VALUES (format('%s: %s linhas antes, %s delas depois (perda esperada: %s)',
                            r.tabela, r.linhas, depois, perda));
         END IF;
     END LOOP;
@@ -48,6 +53,18 @@ SELECT format('%s: esperava %s linhas, há %s', x.tabela, a.linhas - COALESCE(p.
   JOIN conferencia.antes a USING (tabela)
   LEFT JOIN conferencia.perda_esperada p USING (tabela)
  WHERE x.n <> a.linhas - COALESCE(p.linhas, 0);
+
+INSERT INTO conferencia.falha
+SELECT format('%s: %s linha(s) com o conteúdo trocado', a.tipo, COUNT(*))
+  FROM conferencia.conteudo a
+  LEFT JOIN (SELECT 'mensagem' AS tipo, id, conteudo AS valor FROM oraculo_mensagem
+             UNION ALL SELECT 'nome do contato', id, nome_contato FROM oraculo_contato
+             UNION ALL SELECT 'e-mail do contato', id, email FROM oraculo_contato
+             UNION ALL SELECT 'nome do cliente', id, nome_fantasia FROM oraculo_cliente
+             UNION ALL SELECT 'situação da conversa', id, status FROM oraculo_atendimento) d
+    USING (tipo, id)
+ WHERE a.valor IS DISTINCT FROM d.valor
+ GROUP BY a.tipo;
 
 INSERT INTO conferencia.falha
 SELECT m.motivo FROM (VALUES

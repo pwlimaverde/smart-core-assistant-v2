@@ -59,21 +59,56 @@ SELECT c.tenant_id, cl.id, c.id
  WHERE (c.nome_contato LIKE 'Ana%' AND cl.nome_fantasia = 'Cliente Um')
     OR (c.nome_contato = 'Ana' AND cl.nome_fantasia = 'Cliente Dois');
 
+-- Com a 0072 já na `main`, quem marca a empresa principal é a aplicação.
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'oraculo_cliente_contatos'
+                  AND column_name = 'principal') THEN
+        UPDATE oraculo_cliente_contatos v SET principal = TRUE
+         WHERE v.id = (SELECT MIN(x.id) FROM oraculo_cliente_contatos x
+                        WHERE x.contato_id = v.contato_id);
+    END IF;
+END $$;
+
 -- Lista de ignorados sem contato ligado, com o celular na outra forma.
 INSERT INTO whatsapp_whitelist (tenant_id, name, phone_number)
 SELECT id, 'Caio', '5511990000003' FROM tenants_tenant WHERE slug = 'ficticio-a';
 
--- Quantas linhas cada tabela tem antes das migrações da `dev`.
-CREATE TABLE conferencia.antes (tabela TEXT PRIMARY KEY, linhas BIGINT NOT NULL);
+-- Treinamento da IA e departamento.
+INSERT INTO oraculo_departamento (tenant_id, nome)
+SELECT id, 'Atendimento' FROM tenants_tenant WHERE slug LIKE 'ficticio-%';
+INSERT INTO oraculo_treinamento (tenant_id, tag, grupo)
+SELECT id, 'horario', 'geral' FROM tenants_tenant WHERE slug LIKE 'ficticio-%';
+INSERT INTO oraculo_documento (tenant_id, treinamento_id)
+SELECT tenant_id, id FROM oraculo_treinamento;
+
+-- Quantas linhas cada tabela tem antes das migrações da `dev`, e quais são.
+CREATE TABLE conferencia.antes (tabela TEXT PRIMARY KEY, chave TEXT, linhas BIGINT NOT NULL);
+CREATE TABLE conferencia.linha (tabela TEXT, chave TEXT, PRIMARY KEY (tabela, chave));
 DO $$
-DECLARE t TEXT;
+DECLARE t TEXT; k TEXT;
 BEGIN
     FOR t IN SELECT tablename FROM pg_tables
               WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations'
     LOOP
-        EXECUTE format('INSERT INTO conferencia.antes SELECT %L, COUNT(*) FROM public.%I', t, t);
+        -- Primeira coluna da chave primária que existir sozinha; sem ela, só a contagem.
+        SELECT a.attname INTO k
+          FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+         WHERE i.indrelid = format('public.%I', t)::regclass AND i.indisprimary AND i.indnatts = 1;
+        EXECUTE format('INSERT INTO conferencia.antes SELECT %L, %L, COUNT(*) FROM public.%I', t, k, t);
+        IF k IS NOT NULL THEN
+            EXECUTE format('INSERT INTO conferencia.linha SELECT %L, %I::text FROM public.%I', t, k, t);
+        END IF;
     END LOOP;
 END $$;
+
+-- O conteúdo que nenhuma migração pode trocar.
+CREATE TABLE conferencia.conteudo AS
+SELECT 'mensagem' AS tipo, id, conteudo AS valor FROM oraculo_mensagem
+UNION ALL SELECT 'nome do contato', id, nome_contato FROM oraculo_contato
+UNION ALL SELECT 'e-mail do contato', id, email FROM oraculo_contato
+UNION ALL SELECT 'nome do cliente', id, nome_fantasia FROM oraculo_cliente
+UNION ALL SELECT 'situação da conversa', id, status FROM oraculo_atendimento;
 COMMIT;
 
 SELECT tabela, linhas FROM conferencia.antes WHERE linhas > 0 ORDER BY tabela;
