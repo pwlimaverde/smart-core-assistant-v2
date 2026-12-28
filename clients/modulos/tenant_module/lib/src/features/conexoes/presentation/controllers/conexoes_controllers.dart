@@ -22,6 +22,7 @@ final class ConexoesController extends BaseController<List<Conexao>> {
   final DesconectarConexaoUsecase? _desconectar;
   final DefinirDepartamentoDaConexaoUsecase? _definirDepartamento;
   final DetalheDaConexaoUsecase? _detalhe;
+  final RenomearConexaoUsecase? _renomear;
 
   ConexoesController({
     required ListarConexoesUsecase listar,
@@ -33,9 +34,11 @@ final class ConexoesController extends BaseController<List<Conexao>> {
     DesconectarConexaoUsecase? desconectar,
     DefinirDepartamentoDaConexaoUsecase? definirDepartamento,
     DetalheDaConexaoUsecase? detalhe,
+    RenomearConexaoUsecase? renomear,
   }) : _desconectar = desconectar,
        _definirDepartamento = definirDepartamento,
        _detalhe = detalhe,
+       _renomear = renomear,
        _listar = listar,
        _reconectar = reconectar,
        _remover = remover,
@@ -63,7 +66,10 @@ final class ConexoesController extends BaseController<List<Conexao>> {
       final estado = await _pareamento(ConexaoIdParameters(id: conexao.id));
       conferidas.add(
         estado is Success<EstadoPareamento, ConexoesError>
-            ? conexao.comEstado(estado.value.estado)
+            ? conexao.comEstado(
+                estado.value.estado,
+                recuperacao: estado.value.recuperacao,
+              )
             : conexao,
       );
     }
@@ -147,6 +153,28 @@ final class ConexoesController extends BaseController<List<Conexao>> {
                 c.comDepartamento(departamentoId, departamentoNome)
               else
                 c,
+          ]),
+        );
+      }
+    }
+    return res;
+  }
+
+  /// Troca o nome que a equipe vê. Não recarrega, pelo mesmo motivo do
+  /// departamento: é um rótulo, e o provedor não precisa ser consultado.
+  Future<ReturnSuccessOrError<Unit, ConexoesError>> renomear(
+    int id,
+    String nome,
+  ) async {
+    final usecase = _renomear;
+    if (usecase == null) return const Failure(ConexoesInesperado());
+    final res = await usecase(RenomearConexaoParameters(id: id, nome: nome));
+    if (res is Success) {
+      if (state case SuccessState<List<Conexao>>(:final data)) {
+        emit(
+          SuccessState<List<Conexao>>([
+            for (final c in data)
+              if (c.id == id) c.comNome(nome) else c,
           ]),
         );
       }

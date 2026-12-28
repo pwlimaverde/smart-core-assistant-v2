@@ -3781,6 +3781,7 @@ const GetMyWhatsappInstanceStatusResponse$json = {
       '5': 8,
       '10': 'agendaPerguntaPendente'
     },
+    {'1': 'recuperacao', '3': 4, '4': 1, '5': 9, '10': 'recuperacao'},
   ],
 };
 
@@ -3789,7 +3790,8 @@ final $typed_data.Uint8List getMyWhatsappInstanceStatusResponseDescriptor =
     $convert.base64Decode(
         'CiNHZXRNeVdoYXRzYXBwSW5zdGFuY2VTdGF0dXNSZXNwb25zZRIpChBjb25uZWN0aW9uX3N0YX'
         'RlGAEgASgJUg9jb25uZWN0aW9uU3RhdGUSFwoHcXJfY29kZRgCIAEoCVIGcXJDb2RlEjgKGGFn'
-        'ZW5kYV9wZXJndW50YV9wZW5kZW50ZRgDIAEoCFIWYWdlbmRhUGVyZ3VudGFQZW5kZW50ZQ==');
+        'ZW5kYV9wZXJndW50YV9wZW5kZW50ZRgDIAEoCFIWYWdlbmRhUGVyZ3VudGFQZW5kZW50ZRIgCg'
+        'tyZWN1cGVyYWNhbxgEIAEoCVILcmVjdXBlcmFjYW8=');
 
 @$core.Deprecated('Use campoConfiguracaoCanalDescriptor instead')
 const CampoConfiguracaoCanal$json = {
@@ -7076,6 +7078,21 @@ final $typed_data.Uint8List definirDepartamentoDaConexaoRequestDescriptor =
     $convert.base64Decode(
         'CiNEZWZpbmlyRGVwYXJ0YW1lbnRvRGFDb25leGFvUmVxdWVzdBIOCgJpZBgBIAEoBVICaWQSJw'
         'oPZGVwYXJ0YW1lbnRvX2lkGAIgASgFUg5kZXBhcnRhbWVudG9JZA==');
+
+@$core.Deprecated('Use renameMyWhatsappInstanceRequestDescriptor instead')
+const RenameMyWhatsappInstanceRequest$json = {
+  '1': 'RenameMyWhatsappInstanceRequest',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 5, '10': 'id'},
+    {'1': 'nome', '3': 2, '4': 1, '5': 9, '10': 'nome'},
+  ],
+};
+
+/// Descriptor for `RenameMyWhatsappInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List renameMyWhatsappInstanceRequestDescriptor =
+    $convert.base64Decode(
+        'Ch9SZW5hbWVNeVdoYXRzYXBwSW5zdGFuY2VSZXF1ZXN0Eg4KAmlkGAEgASgFUgJpZBISCgRub2'
+        '1lGAIgASgJUgRub21l');
 
 @$core.Deprecated('Use detalheDaConexaoRequestDescriptor instead')
 const DetalheDaConexaoRequest$json = {

@@ -105,6 +105,7 @@ final class EstadoPareamentoDatasource
       estado: resp.connectionState,
       qrCode: resp.qrCode,
       agendaPerguntaPendente: resp.agendaPerguntaPendente,
+      recuperacao: resp.recuperacao,
     );
   }
 }
@@ -164,6 +165,27 @@ final class DefinirDepartamentoDaConexaoDatasource
       proto.DefinirDepartamentoDaConexaoRequest(
         id: parameters.id,
         departamentoId: parameters.departamentoId,
+      ),
+    );
+    return unit;
+  }
+}
+
+/// Troca o nome que a equipe vê na conexão.
+final class RenomearConexaoDatasource
+    implements Datasource<Unit, RenomearConexaoParameters> {
+  final proto.AdminServiceClient _client;
+
+  const RenomearConexaoDatasource({required proto.AdminServiceClient client})
+    // ignore: prefer_initializing_formals
+    : _client = client;
+
+  @override
+  Future<Unit> call(RenomearConexaoParameters parameters) async {
+    await _client.renameMyWhatsappInstance(
+      proto.RenameMyWhatsappInstanceRequest(
+        id: parameters.id,
+        nome: parameters.nome,
       ),
     );
     return unit;

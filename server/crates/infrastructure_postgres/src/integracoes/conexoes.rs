@@ -36,6 +36,61 @@ pub struct ConexaoComDepartamento {
     pub id: i32,
     pub departamento_id: Option<i32>,
     pub departamento_nome: Option<String>,
+    /// O nome que a equipe deu à conexão. `None` = o do provedor.
+    pub nome_exibicao: Option<String>,
+}
+
+/// O que aconteceu com o pedido de renomear.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renomeacao {
+    Feita {
+        anterior: String,
+    },
+    /// Conexão inexistente, removida ou de outro tenant.
+    NaoEncontrada,
+    /// Outra conexão do tenant já aparece com esse nome.
+    NomeEmUso,
+}
+
+/// Troca o nome que a equipe vê. O `name` fica: é o endereço da instância no
+/// provedor.
+#[tracing::instrument(skip_all, fields(id = id))]
+pub async fn renomear(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    id: i32,
+    nome: &str,
+) -> Result<Renomeacao, DbError> {
+    ctx.exigir_qualquer(&["operacional:admin", "tenant:admin"])?;
+    // Trava as conexões do tenant: dois pedidos ao mesmo tempo não terminam com
+    // o mesmo nome.
+    let conexoes = sqlx::query_as::<_, (i32, String)>(
+        r#"SELECT id, COALESCE(nome_exibicao, name) FROM whatsapp_instance
+            WHERE tenant_id = $1 AND excluido_em IS NULL
+            ORDER BY id FOR UPDATE"#,
+    )
+    .bind(ctx.tenant_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let Some((_, anterior)) = conexoes.iter().find(|(i, _)| *i == id) else {
+        return Ok(Renomeacao::NaoEncontrada);
+    };
+    let novo = nome.to_lowercase();
+    if conexoes
+        .iter()
+        .any(|(i, atual)| *i != id && atual.to_lowercase() == novo)
+    {
+        return Ok(Renomeacao::NomeEmUso);
+    }
+    sqlx::query("UPDATE whatsapp_instance SET nome_exibicao = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(ctx.tenant_id)
+        .bind(id)
+        .bind(nome)
+        .execute(&mut **tx)
+        .await?;
+    Ok(Renomeacao::Feita {
+        anterior: anterior.clone(),
+    })
 }
 
 /// P7 — liga a conexão a um departamento. `None` desfaz o vínculo.
@@ -97,7 +152,8 @@ pub async fn departamentos_das_conexoes(
     ctx: &RequestContext,
 ) -> Result<Vec<ConexaoComDepartamento>, DbError> {
     let rows = sqlx::query_as::<_, ConexaoComDepartamento>(
-        r#"SELECT i.id, i.departamento_id, d.nome AS departamento_nome
+        r#"SELECT i.id, i.departamento_id, d.nome AS departamento_nome,
+                  i.nome_exibicao
              FROM whatsapp_instance i
              LEFT JOIN oraculo_departamento d
                     ON d.id = i.departamento_id AND d.tenant_id = i.tenant_id
@@ -121,7 +177,7 @@ pub async fn detalhe(
 ) -> Result<Option<DetalheDaConexao>, DbError> {
     ctx.exigir_qualquer(&["operacional:read", "operacional:admin", "tenant:admin"])?;
     let row = sqlx::query_as::<_, DetalheDaConexao>(
-        r#"SELECT i.id, i.name, i.instance_id, i.phone_number, i.connection_state,
+        r#"SELECT i.id, COALESCE(i.nome_exibicao, i.name) AS name, i.instance_id, i.phone_number, i.connection_state,
                   i.active, i.provider, i.resposta_bot, i.departamento_id,
                   d.nome AS departamento_nome, i.last_state_check, i.created_at,
                   (SELECT COUNT(*) FROM oraculo_atendimento a

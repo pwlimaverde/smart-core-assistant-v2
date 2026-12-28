@@ -14273,12 +14273,14 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
     $core.String? connectionState,
     $core.String? qrCode,
     $core.bool? agendaPerguntaPendente,
+    $core.String? recuperacao,
   }) {
     final result = create();
     if (connectionState != null) result.connectionState = connectionState;
     if (qrCode != null) result.qrCode = qrCode;
     if (agendaPerguntaPendente != null)
       result.agendaPerguntaPendente = agendaPerguntaPendente;
+    if (recuperacao != null) result.recuperacao = recuperacao;
     return result;
   }
 
@@ -14300,6 +14302,7 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'connectionState')
     ..aOS(2, _omitFieldNames ? '' : 'qrCode')
     ..aOB(3, _omitFieldNames ? '' : 'agendaPerguntaPendente')
+    ..aOS(4, _omitFieldNames ? '' : 'recuperacao')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -14356,6 +14359,18 @@ class GetMyWhatsappInstanceStatusResponse extends $pb.GeneratedMessage {
   $core.bool hasAgendaPerguntaPendente() => $_has(2);
   @$pb.TagNumber(3)
   void clearAgendaPerguntaPendente() => $_clearField(3);
+
+  /// Fora do ar, quem resolve: "automatica" (o servidor religa sozinho, sem QR)
+  /// ou "celular" (só lendo um QR novo). Vazio quando está no ar, quando o
+  /// provedor não respondeu ou quando ele não usa QR.
+  @$pb.TagNumber(4)
+  $core.String get recuperacao => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set recuperacao($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasRecuperacao() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearRecuperacao() => $_clearField(4);
 }
 
 class CampoConfiguracaoCanal extends $pb.GeneratedMessage {
@@ -27758,6 +27773,78 @@ class DefinirDepartamentoDaConexaoRequest extends $pb.GeneratedMessage {
   $core.bool hasDepartamentoId() => $_has(1);
   @$pb.TagNumber(2)
   void clearDepartamentoId() => $_clearField(2);
+}
+
+class RenameMyWhatsappInstanceRequest extends $pb.GeneratedMessage {
+  factory RenameMyWhatsappInstanceRequest({
+    $core.int? id,
+    $core.String? nome,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (nome != null) result.nome = nome;
+    return result;
+  }
+
+  RenameMyWhatsappInstanceRequest._();
+
+  factory RenameMyWhatsappInstanceRequest.fromBuffer(
+          $core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory RenameMyWhatsappInstanceRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RenameMyWhatsappInstanceRequest',
+      package: const $pb.PackageName(
+          _omitMessageNames ? '' : 'smartcore.contracts.queries'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'nome')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RenameMyWhatsappInstanceRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RenameMyWhatsappInstanceRequest copyWith(
+          void Function(RenameMyWhatsappInstanceRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as RenameMyWhatsappInstanceRequest))
+          as RenameMyWhatsappInstanceRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static RenameMyWhatsappInstanceRequest create() =>
+      RenameMyWhatsappInstanceRequest._();
+  @$core.override
+  RenameMyWhatsappInstanceRequest createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static RenameMyWhatsappInstanceRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<
+          RenameMyWhatsappInstanceRequest>(create);
+  static RenameMyWhatsappInstanceRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get id => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set id($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get nome => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set nome($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasNome() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearNome() => $_clearField(2);
 }
 
 /// P7 — o detalhe da conexão: o que não cabe na lista e quem investiga precisa.
