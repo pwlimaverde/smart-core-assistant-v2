@@ -12,8 +12,10 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 
+from ia_engine import telemetry
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.llm.errors import ProviderConfigException
+from ia_engine.llm.observador import ContadorDeFalhas
 from ia_engine.llm.provider_factory import build_chat_model
 from ia_engine.llm.reserva import ChatComReserva
 
@@ -90,6 +92,15 @@ async def test_saida_estruturada_do_principal_dispensa_a_reserva():
     assert reserva.chamadas == 0
 
 
+async def test_a_reserva_tambem_tem_prazo():
+    chat = _par(_chat(erro=RuntimeError("a")), _chat(texto="tarde", atraso=5))
+    chat.prazo_da_reserva_s = 0.02
+    with pytest.raises(TimeoutError):
+        await chat.ainvoke("oi")
+    with pytest.raises(TimeoutError):
+        await chat.with_structured_output(dict).ainvoke("oi")
+
+
 async def test_as_duas_falhando_sobe_o_erro_da_reserva():
     chat = _par(_chat(erro=RuntimeError("a")), _chat(erro=ValueError("b")))
     with pytest.raises(ValueError, match="b"):
@@ -122,3 +133,98 @@ def test_reserva_mal_configurada_nao_derruba_o_principal():
     assert type(chat).__name__ == "ChatOpenAI"
     with pytest.raises(ProviderConfigException):
         build_chat_model(LlmProviderSpec("maritaca", "", "", reserva=quebrada))
+
+
+# ------------------------------------------------- contador de falhas
+class _SemCredito(Exception):
+    status_code = 402
+
+
+class _Contador:
+    def __init__(self) -> None:
+        self.vistos: list[tuple[str, str]] = []
+
+    def add(self, _valor: int, rotulos: dict[str, str]) -> None:
+        self.vistos.append((rotulos["provedor"], rotulos["motivo"]))
+
+
+async def test_falha_coberta_pela_reserva_tambem_e_contada(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    contador = _Contador()
+    monkeypatch.setattr(telemetry, "_falhas_do_provedor", contador)
+    principal = _chat(erro=_SemCredito(), callbacks=[ContadorDeFalhas("maritaca")])
+    reserva = _chat(texto="ok", callbacks=[ContadorDeFalhas("google_genai")])
+    assert (await _par(principal, reserva).ainvoke("oi")).content == "ok"
+    assert contador.vistos == [("maritaca", "sem_credito")]
+
+
+async def test_principal_lento_conta_como_tempo_esgotado(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    contador = _Contador()
+    monkeypatch.setattr(telemetry, "_falhas_do_provedor", contador)
+    principal = _chat(atraso=5.0, callbacks=[ContadorDeFalhas("maritaca")])
+    await _par(principal, _chat(texto="ok")).ainvoke("oi")
+    assert contador.vistos == [("maritaca", "tempo_esgotado")]
+
+
+def test_fabrica_prende_o_contador_ao_modelo():
+    chat = build_chat_model(GEMINI)
+    assert isinstance(chat.callbacks, list)
+    assert isinstance(chat.callbacks[0], ContadorDeFalhas)
+
+
+# --------------------------------------- outro modelo da mesma conta (visão)
+class _Falha(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__("x")
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+@pytest.mark.parametrize("estruturado", [True, False])
+async def test_conta_recusada_nao_gasta_a_reserva_do_mesmo_provedor(
+    status: int, estruturado: bool
+):
+    reserva = _chat(texto="reserva")
+    par = _par(_chat(erro=_Falha(status)), reserva)
+    par.nome_principal = par.nome_reserva = "google_genai"
+    alvo: Any = par.with_structured_output(dict) if estruturado else par
+    with pytest.raises(_Falha):
+        await alvo.ainvoke("oi")
+    assert reserva.chamadas == 0
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_modelo_fora_do_ar_usa_outro_modelo_da_mesma_conta(status: int):
+    par = _par(_chat(erro=_Falha(status)), _chat(texto="reserva"))
+    par.nome_principal = par.nome_reserva = "google_genai"
+    saida = await par.with_structured_output(dict).ainvoke("oi")
+    assert saida == {"texto": "reserva"}
+
+
+async def test_sem_credito_no_principal_usa_a_reserva_de_outra_conta():
+    par = _par(_chat(erro=_Falha(402)), _chat(texto="reserva"))
+    assert (await par.ainvoke("oi")).content == "reserva"
+
+
+def test_prazo_da_especificacao_chega_a_reserva():
+    chat = build_chat_model(
+        replace(
+            GEMINI,
+            reserva=replace(GEMINI, model="gemini-3.5-flash-lite", prazo_s=20.0),
+            prazo_s=25.0,
+        )
+    )
+    assert isinstance(chat, ChatComReserva)
+    assert (chat.prazo_s, chat.prazo_da_reserva_s) == (25.0, 20.0)
+
+
+@pytest.mark.parametrize("estruturado", [True, False])
+async def test_reserva_lenta_tambem_tem_teto(estruturado: bool):
+    par = _par(_chat(erro=_Falha(503)), _chat(atraso=5.0))
+    par.prazo_da_reserva_s = 0.05
+    alvo: Any = par.with_structured_output(dict) if estruturado else par
+    with pytest.raises(TimeoutError):
+        await alvo.ainvoke("oi")

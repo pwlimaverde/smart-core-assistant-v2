@@ -12,6 +12,7 @@ use tower::ServiceExt;
 
 const SEGREDO: &str = "segredo-de-download-de-teste-32b!";
 const TOKEN: &str = "token-de-upload-de-teste";
+const TOKEN_STABLE: &str = "token-do-canal-estavel-de-teste";
 const VERSAO: &str = "0.2.0-beta.1";
 const SETUP: &str = "SmartCoreTenant-beta-Setup.exe";
 const CONTEUDO_SETUP: &[u8] = b"MZ conteudo de teste do instalador";
@@ -23,14 +24,18 @@ fn agora() -> i64 {
         .as_secs() as i64
 }
 
-fn montar(dir: &TempDir, segredo: &str) -> Router {
-    releases_server::app(releases_server::Config {
+fn config(dir: &TempDir, segredo: &str, token_stable: &str) -> releases_server::Config {
+    releases_server::Config {
         dir: dir.path().to_path_buf(),
         segredo_download: segredo.to_string(),
         token_upload: TOKEN.to_string(),
+        token_upload_stable: token_stable.to_string(),
         limite_upload_bytes: 10 * 1024 * 1024,
-    })
-    .expect("config válida")
+    }
+}
+
+fn montar(dir: &TempDir, segredo: &str) -> Router {
+    releases_server::app(config(dir, segredo, TOKEN_STABLE)).expect("config válida")
 }
 
 /// Cria um instalador publicado direto no disco (sem passar pelo upload).
@@ -377,7 +382,75 @@ fn token_de_upload_vazio_impede_a_subida() {
         dir: dir.path().to_path_buf(),
         segredo_download: SEGREDO.into(),
         token_upload: "  ".into(),
+        token_upload_stable: String::new(),
         limite_upload_bytes: 1024,
     });
     assert!(r.is_err());
+}
+
+/// Upload mínimo do canal estável, com o packId próprio dele.
+fn corpo_upload_estavel() -> Vec<u8> {
+    multipart(
+        &[("channel", "stable"), ("version", "0.2.6")],
+        &[
+            ("SmartCoreAssistant-0.2.6-stable-full.nupkg", b"PK pacote"),
+            ("releases.stable.json", br#"{"Assets":[]}"#),
+            ("SmartCoreAssistant-stable-Setup.exe", CONTEUDO_SETUP),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn v15_token_do_beta_nao_publica_no_estavel() {
+    let dir = TempDir::new().unwrap();
+    let app = montar(&dir, SEGREDO);
+    assert_eq!(
+        upload(&app, Some(TOKEN), corpo_upload_estavel()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(!dir.path().join("stable").exists(), "nada pode ser gravado");
+}
+
+#[tokio::test]
+async fn v16_token_do_estavel_publica_no_estavel_e_nao_no_beta() {
+    let dir = TempDir::new().unwrap();
+    let app = montar(&dir, SEGREDO);
+    assert_eq!(
+        upload(&app, Some(TOKEN_STABLE), corpo_upload_completo())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(!dir.path().join("beta").exists(), "nada pode ser gravado");
+    assert_eq!(
+        upload(&app, Some(TOKEN_STABLE), corpo_upload_estavel())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, corpo) = get(&app, "/api/installers/stable").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(String::from_utf8(corpo).unwrap().contains("0.2.6"));
+}
+
+#[tokio::test]
+async fn v17_sem_token_do_estavel_o_canal_fica_fechado() {
+    let dir = TempDir::new().unwrap();
+    let app = releases_server::app(config(&dir, SEGREDO, "")).expect("config válida");
+    for token in ["", TOKEN_STABLE] {
+        assert_eq!(
+            upload(&app, Some(token), corpo_upload_estavel()).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        upload(&app, Some(TOKEN), corpo_upload_estavel()).await.0,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[test]
+fn v18_tokens_iguais_nos_dois_canais_impedem_a_subida() {
+    let dir = TempDir::new().unwrap();
+    assert!(releases_server::app(config(&dir, SEGREDO, TOKEN)).is_err());
 }

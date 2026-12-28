@@ -19,7 +19,7 @@ Referências externas: `.context/plans/maritaca-padrao-dev/info_aux_maritaca-pad
 | Função | Padrão na dev | Motivo em uma linha |
 |---|---|---|
 | Texto (redação do robô, análise e pesquisa pela LLM, resumo de áudio, sugestão) | `ChatMaritaca` / `S5-br-sp` | português, inferência no Brasil, R$ 0,65 / R$ 3,25 por 1M de tokens |
-| Reserva do texto | `ChatGoogleGenerativeAI` / `gemini-3.5-flash-lite` | outro fornecedor, chave cadastrada e cota separada da leitura de mídia (a cota gratuita é por modelo) |
+| Reserva do texto | `ChatGoogleGenerativeAI` / `gemini-3.5-flash-lite` | outro fornecedor, chave cadastrada e cota separada da leitura de mídia (o limite de uso é por modelo) |
 | Decisões do robô | Jev (inalterado) | pedido do dono |
 | Imagem e PDF | Google / `gemini-2.5-flash-lite` (inalterado) | a Maritaca só extrai texto por OCR e não vê a imagem |
 | Vídeo | Google / `gemini-2.5-flash-lite` (inalterado) | único dos três que lê vídeo, com o áudio incluído |
@@ -32,8 +32,8 @@ A comparação completa, com custos e limites, está no info_aux.
 
 - **Modelo por empresa.** A configuração do Jev guarda só o **nome** do modelo de redação e de escalada. A empresa da dev tem `gemini-*` ali: com o provedor trocado, a Maritaca receberia um nome que não existe. O código passa a ignorar o nome que não é do provedor; a reserva fica sempre com `LLM_RESERVA_MODEL`. A configuração da empresa não muda.
 - **Prazo.** O worker espera 8 s pela resposta. O principal tem uma tentativa e 4 s; depois disso a reserva assume. Medido em 2026-12-23: 0,8 s numa resposta curta com saída estruturada.
-- **Cota da reserva.** A chave do Google da dev é gratuita, com teto diário por modelo (20 no `gemini-2.5-flash-lite`, já esgotado em 2026-12-23 pela leitura de mídia). A reserva cobre falhas pontuais, não uma queda longa. Sem ela, vale o texto de falha da empresa (`msg_fallback`).
-- **Privacidade.** Na cota gratuita o Google pode usar o conteúdo para melhorar os produtos. Vale para a reserva e para a leitura de mídia, como já valia antes.
+- **Cota da reserva.** Atualizado em 27/12/2026: a chave do Google da dev tem cobrança; o limite passou a ser o crédito da conta. A reserva cobre falhas pontuais, não uma queda longa. Sem ela, vale o texto de falha da empresa (`msg_fallback`).
+- **Privacidade.** Com a chave paga em uso, o Google não usa o conteúdo para melhorar os produtos. Vale para a reserva e para a leitura de mídia.
 
 ## 4. Fases
 

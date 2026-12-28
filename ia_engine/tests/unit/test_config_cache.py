@@ -394,3 +394,54 @@ def test_sugestao_de_escrita_nao_usa_a_reserva():
     )
     assert config.spec_sugestao().provider == "maritaca"
     assert config.spec_sugestao().reserva is None
+
+
+def test_reserva_da_visao_aceita_outro_modelo_do_mesmo_provedor():
+    def reserva(**campos: Any) -> Any:
+        base = {
+            "vision_provider": "google",
+            "vision_model": "gemini-3.5-flash-lite",
+            "vision_reserva_provider": "google",
+            "vision_reserva_model": "gemini-2.5-flash-lite",
+        }
+        config = RuntimeConfig.model_validate_json(_payload(**{**base, **campos}))
+        return config.spec_vision().reserva
+
+    ativa = reserva()
+    assert (ativa.provider, ativa.model, ativa.api_key) == (
+        "google_genai",
+        "gemini-2.5-flash-lite",
+        "goog-key",
+    )
+    # O mesmo modelo não é reserva; vazia ou sem chave, também não.
+    assert reserva(vision_model="gemini-2.5-flash-lite") is None
+    assert reserva(vision_reserva_model=" ") is None
+    assert reserva(vision_reserva_provider="") is None
+    assert reserva(google_api_key="") is None
+    openai = reserva(
+        vision_reserva_provider="openai",
+        vision_reserva_model="gpt-x",
+        openai_api_key="sk-visao",
+    )
+    assert (openai.provider, openai.api_key) == ("openai", "sk-visao")
+
+
+@pytest.mark.parametrize("classe", ["", "ChatAnthropic"])
+def test_provedor_vazio_ou_desconhecido_nao_vira_openai(classe: str):
+    config = RuntimeConfig(
+        tenant_id="t1",
+        llm_class=classe,
+        model="modelo",
+        embeddings_class=classe,
+        embeddings_model="modelo",
+        vision_provider=classe,
+        transcription_provider=classe,
+        openai_api_key="sk-openai",
+    )
+    for spec in (
+        config.spec_llm(),
+        config.spec_embeddings(),
+        config.spec_vision(),
+        config.spec_transcription(),
+    ):
+        assert (spec.provider, spec.api_key) == ("", "")

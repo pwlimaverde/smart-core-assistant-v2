@@ -103,6 +103,29 @@ marcador() {
     >> "$LOG_DEPLOYS"
 }
 
+# Migrações que o banco já tem e o bundle alvo não conhece, uma por linha. Vazio =
+# o alvo sobe nesse banco. Com qualquer uma, o sqlx recusa subir o data_postgres
+# ("was previously applied but is missing"), então a imagem antiga não é saída.
+#
+# Quem responde é o banco (_sqlx_migrations): release nova que falhou ANTES de
+# migrar pode voltar. Sem resposta do banco, supõe que tudo o que o bundle novo
+# trouxe foi aplicado (erra para o lado de não subir imagem que o banco recusa).
+#   migracoes_a_frente <bundle-alvo> <bundle-novo>
+migracoes_a_frente() {
+  local alvo="$1" novo="$2" aplicadas versao
+  if aplicadas=$(dc "$novo" exec -T postgres psql -At \
+      -U "$(le_chave "$ARQ_ENV" POSTGRES_USER)" -d "$(le_chave "$ARQ_ENV" POSTGRES_DB)" \
+      -c 'SELECT version FROM _sqlx_migrations ORDER BY version' 2>/dev/null </dev/null) && [ -n "$aplicadas" ]; then
+    while read -r versao; do
+      # O arquivo é 0077_nome.sql; no banco a versão é o número 77.
+      grep -qE "^0*${versao}_" "$alvo/MIGRATIONS" 2>/dev/null && continue
+      grep -E "^0*${versao}_" "$novo/MIGRATIONS" 2>/dev/null || echo "$versao (sem arquivo no bundle)"
+    done <<< "$aplicadas"
+  else
+    comm -23 <(sort "$novo/MIGRATIONS" 2>/dev/null) <(sort "$alvo/MIGRATIONS" 2>/dev/null)
+  fi
+}
+
 # Redes externas que o compose do ambiente consome. As de telemetria são por
 # ambiente; se faltarem, são criadas e o otel-collector é ligado a elas (o
 # compose da observabilidade também as declara, para sobreviver a recreate).

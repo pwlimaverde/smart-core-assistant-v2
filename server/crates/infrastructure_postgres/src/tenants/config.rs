@@ -254,8 +254,30 @@ pub async fn resolve_runtime_config(
         prompts: serde_json::Value::Object(Default::default()),
     });
 
-    let llm_class = fallback(tc.llm_class, "LLM_CLASS");
-    let model = fallback(tc.model, "MODEL");
+    let (llm_class, model) =
+        par_provedor_modelo(&core, tc.llm_class, tc.model, "LLM_CLASS", "MODEL");
+    let (transcription_provider, transcription_model) = par_provedor_modelo(
+        &core,
+        tc.transcription_provider,
+        tc.transcription_model,
+        "TRANSCRIPTION_PROVIDER",
+        "TRANSCRIPTION_MODEL",
+    );
+    let (vision_provider, vision_model) = par_provedor_modelo(
+        &core,
+        tc.vision_provider,
+        tc.vision_model,
+        "VISION_PROVIDER",
+        "VISION_MODEL",
+    );
+    let (embeddings_class, embeddings_model) = par_provedor_modelo(
+        &core,
+        tc.embeddings_class,
+        tc.embeddings_model,
+        "EMBEDDINGS_CLASS",
+        "EMBEDDINGS_MODEL",
+    );
+    let (llm_reserva_class, llm_reserva_model) = reserva_do_texto(&core, &llm_class);
     let sugestao_escrita = super::sugestao_escrita::ConfigSugestaoEscrita::resolver(
         sugestao_modo.as_deref(),
         &llm_class,
@@ -282,18 +304,18 @@ pub async fn resolve_runtime_config(
         llm_class,
         model,
         llm_temperature: fallback_dec(tc.llm_temperature, "LLM_TEMPERATURE"),
-        transcription_provider: fallback(tc.transcription_provider, "TRANSCRIPTION_PROVIDER"),
-        transcription_model: fallback(tc.transcription_model, "TRANSCRIPTION_MODEL"),
+        transcription_provider,
+        transcription_model,
         transcription_enabled: fallback_bool(tc.transcription_enabled, "TRANSCRIPTION_ENABLED"),
         analise_previa_habilitada: fallback_bool(
             analise.as_ref().and_then(|a| a.0),
             "ANALISE_PREVIA_HABILITADA",
         ),
         entity_types: tipos_de_entidade(analise.as_ref().map(|a| &a.1)),
-        vision_provider: fallback(tc.vision_provider, "VISION_PROVIDER"),
-        vision_model: fallback(tc.vision_model, "VISION_MODEL"),
-        embeddings_class: fallback(tc.embeddings_class, "EMBEDDINGS_CLASS"),
-        embeddings_model: fallback(tc.embeddings_model, "EMBEDDINGS_MODEL"),
+        vision_provider,
+        vision_model,
+        embeddings_class,
+        embeddings_model,
         // Parâmetros do RAG: zero no tenant é "não configurado", e cai no
         // global. A tela e a migração gravavam 0 no campo deixado em branco, e
         // o 0 valia literalmente: distância máxima 0 recusava toda intenção e
@@ -333,8 +355,24 @@ pub async fn resolve_runtime_config(
                 .map(|v| v.trim().to_string())
                 .unwrap_or_default(),
         ),
-        llm_reserva_class: core.get("LLM_RESERVA_CLASS").cloned().unwrap_or_default(),
-        llm_reserva_model: core.get("LLM_RESERVA_MODEL").cloned().unwrap_or_default(),
+        llm_reserva_class,
+        llm_reserva_model,
+        vision_reserva_provider: core
+            .get("VISION_RESERVA_PROVIDER")
+            .cloned()
+            .unwrap_or_default(),
+        vision_reserva_model: core
+            .get("VISION_RESERVA_MODEL")
+            .cloned()
+            .unwrap_or_default(),
+        transcricao_reserva_provider: core
+            .get("TRANSCRICAO_RESERVA_PROVIDER")
+            .cloned()
+            .unwrap_or_default(),
+        transcricao_reserva_model: core
+            .get("TRANSCRICAO_RESERVA_MODEL")
+            .cloned()
+            .unwrap_or_default(),
         prompts,
         // Só o global: a chave do Jev é da plataforma. Ler o JSONB do tenant
         // aqui deixaria um tenant usar outra conta TypeSafe.
@@ -363,6 +401,74 @@ pub async fn resolve_runtime_config(
         regras_transferencia,
         sugestao_escrita,
     })
+}
+
+/// Slug do provedor a partir do nome de classe ou do próprio slug.
+///
+/// `None` para vazio ou desconhecido: adivinhar um provedor mandaria o texto, e
+/// a chave de outro, para quem ninguém escolheu. Mesma tabela de
+/// `config/models.py` dos dois motores.
+pub fn slug_do_provedor(classe: &str) -> Option<&'static str> {
+    let classe = classe.to_lowercase();
+    [
+        ("groq", "groq"),
+        ("google", "google_genai"),
+        ("gemini", "google_genai"),
+        ("maritaca", "maritaca"),
+        ("openai", "openai"),
+    ]
+    .into_iter()
+    .find_map(|(trecho, slug)| classe.contains(trecho).then_some(slug))
+}
+
+type Globais = std::collections::HashMap<String, String>;
+
+/// Provedor e modelo, herdados sempre juntos.
+///
+/// A empresa que preencheu só um dos dois fica com o par global: completar com o
+/// outro mandaria o modelo de um provedor para outro, que o recusa.
+fn par_provedor_modelo(
+    core: &Globais,
+    provedor: Option<String>,
+    modelo: Option<String>,
+    chave_provedor: &str,
+    chave_modelo: &str,
+) -> (String, String) {
+    let preenchido = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+    match (preenchido(provedor), preenchido(modelo)) {
+        (Some(provedor), Some(modelo)) => return (provedor, modelo),
+        (None, None) => {}
+        _ => tracing::warn!(
+            campo = chave_modelo,
+            "empresa com provedor ou modelo pela metade; usando o par global"
+        ),
+    }
+    let global = |chave: &str| core.get(chave).cloned().unwrap_or_default();
+    (global(chave_provedor), global(chave_modelo))
+}
+
+/// Reserva do texto para uma empresa cujo principal é `llm_class`.
+///
+/// A reserva global não serve a quem já usa o mesmo provedor: os dois cairiam
+/// juntos. Nesse caso o par global do texto assume, se for de outro provedor.
+fn reserva_do_texto(core: &Globais, llm_class: &str) -> (String, String) {
+    let principal = slug_do_provedor(llm_class);
+    [
+        ("LLM_RESERVA_CLASS", "LLM_RESERVA_MODEL"),
+        ("LLM_CLASS", "MODEL"),
+    ]
+    .into_iter()
+    .map(|(classe, modelo)| {
+        let global = |chave: &str| core.get(chave).cloned().unwrap_or_default();
+        (global(classe), global(modelo))
+    })
+    // Sem reserva cadastrada, o dono desligou a função: o par global não a liga.
+    .take_while(|(classe, modelo)| !classe.trim().is_empty() && !modelo.trim().is_empty())
+    .find(|(classe, _)| {
+        let slug = slug_do_provedor(classe);
+        slug.is_some() && slug != principal
+    })
+    .unwrap_or_default()
 }
 
 /// Versão do Jev quando nem o tenant nem a configuração geral dizem nada.
@@ -500,6 +606,70 @@ pub fn tipos_de_entidade(valor: Option<&serde_json::Value>) -> Vec<String> {
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests_par_provedor_modelo {
+    use super::*;
+
+    fn core() -> Globais {
+        [
+            ("LLM_CLASS", "ChatMaritaca"),
+            ("MODEL", "S5-br-sp"),
+            ("LLM_RESERVA_CLASS", "ChatGoogleGenerativeAI"),
+            ("LLM_RESERVA_MODEL", "gemini-3.5-flash-lite"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    }
+
+    #[test]
+    fn provedor_e_modelo_sao_herdados_juntos() {
+        let global = ("ChatMaritaca", "S5-br-sp");
+        for (provedor, modelo, esperado) in [
+            (None, None, global),
+            (Some(""), Some(" "), global),
+            (Some("ChatGroq"), None, global),
+            (None, Some("gpt-4o-mini"), global),
+            (Some("ChatGroq"), Some("m1"), ("ChatGroq", "m1")),
+        ] {
+            let (p, m) = par_provedor_modelo(
+                &core(),
+                provedor.map(str::to_string),
+                modelo.map(str::to_string),
+                "LLM_CLASS",
+                "MODEL",
+            );
+            assert_eq!((p.as_str(), m.as_str()), esperado);
+        }
+    }
+
+    #[test]
+    fn a_reserva_e_sempre_de_outro_provedor() {
+        let reserva = |core: &Globais, principal: &str| reserva_do_texto(core, principal).0;
+        assert_eq!(reserva(&core(), "ChatMaritaca"), "ChatGoogleGenerativeAI");
+        assert_eq!(reserva(&core(), "ChatOpenAI"), "ChatGoogleGenerativeAI");
+        // Principal no Google: o par global assume.
+        assert_eq!(reserva(&core(), "ChatGoogleGenerativeAI"), "ChatMaritaca");
+
+        // Tudo no mesmo provedor, ou reserva desligada: sem reserva.
+        let mut so_google = core();
+        so_google.insert("LLM_CLASS".into(), "ChatGoogleGenerativeAI".into());
+        assert_eq!(reserva(&so_google, "ChatGoogleGenerativeAI"), "");
+        let mut desligada = core();
+        desligada.insert("LLM_RESERVA_CLASS".into(), String::new());
+        assert_eq!(reserva(&desligada, "ChatGoogleGenerativeAI"), "");
+    }
+
+    #[test]
+    fn provedor_vazio_ou_desconhecido_nao_vira_openai() {
+        assert_eq!(slug_do_provedor("ChatOpenAI"), Some("openai"));
+        assert_eq!(slug_do_provedor("OpenAIEmbeddings"), Some("openai"));
+        assert_eq!(slug_do_provedor("google"), Some("google_genai"));
+        assert_eq!(slug_do_provedor(""), None);
+        assert_eq!(slug_do_provedor("ChatAnthropic"), None);
+    }
 }
 
 #[cfg(test)]

@@ -117,6 +117,7 @@ class _RecusaDoProvedor(Exception):
         (401, grpc.StatusCode.INVALID_ARGUMENT),
         (429, grpc.StatusCode.RESOURCE_EXHAUSTED),
         (503, grpc.StatusCode.RESOURCE_EXHAUSTED),
+        (402, grpc.StatusCode.FAILED_PRECONDITION),
         (400, grpc.StatusCode.INTERNAL),
     ],
 )
@@ -139,6 +140,9 @@ async def test_transcribe_recusa_do_provedor_chega_classificada(
         with pytest.raises(grpc.aio.AioRpcError) as exc_info:
             await stub.Transcribe(_transcribe_request())
     assert exc_info.value.code() == esperado
+    motivo = dict(exc_info.value.trailing_metadata() or ()).get("ia-motivo")
+    esperados = {401: "credencial", 403: "credencial", 402: "sem_credito"}
+    assert motivo == esperados.get(status_http)
     # A mensagem do provedor pode trazer a chave: nunca sai do ia_engine.
     assert "gsk-segredo" not in (exc_info.value.details() or "")
 
@@ -336,7 +340,7 @@ class _ContextQueNaoPropaga:
     garante `NoReturn` mesmo nesse cenário defensivo."""
 
     async def abort(
-        self, _code: grpc.StatusCode, _detail: str
+        self, _code: grpc.StatusCode, _detail: str, _extra: object = ()
     ) -> None:
         return None
 

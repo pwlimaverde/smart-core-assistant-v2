@@ -10,6 +10,8 @@ services:
     environment:
       RELEASES_DIR: /data/releases
       RELEASES_UPLOAD_TOKEN: ${RELEASES_UPLOAD_TOKEN:?defina RELEASES_UPLOAD_TOKEN no .env}
+      # Só o canal estável; vazio = publicação no estável recusada.
+      RELEASES_UPLOAD_TOKEN_STABLE: ${RELEASES_UPLOAD_TOKEN_STABLE:-}
       RELEASES_DOWNLOAD_SECRET: ${RELEASES_DOWNLOAD_SECRET:-}
       RELEASES_MAX_UPLOAD_MB: ${RELEASES_MAX_UPLOAD_MB:-500}
       RUST_LOG: releases_server=info,tower_http=info

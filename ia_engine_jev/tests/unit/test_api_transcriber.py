@@ -9,9 +9,13 @@ redigida no repr).
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatResult
 from pydantic import SecretStr
 
 from ia_engine_jev.config.models import RuntimeConfig
@@ -197,10 +201,10 @@ def test_build_transcriber_groq_primary_unico_attempt():
     assert attempts[0].model == "whisper-large-v3-turbo"  # default aplicado
 
 
-def test_build_transcriber_provider_vazio_assume_groq():
-    spec = LlmProviderSpec(provider="", model="", api_key="gsk-x")
-    attempts = build_transcriber(spec)._attempts  # type: ignore[attr-defined]
-    assert attempts[0].provider == "groq"
+@pytest.mark.parametrize("provider", ["", "google_genai", "desconhecido"])
+def test_build_transcriber_so_envia_a_chave_ao_provedor_dela(provider: str):
+    spec = LlmProviderSpec(provider=provider, model="", api_key="chave-falsa")
+    assert build_transcriber(spec)._attempts == ()  # type: ignore[attr-defined]
 
 
 def test_build_transcriber_arma_fallback_openai_via_extra_params():
@@ -302,3 +306,108 @@ def test_chave_de_reserva_fora_do_repr():
 def test_maritaca_nao_transcreve_e_a_chave_dela_nao_vai_a_groq():
     spec = LlmProviderSpec(provider="maritaca", model="S5", api_key="chave-falsa")
     assert build_transcriber(spec)._attempts == ()
+
+
+# --------------------------------------------------------- reserva no Google
+_COM_GOOGLE = {
+    "google_api_key": "goog-x",
+    "transcricao_reserva_provider": "google",
+    "transcricao_reserva_model": "gemini-2.5-flash-lite",
+}
+
+
+class _ChatGoogle:
+    """Fábrica de chat falsa: guarda a especificação e as mensagens."""
+
+    def __init__(self, texto: str) -> None:
+        self.texto = texto
+        self.specs: list[LlmProviderSpec] = []
+        self.mensagens: list[Any] = []
+
+    def __call__(self, spec: LlmProviderSpec) -> Any:
+        self.specs.append(spec)
+        mensagens = self.mensagens
+
+        class _Chat(GenericFakeChatModel):
+            async def _agenerate(
+                self, messages: Any, *args: Any, **kwargs: Any
+            ) -> ChatResult:
+                mensagens.extend(messages)
+                return self._generate(messages)
+
+        return _Chat(messages=iter([AIMessage(self.texto)]))
+
+
+def _transcritor(
+    google: _ChatGoogle, rec: _Recorder, **campos: str
+) -> ApiTranscriber:
+    spec = _config(**{**_COM_GOOGLE, **campos}).spec_transcription()
+    return ApiTranscriber(
+        build_transcriber(spec)._attempts,
+        client_factory=rec.factory,
+        chat_factory=google,
+    )
+
+
+@pytest.mark.asyncio
+async def test_groq_fora_do_ar_transcreve_no_google():
+    google = _ChatGoogle(" bom dia ")
+    rec = _Recorder({_GROQ_BASE_URL: RuntimeError("groq 503")})
+
+    texto = await _transcritor(google, rec)(b"audio", "audio/ogg; codecs=opus", "pt")
+
+    assert texto == "bom dia"
+    assert [(s.provider, s.model, s.api_key) for s in google.specs] == [
+        ("google_genai", "gemini-2.5-flash-lite", "goog-x")
+    ]
+    midia = google.mensagens[0].content[1]
+    assert midia == {"type": "media", "mime_type": "audio/ogg", "data": "YXVkaW8="}
+
+
+@pytest.mark.asyncio
+async def test_google_sem_fala_e_audio_vazio():
+    rec = _Recorder({_GROQ_BASE_URL: RuntimeError("groq 503")})
+    transcritor = _transcritor(_ChatGoogle("SEM_FALA."), rec)
+    assert await transcritor(b"audio", "audio/ogg", "pt") == ""
+
+
+@pytest.mark.asyncio
+async def test_silencio_reconhecido_pela_groq_nao_vai_ao_google():
+    google = _ChatGoogle("fala inventada")
+    transcritor = _transcritor(google, _Recorder({_GROQ_BASE_URL: "  "}))
+    assert await transcritor(b"audio", "audio/ogg", "pt") == ""
+    assert google.specs == []
+
+
+@pytest.mark.asyncio
+async def test_groq_lenta_cede_a_vez_ao_google():
+    class _Lento:
+        class audio:  # noqa: N801 — forma do SDK
+            class transcriptions:  # noqa: N801
+                @staticmethod
+                async def create(**_kwargs: Any) -> Any:
+                    await asyncio.sleep(5)
+
+    tentativas = build_transcriber(_config(**_COM_GOOGLE).spec_transcription())
+    transcritor = ApiTranscriber(
+        tentativas._attempts,
+        client_factory=lambda *_: _Lento(),
+        chat_factory=_ChatGoogle("oi"),
+        prazo_com_reserva_s=0.05,
+    )
+    assert await transcritor(b"audio", "audio/ogg", "pt") == "oi"
+
+
+def test_reserva_do_google_vem_antes_da_openai_e_se_desliga_vazia():
+    def provedores(**campos: str) -> list[str]:
+        spec = _config(**{**_COM_GOOGLE, **campos}).spec_transcription()
+        return [t.provider for t in build_transcriber(spec)._attempts]
+
+    assert provedores() == ["groq", "google_genai"]
+    assert provedores(openai_fallback_api_key="sk-r") == [
+        "groq",
+        "google_genai",
+        "openai",
+    ]
+    assert provedores(transcricao_reserva_provider="") == ["groq"]
+    assert provedores(google_api_key="") == ["groq"]

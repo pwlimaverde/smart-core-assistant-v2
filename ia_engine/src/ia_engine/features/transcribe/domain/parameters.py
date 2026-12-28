@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from py_return_success_or_error import Parameters
 
@@ -19,3 +19,5 @@ class TranscribeParameters(Parameters):
     transcription_provider: LlmProviderSpec
     # Modelo de chat do tenant: o de transcrição (Whisper) não gera texto.
     resumo_provider: LlmProviderSpec
+    # Overrides de prompt da empresa (chave ausente => texto do código).
+    prompts: dict[str, str] = field(default_factory=dict)
