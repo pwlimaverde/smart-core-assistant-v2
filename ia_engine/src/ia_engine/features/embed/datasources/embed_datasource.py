@@ -9,6 +9,7 @@ from py_return_success_or_error import DataSource
 
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.features.embed.domain.parameters import EmbedParameters
+from ia_engine.llm.consumo import registrar_embedding
 from ia_engine.llm.falha_provedor import contando_falhas
 
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
@@ -25,4 +26,6 @@ class EmbedDataSource(DataSource[list[list[float]], EmbedParameters]):
     ) -> list[list[float]]:
         embeddings = self._embeddings_factory(parameters.embeddings_provider)
         with contando_falhas(parameters.embeddings_provider.provider):
-            return await embeddings.aembed_documents(list(parameters.textos))
+            vetores = await embeddings.aembed_documents(list(parameters.textos))
+        registrar_embedding(parameters.embeddings_provider, parameters.textos)
+        return vetores

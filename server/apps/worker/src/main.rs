@@ -109,6 +109,7 @@ type IntentsCache = CachePorTenant<Vec<ia_engine::client::IntentDefInput>>;
 use ia_client as ia_engine;
 mod buffer_mensagens;
 mod config_tenant;
+mod mascara;
 mod reanalise_midia;
 mod scheduler;
 mod transferencia_ia;
@@ -1094,7 +1095,7 @@ async fn responder_via_ia(
     let query_embedding = embedding_da_busca(
         state,
         &tenant_id_str,
-        texto_para_busca(mensagem_texto, &historico),
+        mascara::mascarar_para_busca(&texto_para_busca(mensagem_texto, &historico)),
         traceparent,
     )
     .await;
