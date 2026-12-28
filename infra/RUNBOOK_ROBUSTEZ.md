@@ -107,7 +107,7 @@ instalado pelo deploy junto com a stack. Cron do host é passo manual, e passo
 manual é o que não existe no servidor novo.
 
 - Um dump na subida (ponto de restauração a cada release) e depois a cada
-  `BACKUP_INTERVALO_SEGUNDOS` (dev: 24h; prod: 12h).
+  `BACKUP_INTERVALO_SEGUNDOS` (dev: 24h; prod: 6h).
 - Formato custom (`-Fc`): comprimido, restaurável por tabela e **verificável**.
   Todo dump passa por `pg_restore --list` antes de ser aceito.
 - Grava em `.parcial` e só renomeia no fim: dump interrompido nunca aparece com
@@ -128,13 +128,42 @@ recria o schema `public`.
 > **Restaure em dev de tempos em tempos.** É o único jeito de descobrir que o
 > dump presta antes de precisar dele.
 
-### O que ainda falta
+### Cópia fora da VM
 
-O backup é **local ao host**. Ele cobre erro de aplicação, migration ruim e
-exclusão acidental — não cobre perda do servidor inteiro. A cópia off-site (R2)
-está implementada e **desligada** (`pg_backup_remoto`, `docker/backup/enviar_remoto.sh`):
-ligar depende de bucket e credencial próprios do backup, decisão do dono; o
-passo a passo está no cabeçalho do script.
+O serviço `pg_backup_remoto` (`docker/backup/enviar_remoto.sh`) copia os dumps
+recentes, a cada hora, para `backups-db/<ambiente>/` no bucket R2 do projeto,
+cifrados com `rclone crypt`.
+
+| | dev | prod |
+|---|---|---|
+| Retenção no bucket | 14 dias | 90 dias |
+| Bucket acima de 5 GB | para de enviar | avisa e segue |
+| Bucket acima de 9 GB | não envia | não envia |
+
+- Liga com três coisas: `BACKUP_REMOTO=1` no `<env>.vars`, e no secret do ambiente
+  o profile `backup-remoto` em `COMPOSE_PROFILES` e as chaves
+  `BACKUP_REMOTO_{BUCKET,ENDPOINT,ACCESS_KEY_ID,SECRET_ACCESS_KEY,SENHA}`.
+- Desliga com `BACKUP_REMOTO=0` no `.vars` (e sem o profile, senão a sonda acusa).
+- O bucket e a credencial são os da mídia, divididos entre dev e prod: a cifra
+  protege o sigilo, não a exclusão.
+- **Sem `BACKUP_REMOTO_SENHA` a cópia não serve para nada.** Ela tem de estar
+  guardada fora do VPS.
+
+Baixar e restaurar (em qualquer máquina com Docker; `cofre.env` com modo 600 e
+apagado no fim):
+
+```bash
+# cofre.env: RCLONE_CONFIG_R2_{TYPE=s3,PROVIDER=Cloudflare,ENDPOINT,ACCESS_KEY_ID,SECRET_ACCESS_KEY}
+#   RCLONE_CONFIG_COFRE_TYPE=crypt
+#   RCLONE_CONFIG_COFRE_REMOTE=r2:<bucket>/backups-db/prod
+#   RCLONE_CONFIG_COFRE_FILENAME_ENCRYPTION=off
+#   RCLONE_CONFIG_COFRE_DIRECTORY_NAME_ENCRYPTION=false
+#   RCLONE_CONFIG_COFRE_PASSWORD=<saída de `rclone obscure -`, com a senha na entrada>
+docker run --rm --env-file cofre.env rclone/rclone lsl cofre:
+docker run --rm --env-file cofre.env -v "$PWD:/saida" rclone/rclone \
+  copy cofre:smartcore-<data>.dump /saida
+pg_restore --list smartcore-<data>.dump      # confere antes de restaurar
+```
 
 ## Alertas
 

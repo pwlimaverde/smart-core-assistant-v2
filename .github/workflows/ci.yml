@@ -544,6 +544,10 @@ jobs:
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
         run: sh infra/deploy/teste-backup-remoto.sh
+      # O mesmo script, no container que o compose usa, contra um S3 de verdade:
+      # a retenção não pode apagar mídia nem backup de outro ambiente.
+      - name: teste do envio remoto do backup contra um S3
+        run: bash infra/deploy/teste-backup-remoto-s3.sh
       - name: teste da publicação do instalador no feed (servidor falso)
         run: bash infra/ci/teste-releases-feed.sh
       - name: teste das exceções da auditoria de dependências
