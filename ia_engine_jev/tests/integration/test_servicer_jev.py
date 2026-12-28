@@ -18,6 +18,7 @@ import pytest
 from ia_engine_jev.config.models import RegraTransferencia
 from ia_engine_jev.contracts import ai_engine_pb2 as pb
 from ia_engine_jev.contracts import ai_engine_pb2_grpc as pbg
+from ia_engine_jev.features import responder_jev
 from ia_engine_jev.perguntas import conferencia as pc
 from ia_engine_jev.perguntas import conversa as pv
 from ia_engine_jev.perguntas import intencoes as pi
@@ -272,6 +273,33 @@ async def test_coleta_pede_o_que_falta(fake_chat_factory, fake_embeddings_factor
     assert r.ato == "coletar" and list(r.campos_perguntados) == ["quantidade", "arte"]
     assert fake.etapas()[:2] == ["leitura", "conferencia"]
     assert r2.ato == "transferir" and r2.motivo_transferencia == "coleta_concluida"
+
+
+async def test_sem_tempo_para_escalar_fica_a_primeira_redacao(
+    fake_chat_factory, fake_embeddings_factory, monkeypatch
+):
+    monkeypatch.setattr(responder_jev, "MINIMO_PARA_ESCALAR_S", 60.0)
+
+    def roteiro(etapa: str, _s: Any, _p: Any) -> RespostaJev:
+        if etapa.startswith("conferencia"):
+            return resposta(
+                nouls={pc.RESPOSTA_APOIADA: 0.9, pc.RESPOSTA_TRANSFERE: 0.95}
+            )
+        if etapa == "trecho":
+            return resposta(nouls={"relevante": 0.9, "responde": 0.9})
+        return resposta(nouls={pt.PEDE_INFORMACAO: 0.9})
+
+    fake = FakeJev(roteiro)
+    async with _stub(
+        fake,
+        fake_chat_factory,
+        fake_embeddings_factory,
+        jev_config={"llm": {"redacao": "mini", "escalada": "grande"}},
+    ) as stub:
+        r = await stub.Responder(_responder())
+    assert not r.escalada and r.decisao == "a_revisar"
+    assert r.modelo_llm == "mini" and r.resposta_texto
+    assert "conferencia_escalada" not in fake.etapas()
 
 
 async def test_escalada_troca_de_modelo_e_marca_a_revisar(

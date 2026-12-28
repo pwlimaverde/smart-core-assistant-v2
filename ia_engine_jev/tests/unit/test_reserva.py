@@ -90,6 +90,15 @@ async def test_saida_estruturada_do_principal_dispensa_a_reserva():
     assert reserva.chamadas == 0
 
 
+async def test_a_reserva_tambem_tem_prazo():
+    chat = _par(_chat(erro=RuntimeError("a")), _chat(texto="tarde", atraso=5))
+    chat.prazo_da_reserva_s = 0.02
+    with pytest.raises(TimeoutError):
+        await chat.ainvoke("oi")
+    with pytest.raises(TimeoutError):
+        await chat.with_structured_output(dict).ainvoke("oi")
+
+
 async def test_as_duas_falhando_sobe_o_erro_da_reserva():
     chat = _par(_chat(erro=RuntimeError("a")), _chat(erro=ValueError("b")))
     with pytest.raises(ValueError, match="b"):

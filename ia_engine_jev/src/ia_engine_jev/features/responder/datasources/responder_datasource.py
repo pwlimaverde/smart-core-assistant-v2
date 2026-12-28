@@ -8,6 +8,7 @@ pelo repositório.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 
@@ -31,6 +32,8 @@ from ia_engine_jev.shared.history import to_lc_messages
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
 _Vetor = tuple[float, ...] | None
+# Só medem uma resposta pronta: não podem atrasá-la.
+_PRAZO_DOS_VETORES_S = 3.0
 
 
 class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
@@ -95,11 +98,12 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         treinamento = parameters.dados_treinamento
         try:
             embeddings = self._embeddings_factory(parameters.embeddings_provider)
-            message_vec = await embeddings.aembed_query(parameters.mensagem)
-            response_vec = await embeddings.aembed_query(resposta)
             training_vec: list[float] | None = None
-            if treinamento and treinamento.strip():
-                training_vec = await embeddings.aembed_query(treinamento)
+            async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
+                message_vec = await embeddings.aembed_query(parameters.mensagem)
+                response_vec = await embeddings.aembed_query(resposta)
+                if treinamento and treinamento.strip():
+                    training_vec = await embeddings.aembed_query(treinamento)
         except Exception as exc:  # noqa: BLE001 — a resposta vale sem o score
             # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
             logger.warning(

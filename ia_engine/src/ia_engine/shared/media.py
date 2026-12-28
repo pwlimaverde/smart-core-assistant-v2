@@ -9,9 +9,11 @@ repositórios das features de mídia traduzem para o caso de domínio
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
-_DOWNLOAD_TIMEOUT_SECONDS = 30.0
+_DOWNLOAD_TIMEOUT_SECONDS = 15.0
 _MAX_MEDIA_SIZE_BYTES = 25 * 1024 * 1024  # 25MB
 
 
@@ -30,7 +32,9 @@ class MediaDownloadException(Exception):
         self.status = status
 
 
-def _falha_http(exc: httpx.HTTPError | httpx.InvalidURL) -> MediaDownloadException:
+def _falha_http(
+    exc: httpx.HTTPError | httpx.InvalidURL | TimeoutError,
+) -> MediaDownloadException:
     """Só o tipo e o status: o texto do httpx traz a URL inteira."""
     tipo = type(exc).__name__
     resposta = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
@@ -63,10 +67,13 @@ async def download_media(
     falha: MediaDownloadException | None = None
     content = b""
     try:
-        response = await http.get(url)
+        # O `timeout` do httpx vale por leitura: um servidor que pinga bytes o
+        # renovaria para sempre. Este é o teto do download inteiro.
+        async with asyncio.timeout(timeout):
+            response = await http.get(url)
         response.raise_for_status()
         content = response.content
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as exc:
         falha = _falha_http(exc)
     finally:
         if owns_client:
