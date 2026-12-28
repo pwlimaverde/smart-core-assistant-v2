@@ -32,10 +32,12 @@ from opentelemetry.trace import StatusCode
 from pydantic import SecretStr
 
 from ia_engine.domain.models import LlmProviderSpec
+from ia_engine.llm.consumo import ContadorDeTokens
 from ia_engine.llm.errors import ProviderConfigException
 from ia_engine.llm.falha_provedor import motivo_da_falha, status_http
 from ia_engine.llm.provider_factory import build_chat_model
-from ia_engine.telemetry import contar_falha_provedor
+from ia_engine.shared.duracao_audio import segundos_do_audio
+from ia_engine.telemetry import contar_falha_provedor, registrar_audio
 
 _tracer = trace.get_tracer("ia_engine")
 
@@ -43,6 +45,8 @@ _GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 _DEFAULT_GROQ_MODEL = "whisper-large-v3-turbo"
 _DEFAULT_OPENAI_MODEL = "gpt-transcribe"
 _GROQ_PROVIDER = "groq"
+# A Groq cobra ao menos 10 s por chamada (console.groq.com/docs/speech-to-text).
+_MINIMO_COBRADO_GROQ_S = 10.0
 _OPENAI_PROVIDER = "openai"
 _GOOGLE_PROVIDER = "google_genai"
 
@@ -226,6 +230,10 @@ class ApiTranscriber:
             file=(filename, audio_bytes, content_type),
             language=language,
         )
+        segundos = segundos_do_audio(audio_bytes)
+        if attempt.provider == _GROQ_PROVIDER:
+            segundos = max(segundos, _MINIMO_COBRADO_GROQ_S)
+        registrar_audio(attempt.provider, attempt.model, segundos)
         return (getattr(result, "text", "") or "").strip()
 
     async def _transcrever_no_google(
@@ -240,8 +248,9 @@ class ApiTranscriber:
                 extra_params=(("max_retries", "1"),),
             )
         )
-        # Quem conta a falha é o `_try`, como nos outros provedores.
-        chat.callbacks = None
+        # Quem conta a falha é o `_try`, como nos outros provedores; aqui só o
+        # consumo, que no Google é por token.
+        chat.callbacks = [ContadorDeTokens(attempt.provider, attempt.model)]
         conteudo: list[Any] = [
             {"type": "text", "text": _PROMPT_TRANSCRICAO},
             {
