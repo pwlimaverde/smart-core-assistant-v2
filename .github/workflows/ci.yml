@@ -548,6 +548,8 @@ jobs:
       # a retenção não pode apagar mídia nem backup de outro ambiente.
       - name: teste do envio remoto do backup contra um S3
         run: bash infra/deploy/teste-backup-remoto-s3.sh
+      - name: teste do dump (aplicação e Evolution) contra um Postgres
+        run: bash infra/deploy/teste-backup-bancos.sh
       - name: teste da publicação do instalador no feed (servidor falso)
         run: bash infra/ci/teste-releases-feed.sh
       - name: teste das exceções da auditoria de dependências

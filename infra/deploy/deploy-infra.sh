@@ -102,6 +102,9 @@ fi
 mkdir -p "$DIR_REL"
 TMP="$(mktemp -d "$DIR_REL/.montando-XXXXXX")"
 cp -R "$REPO/docker/$COMP/." "$TMP/"
+# O backup do Evolution usa os mesmos scripts do pg_backup da aplicação: entram no
+# bundle para o container não depender da workspace do runner.
+if [ "$COMP" = evolution ]; then cp -R "$REPO/docker/backup" "$TMP/backup"; fi
 rm -f "$TMP/.env"
 ln -s "$ARQ_ENV" "$TMP/.env"
 chmod -R u+rwX,go+rX,go-w "$TMP"; chmod 755 "$TMP"
