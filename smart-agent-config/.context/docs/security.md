@@ -60,6 +60,10 @@ O isolamento multi-tenant é a preocupação central. Dois mecanismos em profund
 - **Reserva do robô:** com `LLM_RESERVA_CLASS` preenchida, a conversa vai a um segundo provedor quando o
   primeiro falha. A chave do Google é paga: o conteúdo não é usado para melhorar os produtos dele.
   O texto da sugestão de escrita nunca vai à reserva.
+- **Reserva de imagem, vídeo e áudio:** `VISION_RESERVA_*` e `TRANSCRICAO_RESERVA_*` nascem no Google, com
+  a mesma chave que já descreve as imagens. Com isso, um áudio que a Groq não transcrever vai ao Google, e a
+  foto de uma empresa que use outro provedor de visão também, quando ele falhar. Valor vazio desliga; pôr
+  OpenAI na visão leva a mídia a mais um operador.
 - **O que fica no nosso lado:** nada. O texto e a sugestão não vão a log, trace, métrica, auditoria, banco nem
   Redis. O cache é memória do `runtime_api`, com 10 minutos de validade e chave em SHA-256.
 - **Aviso:** no primeiro uso em cada aparelho a pessoa lê que o texto vai à IA antes do primeiro

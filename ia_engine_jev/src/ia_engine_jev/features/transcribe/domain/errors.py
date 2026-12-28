@@ -11,6 +11,7 @@ from ia_engine_jev.domain.errors import (
     MediaDownloadError,
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 
 
@@ -29,6 +30,7 @@ class TranscricaoIndisponivelError(AppError):
 type TranscribeError = (
     ProviderConfigError
     | ProviderIndisponivelError
+    | ProviderSemCreditoError
     | MediaDownloadError
     | TranscricaoVaziaError
     | TranscricaoIndisponivelError

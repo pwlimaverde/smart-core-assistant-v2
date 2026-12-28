@@ -9,11 +9,13 @@ from ia_engine.domain.errors import (
     MediaDownloadError,
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 
 type InterpretMediaError = (
     ProviderConfigError
     | ProviderIndisponivelError
+    | ProviderSemCreditoError
     | MediaDownloadError
     | LlmRespostaInvalidaError
     | ErrorGeneric

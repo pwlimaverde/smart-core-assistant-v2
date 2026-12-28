@@ -28,7 +28,7 @@ from ia_engine_jev.features.responder.domain.parameters import (
 )
 from ia_engine_jev.llm.consumo import registrar_embedding
 from ia_engine_jev.llm.errors import LlmOutputInesperadoException
-from ia_engine_jev.llm.falha_provedor import status_http
+from ia_engine_jev.llm.falha_provedor import contando_falhas, status_http
 from ia_engine_jev.shared.history import to_lc_messages
 from ia_engine_jev.shared.mascara import mascarar
 
@@ -106,12 +106,13 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
             embeddings = self._embeddings_factory(parameters.embeddings_provider)
             training_vec: list[float] | None = None
             textos = [mascarar(parameters.mensagem).texto, mascarar(resposta).texto]
-            async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
-                message_vec = await embeddings.aembed_query(textos[0])
-                response_vec = await embeddings.aembed_query(textos[1])
-                if treinamento and treinamento.strip():
-                    training_vec = await embeddings.aembed_query(treinamento)
-                    textos.append(treinamento)
+            with contando_falhas(parameters.embeddings_provider.provider):
+                async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
+                    message_vec = await embeddings.aembed_query(textos[0])
+                    response_vec = await embeddings.aembed_query(textos[1])
+                    if treinamento and treinamento.strip():
+                        training_vec = await embeddings.aembed_query(treinamento)
+                        textos.append(treinamento)
             registrar_embedding(parameters.embeddings_provider, textos)
         except Exception as exc:  # noqa: BLE001 — a resposta vale sem o score
             # Só o tipo e o status: a mensagem do provedor pode citar a conversa.

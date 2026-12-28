@@ -110,6 +110,7 @@ use ia_client as ia_engine;
 mod buffer_mensagens;
 mod config_tenant;
 mod mascara;
+mod reanalise_midia;
 mod scheduler;
 mod transferencia_ia;
 
@@ -4495,7 +4496,7 @@ async fn processar_pipeline_midia(
     // de transcrição/visão ficam para uma continuação). Resolvida ANTES do presign
     // porque o kill-switch de transcrição pode dispensar as duas etapas seguintes.
     if !analisar {
-        anexar_analise_midia(state, &span, anexo, "", "", true).await;
+        anexar_analise_midia(state, &span, anexo, DesfechoAnalise::Dispensada).await;
         return;
     }
 
@@ -4505,7 +4506,8 @@ async fn processar_pipeline_midia(
         Err(e) => {
             span.record("error_code", "config_falhou");
             tracing::warn!(erro = %e, "falha ao resolver config de IA; análise ausente");
-            anexar_analise_midia(state, &span, anexo, "", "", false).await;
+            let falha = DesfechoAnalise::Falhou("config_falhou");
+            anexar_analise_midia(state, &span, anexo, falha).await;
             return;
         }
     };
@@ -4518,7 +4520,7 @@ async fn processar_pipeline_midia(
         matches!(media_type, domain_whatsapp::MediaType::Audio) && !cfg_midia;
     if audio_sem_transcricao {
         tracing::debug!("transcrição desligada para o tenant; persistindo só o ponteiro do áudio");
-        anexar_analise_midia(state, &span, anexo, "", "", true).await;
+        anexar_analise_midia(state, &span, anexo, DesfechoAnalise::Dispensada).await;
         return;
     }
 
@@ -4541,7 +4543,8 @@ async fn processar_pipeline_midia(
         Err(e) => {
             span.record("error_code", "presign_falhou");
             tracing::warn!(erro = %e, "falha ao pré-assinar URL da mídia; análise ausente");
-            anexar_analise_midia(state, &span, anexo, "", "", false).await;
+            let falha = DesfechoAnalise::Falhou("presign_falhou");
+            anexar_analise_midia(state, &span, anexo, falha).await;
             return;
         }
     };
@@ -4555,69 +4558,23 @@ async fn processar_pipeline_midia(
     // 5. Transcrição (áudio) ou interpretação (imagem/vídeo). Documento não passa por
     // IA neste ciclo — só o ponteiro é persistido. Falha na IA degrada: o ponteiro
     // já está gravado (ou vai na chamada final, se a primeira falhou).
-    let (analise, resumo) = match media_type {
-        domain_whatsapp::MediaType::Audio => {
-            match state
-                .ia_client
-                .transcribe(
-                    ia_engine::client::TranscribeInput {
-                        tenant_id: tenant_str.to_string(),
-                        media: media_ref,
-                        language: String::new(),
-                    },
-                    traceparent,
-                )
-                .await
-            {
-                Ok(out) => (out.transcricao, out.resumo),
-                Err(e) => {
-                    span.record("error_code", "ia_falhou");
-                    tracing::warn!(erro = %e, "transcrição de áudio falhou; persistindo só o ponteiro");
-                    (String::new(), String::new())
-                }
-            }
-        }
-        domain_whatsapp::MediaType::Image | domain_whatsapp::MediaType::Video => {
-            match state
-                .ia_client
-                .interpret_media(
-                    ia_engine::client::InterpretMediaInput {
-                        tenant_id: tenant_str.to_string(),
-                        media: media_ref,
-                        media_type: tipo_str.to_string(),
-                    },
-                    traceparent,
-                )
-                .await
-            {
-                Ok(out) => (out.analise, out.resumo),
-                Err(e) => {
-                    span.record("error_code", "ia_falhou");
-                    tracing::warn!(erro = %e, "interpretação de mídia falhou; persistindo só o ponteiro");
-                    (String::new(), String::new())
-                }
-            }
-        }
-        _ => (String::new(), String::new()),
-    };
+    let desfecho = analisar_midia_na_ia(state, tenant_str, tipo_str, media_ref, traceparent).await;
+    if let DesfechoAnalise::Falhou(_) = &desfecho {
+        span.record("error_code", "ia_falhou");
+    }
 
     // 6. Segunda chamada: só análise/resumo (e o ponteiro, se a primeira falhou).
-    // A IA "completa" quando não registrou falha (documento não passa pela IA).
-    let ia_ok = !(matches!(
-        media_type,
-        domain_whatsapp::MediaType::Audio
-            | domain_whatsapp::MediaType::Image
-            | domain_whatsapp::MediaType::Video
-    ) && analise.is_empty()
-        && resumo.is_empty());
-    anexar_analise_midia(state, &span, anexo, &analise, &resumo, ia_ok).await;
+    let transcricao = match &desfecho {
+        DesfechoAnalise::Analisada { analise, .. } if tipo_str == "audio" => Some(analise.clone()),
+        _ => None,
+    };
+    anexar_analise_midia(state, &span, anexo, desfecho).await;
 
     // 6b. Sentimento (N6.5): áudio transcrito também avalia o tom da conversa,
     // best-effort, em background — não atrasa o retorno deste pipeline.
-    if matches!(media_type, domain_whatsapp::MediaType::Audio) && !analise.is_empty() {
+    if let Some(texto) = transcricao {
         let state_sentimento = state.clone();
         let tenant_str_owned = tenant_str.to_string();
-        let texto = analise.clone();
         let causation = causation_id.to_string();
         let traceparent_owned = traceparent.to_string();
         tokio::spawn(async move {
@@ -4635,6 +4592,88 @@ async fn processar_pipeline_midia(
     }
 }
 
+/// O que a IA devolveu para uma mídia. `analise`/`resumo` derivam de conteúdo do
+/// contato: nada aqui implementa `Debug`, para não parar em log.
+pub(crate) enum DesfechoAnalise {
+    Analisada {
+        analise: String,
+        resumo: String,
+    },
+    /// Motivo curto (`IaEngineError::motivo`), sem a mensagem de fora.
+    Falhou(&'static str),
+    /// Não era para passar pela IA: documento, transcrição desligada, grupo.
+    Dispensada,
+}
+
+impl DesfechoAnalise {
+    /// `midia.analisada` só quando houve análise. Antes a falha saía com o mesmo
+    /// nome, e a trilha dizia que estava tudo certo.
+    fn evento_de_auditoria(&self) -> Option<&'static str> {
+        match self {
+            DesfechoAnalise::Analisada { .. } => Some("midia.analisada"),
+            DesfechoAnalise::Falhou(_) => Some("midia.analise_falhou"),
+            DesfechoAnalise::Dispensada => None,
+        }
+    }
+}
+
+/// Pede a transcrição (áudio) ou a descrição (imagem e vídeo) ao `ia_engine` e
+/// conta o desfecho. Não grava nem publica nada.
+pub(crate) async fn analisar_midia_na_ia(
+    state: &AppState,
+    tenant_str: &str,
+    tipo_str: &'static str,
+    media: ia_engine::client::MediaRefInput,
+    traceparent: &str,
+) -> DesfechoAnalise {
+    let resposta = match tipo_str {
+        "audio" => state
+            .ia_client
+            .transcribe(
+                ia_engine::client::TranscribeInput {
+                    tenant_id: tenant_str.to_string(),
+                    media,
+                    language: String::new(),
+                },
+                traceparent,
+            )
+            .await
+            .map(|out| (out.transcricao, out.resumo)),
+        "image" | "video" => state
+            .ia_client
+            .interpret_media(
+                ia_engine::client::InterpretMediaInput {
+                    tenant_id: tenant_str.to_string(),
+                    media,
+                    media_type: tipo_str.to_string(),
+                },
+                traceparent,
+            )
+            .await
+            .map(|out| (out.analise, out.resumo)),
+        _ => return DesfechoAnalise::Dispensada,
+    };
+    let desfecho = match resposta {
+        // O interruptor global do ia_engine responde vazio, sem erro: não é falha.
+        Ok((analise, _)) if analise.trim().is_empty() => DesfechoAnalise::Dispensada,
+        Ok((analise, resumo)) => DesfechoAnalise::Analisada { analise, resumo },
+        Err(e) => {
+            tracing::warn!(erro = %e, tipo = tipo_str, "análise de mídia falhou");
+            DesfechoAnalise::Falhou(e.motivo())
+        }
+    };
+    observability::usage_metrics::registrar_midia_analise(
+        tipo_str,
+        match &desfecho {
+            DesfechoAnalise::Analisada { .. } => "analisada",
+            DesfechoAnalise::Falhou("sem_fala") => "sem_fala",
+            DesfechoAnalise::Falhou(_) => "falhou",
+            DesfechoAnalise::Dispensada => "desligada",
+        },
+    );
+    desfecho
+}
+
 /// Contexto do desfecho do pipeline de mídia: ids de correlação e o ponteiro que
 /// ainda falta gravar (`None` quando a gravação logo após o upload deu certo).
 #[derive(Clone, Copy)]
@@ -4643,7 +4682,7 @@ struct ContextoAnexo<'a> {
     tenant_str: &'a str,
     atendimento_id: i32,
     mensagem_id: i32,
-    tipo_str: &'a str,
+    tipo_str: &'static str,
     inicio: std::time::Instant,
     causation_id: &'a str,
     traceparent: &'a str,
@@ -4652,8 +4691,9 @@ struct ContextoAnexo<'a> {
 
 /// Desfecho do pipeline de mídia: grava análise/resumo (e o ponteiro, se a
 /// gravação logo após o upload falhou), avisa o realtime quando o anexo só agora
-/// ficou visível, audita `midia.analisada` e registra `resultado` no span
-/// `midia.pipeline` (recebido em `span`).
+/// ficou visível, audita `midia.analisada` ou `midia.analise_falhou` e registra
+/// `resultado` no span `midia.pipeline` (recebido em `span`). Mídia dispensada da
+/// IA não gera nenhum dos dois: não houve análise.
 ///
 /// Sem nada a gravar (ponteiro já salvo e análise vazia — documento, IA falhou,
 /// transcrição desligada) não chama o `data_postgres`: a primeira chamada já fez
@@ -4665,10 +4705,13 @@ async fn anexar_analise_midia(
     state: &AppState,
     span: &tracing::Span,
     ctx: ContextoAnexo<'_>,
-    analise: &str,
-    resumo: &str,
-    completo: bool,
+    desfecho: DesfechoAnalise,
 ) {
+    let (analise, resumo) = match &desfecho {
+        DesfechoAnalise::Analisada { analise, resumo } => (analise.as_str(), resumo.as_str()),
+        _ => ("", ""),
+    };
+    let completo = !matches!(desfecho, DesfechoAnalise::Falhou(_));
     let mut payload = ctx
         .ponteiro_pendente
         .cloned()
@@ -4744,21 +4787,61 @@ async fn anexar_analise_midia(
 
     span.record("resultado", if completo { "ok" } else { "parcial" });
 
-    // Auditoria: mídia analisada (nível INFO). SEM conteúdo/transcrição — só
-    // metadados operacionais. O download em si não gera evento (o span já o rastreia).
-    state.audit_logger.info(
+    // Auditoria sem conteúdo/transcrição — só metadados operacionais. O download
+    // em si não gera evento (o span já o rastreia).
+    auditar_analise_midia(
+        state,
         ctx.tenant_uuid,
-        "midia.analisada",
-        "Mídia recebida analisada e anexada à mensagem",
-        serde_json::json!({
-            "mensagem_id": ctx.mensagem_id,
-            "tipo": ctx.tipo_str,
-            "duracao_ms": ctx.inicio.elapsed().as_millis() as i64,
-        }),
-        None,
-        None,
-        Some(ctx.causation_id.to_string()),
+        ctx.mensagem_id,
+        ctx.tipo_str,
+        ctx.inicio,
+        ctx.causation_id,
+        &desfecho,
     );
+}
+
+/// Audita o desfecho da análise: INFO quando analisada, WARN com o motivo quando
+/// a IA falhou, nada quando a mídia não passa pela IA.
+pub(crate) fn auditar_analise_midia(
+    state: &AppState,
+    tenant_uuid: Uuid,
+    mensagem_id: i32,
+    tipo_str: &'static str,
+    inicio: std::time::Instant,
+    causation_id: &str,
+    desfecho: &DesfechoAnalise,
+) {
+    let Some(evento) = desfecho.evento_de_auditoria() else {
+        return;
+    };
+    let mut contexto = serde_json::json!({
+        "mensagem_id": mensagem_id,
+        "tipo": tipo_str,
+        "duracao_ms": inicio.elapsed().as_millis() as i64,
+    });
+    let correlacao = Some(causation_id.to_string());
+    if let DesfechoAnalise::Falhou(motivo) = desfecho {
+        contexto["motivo"] = serde_json::json!(motivo);
+        state.audit_logger.warn(
+            tenant_uuid,
+            evento,
+            "A IA não analisou a mídia; o anexo segue sem descrição",
+            contexto,
+            None,
+            None,
+            correlacao,
+        );
+    } else {
+        state.audit_logger.info(
+            tenant_uuid,
+            evento,
+            "Mídia recebida analisada e anexada à mensagem",
+            contexto,
+            None,
+            None,
+            correlacao,
+        );
+    }
 }
 
 /// Resolve a config de provider de IA do tenant (via `ResolverConfigIa` no
@@ -6129,7 +6212,7 @@ mod tests {
     use transport::runtime::{Endpoint, Server};
     use uuid::Uuid;
 
-    static WORKER_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static WORKER_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn evento_message_received(tenant_id: &str) -> EventoBruto {
         let raw_event = serde_json::json!({
@@ -7867,6 +7950,69 @@ mod tests {
         pg_handle.abort();
         wa_handle.abort();
         st_handle.abort();
+    }
+
+    /// B5 — falha da IA nunca sai como `midia.analisada`, e o motivo é o do erro.
+    #[tokio::test]
+    async fn desfecho_da_analise_separa_falha_de_sucesso() {
+        use ia_engine::client::{IaEngineError, InterpretMediaOutput, MediaRefInput};
+
+        let _guard = WORKER_TEST_MUTEX.lock().await;
+        // O cliente só conecta com alguém ouvindo; nenhuma rota é chamada aqui.
+        let endereco = "tcp://127.0.0.1:29459";
+        let servidor = Server::new(Endpoint::parse(endereco).unwrap(), "flatbuffers");
+        let ouvindo = tokio::spawn(async move { servidor.run().await.unwrap() });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", endereco);
+        let cliente = Arc::new(transport::conectar_cliente("data_postgres").await.unwrap());
+
+        for (resposta, esperado) in [
+            (Err(IaEngineError::SemCredito("x".into())), "sem_credito"),
+            (Err(IaEngineError::Unavailable("x".into())), "indisponivel"),
+            (Err(IaEngineError::Invalid("x".into())), "invalido"),
+            (Ok(InterpretMediaOutput::default()), "dispensada"),
+            (
+                Ok(InterpretMediaOutput {
+                    analise: "uma nota fiscal".into(),
+                    resumo: "nota".into(),
+                }),
+                "analisada",
+            ),
+        ] {
+            let mut mock_ia = ia_engine::MockIaEngineClient::new();
+            mock_ia
+                .expect_interpret_media()
+                .times(1)
+                .return_once(move |_, _| resposta);
+            let state = AppState {
+                redis_conn: None,
+                bus_conn: None,
+                audit_logger: observability::AuditLogger::new_dummy("worker"),
+                pg_client: cliente.clone(),
+                whatsapp_client: cliente.clone(),
+                storage_client: cliente.clone(),
+                ia_client: Arc::new(mock_ia),
+                fluxos_cache: FluxosCache::novo(),
+                ia_client_jev: None,
+                intents_cache: IntentsCache::novo(),
+            };
+            let desfecho =
+                analisar_midia_na_ia(&state, "t", "image", MediaRefInput::default(), "").await;
+            let visto = match &desfecho {
+                DesfechoAnalise::Analisada { .. } => "analisada",
+                DesfechoAnalise::Falhou(motivo) => *motivo,
+                DesfechoAnalise::Dispensada => "dispensada",
+            };
+            assert_eq!(visto, esperado);
+            let evento = desfecho.evento_de_auditoria();
+            assert_eq!(
+                evento == Some("midia.analisada"),
+                esperado == "analisada",
+                "falha não pode sair como analisada: {evento:?}"
+            );
+        }
+        ouvindo.abort();
+        assert_eq!(DesfechoAnalise::Dispensada.evento_de_auditoria(), None);
     }
 
     /// F5 — imagem com `JPEGThumbnail`: a miniatura sobe ao storage ao lado da

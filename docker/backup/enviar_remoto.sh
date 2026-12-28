@@ -1,24 +1,31 @@
 #!/bin/sh
 # =============================================================================
-# Cópia dos dumps do pg_backup para fora da VM (Cloudflare R2) — DESLIGADA
+# Cópia cifrada dos dumps do pg_backup para fora da VM (Cloudflare R2)
 # =============================================================================
 # Os dumps do `pg_backup` ficam no mesmo disco da VM que hospeda o banco: perder
 # o disco ou a VM leva os dois juntos. Este script copia os dumps recentes para
-# um bucket R2 dedicado ao backup (NÃO o bucket de mídia), com credencial própria.
+# `backups-db/<ambiente>/` no bucket R2 do projeto.
 #
-# Desligado por padrão, em duas travas:
-#   - o serviço `pg_backup_remoto` só existe com COMPOSE_PROFILES=backup-remoto;
-#   - mesmo no ar, só envia com BACKUP_REMOTO=1.
-# Para ligar (decisão do dono: bucket e credencial são recurso dele), no secret
-# ENV_FILE_B64 do ambiente: COMPOSE_PROFILES=backup-remoto, BACKUP_REMOTO=1,
-# BACKUP_REMOTO_BUCKET, BACKUP_REMOTO_ENDPOINT, BACKUP_REMOTO_ACCESS_KEY_ID e
-# BACKUP_REMOTO_SECRET_ACCESS_KEY (o compose as entrega ao rclone como
-# RCLONE_CONFIG_R2_*). Opcional: BACKUP_REMOTO_PREFIXO (padrão: nenhum).
+# O bucket e a credencial são os mesmos da mídia, e divididos entre dev e prod
+# (M12). Três travas decorrem disso:
+#   - o conteúdo sobe cifrado (`rclone crypt`, senha BACKUP_REMOTO_SENHA). Sem a
+#     senha o dump é irrecuperável: ela tem de existir também fora do VPS;
+#   - o prefixo só pode ser um dos `backups-db/<ambiente>` conhecidos. Toda
+#     escrita e toda exclusão passam pelo remoto `cofre`, que tem esse prefixo
+#     como raiz: a retenção não alcança mídia nem backup de outro ambiente;
+#   - o tamanho do BUCKET INTEIRO é medido a cada ciclo. Acima do aviso (5 GB),
+#     registra e, com BACKUP_REMOTO_ACIMA_DO_AVISO=parar, deixa de enviar (dev).
+#     Acima do teto (9 GB) ninguém envia: a cota gratuita do R2 é de 10 GB.
 #
-# `rclone copy --immutable` nunca sobrescreve nem apaga nada no bucket (o nome do
-# dump tem carimbo de data), e `--s3-no-check-bucket` dispensa a permissão de
-# criar bucket: a credencial pode ser só de escrita de objeto. Retenção remota é
-# regra de ciclo de vida do próprio bucket.
+# Desligar: BACKUP_REMOTO=0 no `<env>.vars`. O serviço só existe com o profile
+# `backup-remoto` (COMPOSE_PROFILES, no secret do ambiente, junto da credencial).
+#
+# `rclone copy --immutable` nunca sobrescreve (o nome do dump tem carimbo de
+# data) e `--s3-no-check-bucket` dispensa a permissão de criar bucket.
+# A retenção só roda se houver dump recente no destino: backup parado não pode
+# terminar com a pasta vazia.
+#
+# Baixar e restaurar: infra/RUNBOOK_ROBUSTEZ.md, "Cópia fora da VM".
 #
 # Saída em JSON por linha, como o backup.sh (promtail -> Loki). Nunca registra o
 # valor de credencial: só o NOME do que falta.
@@ -29,6 +36,12 @@ ORIGEM="${BACKUP_DIR:-/backups}"
 LIGADO="${BACKUP_REMOTO:-0}"
 BUCKET="${BACKUP_REMOTO_BUCKET:-}"
 PREFIXO="${BACKUP_REMOTO_PREFIXO:-}"
+SENHA="${BACKUP_REMOTO_SENHA:-}"
+RETENCAO_DIAS="${BACKUP_REMOTO_RETENCAO_DIAS:-90}"
+PADRAO="${BACKUP_REMOTO_PADRAO:-smartcore-*.dump}"
+AVISO_BYTES="${BACKUP_REMOTO_AVISO_BYTES:-5000000000}"
+TETO_BYTES="${BACKUP_REMOTO_TETO_BYTES:-9000000000}"
+ACIMA_DO_AVISO="${BACKUP_REMOTO_ACIMA_DO_AVISO:-avisar}"
 INTERVALO="${BACKUP_REMOTO_INTERVALO_SEGUNDOS:-3600}"
 REPETICAO="${BACKUP_REMOTO_REPETICAO_SEGUNDOS:-300}"
 # Janela dos dumps enviados a cada ciclo: cobre uma VM parada por dias sem
@@ -71,26 +84,79 @@ faltando() {
     [ -n "${RCLONE_CONFIG_R2_ENDPOINT:-}" ] || f="$f BACKUP_REMOTO_ENDPOINT"
     [ -n "${RCLONE_CONFIG_R2_ACCESS_KEY_ID:-}" ] || f="$f BACKUP_REMOTO_ACCESS_KEY_ID"
     [ -n "${RCLONE_CONFIG_R2_SECRET_ACCESS_KEY:-}" ] || f="$f BACKUP_REMOTO_SECRET_ACCESS_KEY"
+    [ -n "$SENHA" ] || f="$f BACKUP_REMOTO_SENHA"
     printf '%s' "${f# }"
 }
 
-enviar() {
-    destino="r2:$BUCKET${PREFIXO:+/$PREFIXO}"
+# Sem quebra de linha, aspas e barra invertida (\134): o JSON da linha não quebra.
+erro_do_rclone() {
+    tr -d '\n"\134' </tmp/erro_remoto | head -c 300
+}
+
+# Bytes do bucket inteiro (mídia incluída): é o que conta na cota.
+tamanho_do_bucket() {
+    "$RCLONE" size "r2:$BUCKET" --json --s3-no-check-bucket -q 2>/tmp/erro_remoto |
+        sed -n 's/.*"bytes":\([0-9][0-9]*\).*/\1/p'
+}
+
+copiar() {
     # Só dumps prontos: o backup.sh grava em `.parcial` e renomeia no fim.
-    if "$RCLONE" copy "$ORIGEM" "$destino" \
-        --include 'smartcore-*.dump' \
+    "$RCLONE" copy "$ORIGEM" "cofre:" \
+        --include "$PADRAO" \
         --max-age "${JANELA_H}h" \
         --immutable \
         --s3-no-check-bucket \
+        -q 2>/tmp/erro_remoto
+}
+
+# Quantos dumps recentes estão no destino, já decifráveis com a senha atual.
+recentes() {
+    "$RCLONE" lsf "cofre:" --files-only --include "$PADRAO" \
+        --max-age "${JANELA_H}h" --s3-no-check-bucket -q 2>/tmp/erro_remoto | wc -l
+}
+
+aplicar_retencao() {
+    if "$RCLONE" delete "cofre:" \
+        --include "$PADRAO" \
+        --min-age "${RETENCAO_DIAS}d" \
+        --s3-no-check-bucket \
         -q 2>/tmp/erro_remoto; then
-        date -u +%s >"$MARCA"
-        log INFO backup.remoto_enviado "Dumps recentes copiados para fora da VM" "\"janela_h\":$JANELA_H"
         return 0
     fi
-    # Sem quebra de linha, aspas e barra invertida (\134): o JSON da linha não quebra.
-    erro="$(tr -d '\n"\134' </tmp/erro_remoto | head -c 300)"
-    log ERROR backup.remoto_falhou "Falha ao copiar os dumps para fora da VM" "\"erro\":\"$erro\""
-    return 1
+    log WARN backup.remoto_retencao_falhou "Falha ao apagar dumps vencidos no destino" "\"erro\":\"$(erro_do_rclone)\""
+}
+
+enviar() {
+    total="$(tamanho_do_bucket)"
+    if [ -z "$total" ]; then
+        log ERROR backup.remoto_falhou "Falha ao medir o bucket" "\"erro\":\"$(erro_do_rclone)\""
+        return 1
+    fi
+    enviar_agora=1
+    if [ "$total" -ge "$TETO_BYTES" ]; then
+        log ERROR backup.remoto_teto "Bucket no teto da cota: nada enviado" "\"bytes\":$total,\"teto\":$TETO_BYTES"
+        return 1
+    elif [ "$total" -ge "$AVISO_BYTES" ]; then
+        [ "$ACIMA_DO_AVISO" = "parar" ] && enviar_agora=0
+        log WARN backup.remoto_tamanho "Bucket acima do limite de aviso" "\"bytes\":$total,\"aviso\":$AVISO_BYTES,\"enviando\":$enviar_agora"
+    fi
+
+    if [ "$enviar_agora" = "1" ]; then
+        if ! copiar; then
+            log ERROR backup.remoto_falhou "Falha ao copiar os dumps para fora da VM" "\"erro\":\"$(erro_do_rclone)\""
+            return 1
+        fi
+        quantos="$(recentes)"
+        if [ "$quantos" -eq 0 ]; then
+            log ERROR backup.remoto_sem_recente "Nenhum dump recente no destino: retencao nao aplicada" "\"janela_h\":$JANELA_H"
+            return 1
+        fi
+        aplicar_retencao
+        log INFO backup.remoto_enviado "Dumps recentes copiados para fora da VM" \
+            "\"recentes\":$quantos,\"janela_h\":$JANELA_H,\"retencao_dias\":$RETENCAO_DIAS,\"bytes_bucket\":$total"
+    fi
+    date -u +%s >"$MARCA"
+    return 0
 }
 
 if [ "$LIGADO" != "1" ]; then
@@ -103,6 +169,36 @@ if [ -n "$falta" ]; then
     log ERROR backup.remoto_config_incompleta "BACKUP_REMOTO=1 sem a configuracao completa" "\"faltando\":\"$falta\""
     parado 2
 fi
+
+# Lista fechada: um prefixo errado (ou vazio) apontaria a retenção para a mídia.
+case "$PREFIXO" in
+backups-db/dev | backups-db/prod | backups-db/evolution) ;;
+*)
+    log ERROR backup.remoto_config_invalida "BACKUP_REMOTO_PREFIXO fora da lista permitida"
+    parado 2
+    ;;
+esac
+case "$RETENCAO_DIAS" in
+'' | *[!0-9]* | 0 | 0* | [1-6])
+    log ERROR backup.remoto_config_invalida "BACKUP_REMOTO_RETENCAO_DIAS precisa ser um inteiro a partir de 7"
+    parado 2
+    ;;
+esac
+
+# Remoto cifrado com raiz no prefixo. A senha entra pela entrada padrão e só
+# existe no ambiente deste processo. O nome do arquivo fica legível (só tem o
+# carimbo de data): dá para achar o dump certo antes de ter a senha em mãos.
+RCLONE_CONFIG_COFRE_TYPE=crypt
+RCLONE_CONFIG_COFRE_REMOTE="r2:$BUCKET/$PREFIXO"
+RCLONE_CONFIG_COFRE_FILENAME_ENCRYPTION=off
+RCLONE_CONFIG_COFRE_DIRECTORY_NAME_ENCRYPTION=false
+if ! RCLONE_CONFIG_COFRE_PASSWORD="$(printf '%s\n' "$SENHA" | "$RCLONE" obscure - 2>/dev/null)" ||
+    [ -z "$RCLONE_CONFIG_COFRE_PASSWORD" ]; then
+    log ERROR backup.remoto_config_invalida "Falha ao preparar a senha de cifra"
+    parado 2
+fi
+export RCLONE_CONFIG_COFRE_TYPE RCLONE_CONFIG_COFRE_REMOTE RCLONE_CONFIG_COFRE_PASSWORD \
+    RCLONE_CONFIG_COFRE_FILENAME_ENCRYPTION RCLONE_CONFIG_COFRE_DIRECTORY_NAME_ENCRYPTION
 
 log INFO backup.remoto_iniciado "Envio para fora da VM ligado" "\"intervalo_s\":$INTERVALO,\"janela_h\":$JANELA_H"
 while :; do

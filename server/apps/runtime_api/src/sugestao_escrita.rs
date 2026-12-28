@@ -8,7 +8,7 @@ use application::auth::login::{montar_envelope_request, AuthDeps};
 use application::sugestao_escrita::{IaIndisponivel, LimiteDeSugestao, Redator, RespostaDaIa};
 use async_trait::async_trait;
 use contracts::MessageKind;
-use ia_client::client::{IaEngineError, SugerirEscritaInput};
+use ia_client::client::SugerirEscritaInput;
 use uuid::Uuid;
 
 /// Curto: sem o contador não há sugestão, e quem digita não espera por ela.
@@ -60,12 +60,7 @@ impl Redator for RedatorIa<'_> {
             Ok(_) => Ok(RespostaDaIa::SemMudanca),
             Err(e) => {
                 // Só o tipo: a mensagem vem de fora e poderia ecoar o texto.
-                let motivo = match e {
-                    IaEngineError::Timeout => "timeout",
-                    IaEngineError::Unavailable(_) => "indisponivel",
-                    IaEngineError::Invalid(_) => "invalido",
-                    IaEngineError::Internal(_) => "interno",
-                };
+                let motivo = e.motivo();
                 tracing::warn!(
                     error_code = "SUGESTAO_IA_FALHOU",
                     motivo,
@@ -80,7 +75,7 @@ impl Redator for RedatorIa<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ia_client::client::SugerirEscritaOutput;
+    use ia_client::client::{IaEngineError, SugerirEscritaOutput};
     use ia_client::MockIaEngineClient;
 
     async fn pedir(
