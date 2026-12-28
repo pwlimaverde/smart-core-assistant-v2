@@ -10,6 +10,7 @@ from py_return_success_or_error import AppError, ErrorGeneric
 from ia_engine.domain.errors import (
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 
 
@@ -22,6 +23,7 @@ class EmbeddingDimensaoError(AppError):
 type EmbedError = (
     ProviderConfigError
     | ProviderIndisponivelError
+    | ProviderSemCreditoError
     | EmbeddingDimensaoError
     | ErrorGeneric
 )

@@ -323,6 +323,29 @@ pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
     );
 }
 
+/// Desfecho da análise de uma mídia pela IA. Sem tenant no rótulo: qual empresa
+/// foi está na auditoria (`midia.analise_falhou`).
+///
+/// `tipo` = `audio` | `image` | `video`; `resultado` = `analisada` | `falhou` |
+/// `sem_fala` (o áudio foi lido e não tem fala: não é falha do serviço) |
+/// `desligada` (o motor está com a transcrição desligada).
+pub fn registrar_midia_analise(tipo: &'static str, resultado: &'static str) {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_midia_analise_total")
+            .with_description("Análises de mídia pela IA, por tipo e resultado")
+            .init()
+    })
+    .add(
+        1,
+        &[
+            KeyValue::new("tipo", tipo),
+            KeyValue::new("resultado", resultado),
+        ],
+    );
+}
+
 /// Sugestão de escrita (plano 46). Sem tenant no rótulo: o recorte por empresa
 /// está no span `SugerirEscrita`.
 fn contador_sugestao_escrita() -> &'static Counter<u64> {

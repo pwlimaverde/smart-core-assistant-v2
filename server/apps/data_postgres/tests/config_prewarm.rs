@@ -169,6 +169,10 @@ async fn prewarm_publica_config_do_tenant_ativo() {
         "maritaca_api_key",
         "llm_reserva_class",
         "llm_reserva_model",
+        "vision_reserva_provider",
+        "vision_reserva_model",
+        "transcricao_reserva_provider",
+        "transcricao_reserva_model",
         "prompts",
     ] {
         assert!(

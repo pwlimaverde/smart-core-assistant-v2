@@ -1,5 +1,6 @@
 mod acesso_historico;
 mod encaminhamento;
+mod reanalise_midia;
 mod sugestao_escrita;
 
 use crate::common::{

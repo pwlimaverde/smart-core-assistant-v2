@@ -104,6 +104,7 @@ mod encaminhamento;
 mod mcp_grants;
 mod onboarding;
 mod ports;
+mod reanalise_midia;
 mod sugestao_escrita;
 mod transferencia_rpc;
 mod uniao_rpc;
@@ -2039,6 +2040,7 @@ async fn main() -> anyhow::Result<()> {
     // registro das decisões da IA.
     let server = transferencia_rpc::registrar_rotas(server, state.clone());
     let server = uniao_rpc::registrar_rotas(server, state.clone());
+    let server = reanalise_midia::registrar_rotas(server, state.clone());
     let server = sugestao_escrita::registrar_rotas(server, state.clone());
 
     tracing::info!("Servidor RPC configurado e pronto.");
