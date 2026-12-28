@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate
 from py_return_success_or_error import DataSource
 
@@ -52,8 +53,10 @@ class SentimentoDataSource(DataSource[Any, SentimentoParameters]):
     async def __call__(self, parameters: SentimentoParameters) -> Any:
         llm = self._chat_model_factory(parameters.llm)
         system = parameters.prompts.get(CHAVE_SYSTEM, "").strip() or _SYSTEM_PROMPT
+        # Mensagem pronta, e não template: chaves no texto da empresa (JSON de
+        # exemplo, trecho da base) não são variáveis.
         prompt = ChatPromptTemplate.from_messages(
-            [("system", system), ("human", _HUMAN_PROMPT)]
+            [SystemMessage(system), ("human", _HUMAN_PROMPT)]
         )
         chain = prompt | llm.with_structured_output(AnaliseAvaliacao)
         # A nota não depende de telefone nem documento: vão como marcadores.

@@ -14,6 +14,7 @@ from datetime import datetime
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from loguru import logger
 from py_return_success_or_error import DataSource
@@ -54,9 +55,11 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         llm = self._chat_model_factory(parameters.llm)
 
         system_prompt = _build_system_prompt(parameters)
+        # Mensagem pronta, e não template: chaves no texto da empresa (JSON de
+        # exemplo, trecho da base) não são variáveis.
         prompt = ChatPromptTemplate.from_messages(
             [
-                ("system", system_prompt),
+                SystemMessage(system_prompt),
                 MessagesPlaceholder(variable_name="chat_history"),
                 ("user", "{input}"),
             ]
