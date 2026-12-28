@@ -96,3 +96,11 @@ IA pago, então ligar é decisão de um administrador. `oraculo_sugestao_escrita
 guarda só se o atendente quer a sugestão, nunca o texto digitado, e some com a
 conversa ou com o usuário. Voltar para uma imagem anterior a esta migration não
 funciona (o sqlx recusa subir); prefira corrigir com uma versão nova.
+
+### `0078_modelos_de_ia_e_fallback_de_papel.sql` — padrões globais de IA
+
+Troca os modelos que a OpenAI desliga em 2027 pelos já usados na dev, só onde o
+par provedor e modelo ainda é o da 0009 (ou o vazio da 0076). Também grava
+`AUTH_FALLBACK_ROLE_HABILITADO=false` se a chave não existir: vínculo sem
+`module_permissions` passa a só leitura. Crie vínculos sempre com permissões
+explícitas.

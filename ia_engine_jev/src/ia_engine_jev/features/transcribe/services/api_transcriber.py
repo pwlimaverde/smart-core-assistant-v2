@@ -38,7 +38,6 @@ _DEFAULT_GROQ_MODEL = "whisper-large-v3-turbo"
 _DEFAULT_OPENAI_MODEL = "gpt-4o-mini-transcribe"
 _GROQ_PROVIDER = "groq"
 _OPENAI_PROVIDER = "openai"
-_MARITACA_PROVIDER = "maritaca"
 
 # Chaves opcionais em `extra_params` para armar o fallback OpenAI por tenant
 # (resolvidas pelo worker; sem mudança de proto). Ausentes => sem fallback.
@@ -190,7 +189,7 @@ def build_transcriber(spec: LlmProviderSpec) -> ApiTranscriber:
     vier preenchido (resolvido pelo worker por tenant). Sem chave alguma, o
     transcritor não tem tentativas e falha como erro de configuração.
     """
-    provider = (spec.provider or _GROQ_PROVIDER).strip().lower()
+    provider = spec.provider.strip().lower()
     extra = _extra(spec)
     attempts: list[TranscriberAttempt] = []
 
@@ -204,9 +203,8 @@ def build_transcriber(spec: LlmProviderSpec) -> ApiTranscriber:
                     base_url=None,
                 )
             )
-        elif provider != _MARITACA_PROVIDER:
-            # A Maritaca não transcreve áudio: sem este desvio, a chave dela
-            # seria enviada à Groq.
+        elif provider == _GROQ_PROVIDER:
+            # Só ela: a chave de outro provedor não pode ser enviada à Groq.
             attempts.append(
                 TranscriberAttempt(
                     provider=_GROQ_PROVIDER,

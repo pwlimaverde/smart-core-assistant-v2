@@ -28,22 +28,22 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
     ("google", "google_genai"),
     ("gemini", "google_genai"),
     ("maritaca", "maritaca"),
+    ("openai", "openai"),
 )
-_SLUG_PADRAO = "openai"
 
 
 def _slug_provedor(class_name: str) -> str:
     """Converte nome de classe LangChain em slug de provedor.
 
-    Sem correspondência cai em `openai`, que é o comportamento do lado Rust —
-    manter os dois iguais evita que a mesma config resolva para provedores
-    diferentes dependendo de quem pergunta.
+    Vazio ou desconhecido devolve "", e as fábricas recusam a chamada: cair num
+    provedor qualquer mandaria o texto para quem ninguém escolheu. O lado Rust
+    (`slug_do_provedor`) usa a mesma tabela.
     """
     lower = (class_name or "").lower()
     for fragmento, slug in _SLUG_POR_FRAGMENTO:
         if fragmento in lower:
             return slug
-    return _SLUG_PADRAO
+    return ""
 
 
 class RuntimeConfig(BaseModel):
@@ -205,5 +205,7 @@ class RuntimeConfig(BaseModel):
                 return self.google_api_key
             case "maritaca":
                 return self.maritaca_api_key
-            case _:
+            case "openai":
                 return self.openai_api_key
+            case _:
+                return ""

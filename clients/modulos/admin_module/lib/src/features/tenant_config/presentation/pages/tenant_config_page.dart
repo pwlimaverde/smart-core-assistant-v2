@@ -408,12 +408,12 @@ class _TenantConfigPageState extends State<TenantConfigPage>
           ),
           const SizedBox(height: 16),
           AppTextField(
-            label: 'Classe da LLM (ex: openai, groq)',
+            label: 'Classe da LLM (ex: ChatMaritaca, ChatGroq)',
             controller: _llmClassCtrl,
           ),
           const SizedBox(height: 16),
           AppTextField(
-            label: 'Modelo da LLM (ex: gpt-4o)',
+            label: 'Modelo da LLM (ex: S5-br-sp)',
             controller: _modelCtrl,
           ),
           const SizedBox(height: 16),

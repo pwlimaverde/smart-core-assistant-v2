@@ -7,6 +7,9 @@ name: Release Windows (Velopack)
 #   win-v0.2.0-beta.2  → versão 0.2.0-beta.2, canal beta,   build DEV  (main_dev)
 #   win-v1.0.0         → versão 1.0.0,        canal stable, build PROD (main_prod)
 #
+# Canal estável: só por tag criada pelo dono, em commit com CI verde, com
+# aprovação no environment `production-windows` antes de publicar.
+#
 # Assinatura (D5): o vpk chama o signtool em cada binário (exe, dll, Update.exe)
 # antes de empacotar e no Setup.exe no fim. O certificado vem dos secrets
 # SIGNTOOL_CERT (PFX em base64) e SIGNTOOL_PASSWORD; sem eles, o job gera um
@@ -20,9 +23,10 @@ name: Release Windows (Velopack)
 #
 # Saídas:
 #   - artefato `windows-installer-<versão>` (Setup.exe + feed do Velopack);
-#   - GitHub Release da tag com os mesmos arquivos (pré-release no beta);
-#   - POST /upload no releases_server, quando o secret RELEASES_UPLOAD_TOKEN
-#     existe e o servidor responde no /health (sem ele, só avisa);
+#   - GitHub Release da tag com os mesmos arquivos (pré-release no beta), só
+#     depois do feed;
+#   - POST /upload no releases_server, com o secret RELEASES_UPLOAD_TOKEN. Sem
+#     token aceito ou sem a versão aparecer no feed, o run FALHA;
 #   - imagem ghcr.io/<repo>-releases do releases_server.
 
 on:
@@ -43,61 +47,112 @@ concurrency:
 
 env:
   VPK_VERSION: '1.2.161'
-  PACK_ID: SmartCoreTenant
   RELEASES_URL: https://releases.smartcoreassistant.com.br
 
 jobs:
-  instalador:
-    name: Build + vpk pack (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 60
+  # Antes do build de ~30 min: versão válida, releases_server no ar e token aceito.
+  # O ensaio (branch ci/) passa pelo mesmo portão, sem publicar nada.
+  portao:
+    name: Versão, canal e destino da publicação
+    runs-on: ubuntu-latest
     permissions:
-      contents: write
-    defaults:
-      run:
-        shell: pwsh
+      contents: read
+      actions: read
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      canal: ${{ steps.v.outputs.canal }}
+      ambiente: ${{ steps.v.outputs.ambiente }}
+      api: ${{ steps.v.outputs.api }}
+      mcp: ${{ steps.v.outputs.mcp }}
+      build: ${{ steps.v.outputs.build }}
+      tag: ${{ steps.v.outputs.tag }}
+      publicar: ${{ steps.v.outputs.publicar }}
+      pack_id: ${{ steps.v.outputs.pack_id }}
+      titulo: ${{ steps.v.outputs.titulo }}
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@v7
 
       - name: Versão, canal e ambiente
         id: v
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          $publicar = 'true'
-          if ($env:INPUT_VERSION) {
-            $versao = $env:INPUT_VERSION.Trim()
-          } elseif ('${{ github.ref_type }}' -eq 'tag') {
-            $versao = "${{ github.ref_name }}" -replace '^win-v', ''
-          } else {
-            # Ensaio em branch ci/: versão descartável, nada é publicado.
-            $versao = "0.0.1-beta.${{ github.run_number }}"
-            $publicar = 'false'
-          }
-          if ($versao -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') {
-            Write-Error "Versão '$versao' fora do padrão X.Y.Z ou X.Y.Z-beta.N"
-            exit 1
-          }
-          if ($versao -match '-beta\.') { $canal = 'beta'; $amb = 'dev' } else { $canal = 'stable'; $amb = 'prod' }
+          set -euo pipefail
+          publicar=true
+          if [ -n "$INPUT_VERSION" ]; then
+            versao="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            versao="${GITHUB_REF_NAME#win-v}"
+          else
+            # Ensaio em branch ci/: versão descartável, nada é publicado. Com
+            # `ci/release-windows-estavel*`, ensaia o canal estável.
+            versao="0.0.1-beta.$GITHUB_RUN_NUMBER"
+            [[ "$GITHUB_REF_NAME" != ci/release-windows-estavel* ]] || versao="0.0.$GITHUB_RUN_NUMBER"
+            publicar=false
+          fi
+          [[ "$versao" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] \
+            || { echo "::error::versão '$versao' fora do padrão X.Y.Z ou X.Y.Z-beta.N"; exit 1; }
+          # packId próprio por canal: beta e estável instalam lado a lado, em
+          # pastas e atalhos diferentes, e um não atualiza por cima do outro.
           # Sem endereço da web do tenant: ela está fechada na borda e o
           # convite/redefinição de senha levam um código, colado no app.
-          $cfg = @{
-            dev  = @{ api = 'https://dev.smartcoreassistant.com.br'; mcp = 'https://mcp.dev.smartcoreassistant.com.br/mcp' }
-            prod = @{ api = 'https://smartcoreassistant.com.br';     mcp = 'https://mcp.smartcoreassistant.com.br/mcp' }
-          }
-          # Número de build = data do commit (mesma regra do infra/build-windows.ps1).
-          $build = git log -1 --format=%cd --date=format:%Y%m%d%H%M
-          "versao=$versao"         >> $env:GITHUB_OUTPUT
-          "canal=$canal"           >> $env:GITHUB_OUTPUT
-          "ambiente=$amb"          >> $env:GITHUB_OUTPUT
-          "api=$($cfg[$amb].api)"  >> $env:GITHUB_OUTPUT
-          "mcp=$($cfg[$amb].mcp)"  >> $env:GITHUB_OUTPUT
-          "build=$build"           >> $env:GITHUB_OUTPUT
-          "tag=win-v$versao"       >> $env:GITHUB_OUTPUT
-          "publicar=$publicar"     >> $env:GITHUB_OUTPUT
-          Write-Host "versão=$versao canal=$canal ambiente=$amb build=$build"
+          if [[ "$versao" == *-beta.* ]]; then
+            canal=beta; ambiente=dev; dominio=dev.smartcoreassistant.com.br
+            pack_id=SmartCoreTenant; titulo='Smart Core Tenant'
+          else
+            canal=stable; ambiente=prod; dominio=smartcoreassistant.com.br
+            pack_id=SmartCoreAssistant; titulo='Smart Core Assistant'
+            # A tag win-vX.Y.Z é a única porta: o environment production-windows
+            # só aceita tag, e o ruleset só deixa o dono criá-la.
+            if [ "$publicar" = true ] && [ "$GITHUB_REF" != "refs/tags/win-v$versao" ]; then
+              echo "::error::o canal estável só publica por tag win-vX.Y.Z"; exit 1
+            fi
+          fi
+          {
+            echo "versao=$versao"
+            echo "canal=$canal"
+            echo "ambiente=$ambiente"
+            echo "api=https://$dominio"
+            echo "mcp=https://mcp.$dominio/mcp"
+            # Número de build = data do commit (mesma regra do infra/build-windows.ps1).
+            echo "build=$(git log -1 --format=%cd --date=format:%Y%m%d%H%M)"
+            echo "tag=win-v$versao"
+            echo "publicar=$publicar"
+            echo "pack_id=$pack_id"
+            echo "titulo=$titulo"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # Em job próprio de publicação, depois da aprovação, é que o token do
+      # estável existe; aqui dá para exigir o CI verde antes de gastar o build.
+      - name: Exige CI verde no commit (canal estável)
+        if: steps.v.outputs.canal == 'stable' && steps.v.outputs.publicar == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infra/ci/exige-ci-verde.sh "$GITHUB_SHA"
+
+      - name: Confere o releases_server e o token (canal beta)
+        if: steps.v.outputs.canal == 'beta'
+        env:
+          UPLOAD_TOKEN: ${{ secrets.RELEASES_UPLOAD_TOKEN }}
+        run: infra/ci/releases-feed.sh confere
+
+  instalador:
+    name: Build + vpk pack (Windows)
+    needs: portao
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      PACK_ID: ${{ needs.portao.outputs.pack_id }}
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      sha256: ${{ steps.sha.outputs.sha256 }}
+      thumbprint: ${{ steps.cert.outputs.thumbprint }}
+    steps:
+      - uses: actions/checkout@v7
 
       # A imagem windows-2025-vs2026 de 07/12/2026 saiu sem o `unzip` no Git
       # Bash, e o setup.sh do flutter-action o usa para abrir o SDK (exit 127
@@ -130,7 +185,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       # vpk 1.2.x roda sobre o .NET 10.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -146,13 +201,13 @@ jobs:
           CARGOKIT_TEMP_DIR: ${{ runner.temp }}\ck
         run: |
           flutter build windows --release `
-            --target "lib/main_${{ steps.v.outputs.ambiente }}.dart" `
-            --build-name "${{ steps.v.outputs.versao }}" `
-            --dart-define=SMARTCORE_API_ENDPOINT=${{ steps.v.outputs.api }} `
-            --dart-define=SMARTCORE_MCP_ENDPOINT=${{ steps.v.outputs.mcp }} `
-            --dart-define=SMARTCORE_APP_BUILD=${{ steps.v.outputs.build }} `
-            --dart-define=SMARTCORE_APP_VERSAO=${{ steps.v.outputs.versao }} `
-            --dart-define=SMARTCORE_UPDATE_FEED_URL=${{ env.RELEASES_URL }}/feed/${{ steps.v.outputs.canal }}
+            --target "lib/main_${{ needs.portao.outputs.ambiente }}.dart" `
+            --build-name "${{ needs.portao.outputs.versao }}" `
+            --dart-define=SMARTCORE_API_ENDPOINT=${{ needs.portao.outputs.api }} `
+            --dart-define=SMARTCORE_MCP_ENDPOINT=${{ needs.portao.outputs.mcp }} `
+            --dart-define=SMARTCORE_APP_BUILD=${{ needs.portao.outputs.build }} `
+            --dart-define=SMARTCORE_APP_VERSAO=${{ needs.portao.outputs.versao }} `
+            --dart-define=SMARTCORE_UPDATE_FEED_URL=${{ env.RELEASES_URL }}/feed/${{ needs.portao.outputs.canal }}
 
       # Um --dart-define esquecido não falha o build: gera um app que aponta para
       # outro lugar. A prova é a string dentro do snapshot AOT.
@@ -161,7 +216,7 @@ jobs:
           $snap = "clients/apps/smart-core-tenant/build/windows/x64/runner/Release/data/app.so"
           if (-not (Test-Path $snap)) { Write-Error "snapshot $snap ausente"; exit 1 }
           $texto = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($snap))
-          foreach ($e in @('${{ steps.v.outputs.api }}', '${{ steps.v.outputs.mcp }}', '${{ env.RELEASES_URL }}/feed/${{ steps.v.outputs.canal }}', '${{ steps.v.outputs.versao }}')) {
+          foreach ($e in @('${{ needs.portao.outputs.api }}', '${{ needs.portao.outputs.mcp }}', '${{ env.RELEASES_URL }}/feed/${{ needs.portao.outputs.canal }}', '${{ needs.portao.outputs.versao }}')) {
             if (-not $texto.Contains($e)) { Write-Error "endereço ausente no binário: $e"; exit 1 }
             Write-Host "ok $e"
           }
@@ -232,18 +287,18 @@ jobs:
           $sign = "/fd sha256 /f `"$env:SIGN_PFX`" /p `"$env:SIGN_PASSWORD`" /tr http://timestamp.digicert.com /td sha256"
           $notas = "release-notes.md"
           @(
-            "Smart Core Tenant ${{ steps.v.outputs.versao }} (canal ${{ steps.v.outputs.canal }})",
+            "${{ needs.portao.outputs.titulo }} ${{ needs.portao.outputs.versao }} (canal ${{ needs.portao.outputs.canal }})",
             "",
-            "Instalação: por usuário, sem administrador, em %LOCALAPPDATA%\SmartCoreTenant (ex.: C:\Users\<usuário>\AppData\Local\SmartCoreTenant).",
+            "Instalação: por usuário, sem administrador, em %LOCALAPPDATA%\$($env:PACK_ID) (ex.: C:\Users\<usuário>\AppData\Local\$($env:PACK_ID)).",
             "As atualizações chegam automaticamente pelo próprio app."
           ) | Out-File -Encoding utf8 $notas
           vpk pack `
             --packId $env:PACK_ID `
-            --packVersion ${{ steps.v.outputs.versao }} `
+            --packVersion ${{ needs.portao.outputs.versao }} `
             --packDir clients/apps/smart-core-tenant/build/windows/x64/runner/Release `
             --mainExe smart_core_tenant.exe `
-            --channel ${{ steps.v.outputs.canal }} `
-            --packTitle "Smart Core Tenant" `
+            --channel ${{ needs.portao.outputs.canal }} `
+            --packTitle "${{ needs.portao.outputs.titulo }}" `
             --packAuthors "Smart Core" `
             --icon infra/branding/assets/app_icon.ico `
             --splashImage infra/branding/assets/installer-splash.png `
@@ -253,7 +308,7 @@ jobs:
             --signParams $sign `
             --outputDir releases
           Get-ChildItem releases | Format-Table Name, Length
-          $setup = "releases/$($env:PACK_ID)-${{ steps.v.outputs.canal }}-Setup.exe"
+          $setup = "releases/$($env:PACK_ID)-${{ needs.portao.outputs.canal }}-Setup.exe"
           if (-not (Test-Path $setup)) { Write-Error "Setup.exe não gerado"; exit 1 }
           (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii "$setup.sha256"
 
@@ -270,7 +325,7 @@ jobs:
           Copy-Item $nupkg.FullName "$dir.zip"
           Expand-Archive "$dir.zip" -DestinationPath $dir -Force
           $alvos = @(
-            "releases/$($env:PACK_ID)-${{ steps.v.outputs.canal }}-Setup.exe",
+            "releases/$($env:PACK_ID)-${{ needs.portao.outputs.canal }}-Setup.exe",
             (Get-ChildItem $dir -Recurse -Filter smart_core_tenant.exe | Select-Object -First 1).FullName,
             (Get-ChildItem $dir -Recurse -Filter velopack_flutter.dll | Select-Object -First 1).FullName
           )
@@ -483,11 +538,11 @@ jobs:
       - name: SHA-256 do instalador assinado
         id: sha
         run: |
-          $setup = "releases/$($env:PACK_ID)-${{ steps.v.outputs.canal }}-Setup.exe"
+          $setup = "releases/$($env:PACK_ID)-${{ needs.portao.outputs.canal }}-Setup.exe"
           $sha = (Get-Content "$setup.sha256").Trim()
           "sha256=$sha" >> $env:GITHUB_OUTPUT
           $linhas = @(
-            "### Instalador ${{ steps.v.outputs.versao }} (canal ${{ steps.v.outputs.canal }})",
+            "### Instalador ${{ needs.portao.outputs.versao }} (canal ${{ needs.portao.outputs.canal }})",
             '',
             '| Campo | Valor |',
             '|---|---|',
@@ -498,57 +553,59 @@ jobs:
           $linhas -join "`n" >> $env:GITHUB_STEP_SUMMARY
           Write-Host "SHA-256 $setup = $sha"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: windows-installer-${{ steps.v.outputs.versao }}
+          name: windows-installer-${{ needs.portao.outputs.versao }}
           path: releases/*
           if-no-files-found: error
           retention-days: 30
 
-      - name: GitHub Release
-        if: steps.v.outputs.publicar == 'true'
-        uses: softprops/action-gh-release@v2
+  # Feed primeiro, GitHub Release depois: a Release anuncia a versão, e o feed é
+  # de onde o app instalado se atualiza. Sem feed, não há o que anunciar.
+  publica:
+    name: Publica no feed e cria a GitHub Release
+    needs: [portao, instalador]
+    if: needs.portao.outputs.publicar == 'true'
+    runs-on: ubuntu-latest
+    # Estável: espera a aprovação do dono, com o instalador já testado. O secret
+    # RELEASES_UPLOAD_TOKEN desse environment é outro e só publica no estável.
+    # Beta: `windows-beta` não tem revisor nem secret (vale o do repositório).
+    environment: ${{ needs.portao.outputs.canal == 'stable' && 'production-windows' || 'windows-beta' }}
+    permissions:
+      contents: write
+    env:
+      VERSAO: ${{ needs.portao.outputs.versao }}
+      CANAL: ${{ needs.portao.outputs.canal }}
+      PACK_ID: ${{ needs.portao.outputs.pack_id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
         with:
-          tag_name: ${{ steps.v.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: Smart Core Tenant ${{ steps.v.outputs.versao }}
-          prerelease: ${{ steps.v.outputs.canal == 'beta' }}
-          files: releases/*
-          body: |
-            Instalador Windows do Smart Core Tenant — canal `${{ steps.v.outputs.canal }}`.
+          name: windows-installer-${{ needs.portao.outputs.versao }}
+          path: releases
 
-            - Baixe `${{ env.PACK_ID }}-${{ steps.v.outputs.canal }}-Setup.exe` e confira o SHA-256: `${{ steps.sha.outputs.sha256 }}` (também no `.sha256` ao lado).
-            - Instala por usuário, sem pedir administrador, em `%LOCALAPPDATA%\SmartCoreTenant`. O app se atualiza sozinho pelo feed do canal `${{ steps.v.outputs.canal }}`.
-            - Assinado (Authenticode SHA-256 com carimbo de tempo), certificado `${{ steps.cert.outputs.thumbprint }}`. No beta o certificado é **auto-assinado de desenvolvimento**: o SmartScreen continua avisando ("Editor desconhecido") até a troca por um certificado de CA pública. Em máquinas de teste, importar `infra/windows/smartcore-dev.crt` em "Autoridades de Certificação Raiz Confiáveis" faz o Windows reconhecer a assinatura.
-
-      # Publicação no releases_server. Fica de fora (com aviso) enquanto o
-      # servidor não está no ar ou o secret não existe — o instalador já saiu
-      # como artefato e Release acima.
-      - name: Publica no releases_server
-        if: steps.v.outputs.publicar == 'true'
+      - name: Publica no feed e confere a versão nele
         env:
           UPLOAD_TOKEN: ${{ secrets.RELEASES_UPLOAD_TOKEN }}
         run: |
-          if (-not $env:UPLOAD_TOKEN) {
-            Write-Host "::warning::RELEASES_UPLOAD_TOKEN não configurado — upload ao releases_server pulado"
-            exit 0
-          }
-          curl.exe -fsS --max-time 15 "$env:RELEASES_URL/health" | Out-Null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::warning::$env:RELEASES_URL/health não respondeu — upload pulado"
-            exit 0
-          }
-          $curlArgs = @('-fsS', '--max-time', '900', '-X', 'POST',
-                    '-H', "Authorization: Bearer $env:UPLOAD_TOKEN",
-                    '-F', "channel=${{ steps.v.outputs.canal }}",
-                    '-F', "version=${{ steps.v.outputs.versao }}",
-                    '-F', "notes=<release-notes.md")
-          # Só o que o servidor aceita: Setup.exe, .nupkg e os índices do canal.
-          Get-ChildItem releases -File | Where-Object { $_.Name -notlike '*.sha256' } | ForEach-Object {
-            $curlArgs += @('-F', "file=@$($_.FullName);filename=$($_.Name)")
-          }
-          curl.exe @curlArgs "$env:RELEASES_URL/upload"
-          if ($LASTEXITCODE -ne 0) { Write-Error "upload falhou ($LASTEXITCODE)"; exit 1 }
+          infra/ci/releases-feed.sh confere
+          infra/ci/releases-feed.sh publica "$CANAL" "$VERSAO" releases
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.portao.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.portao.outputs.titulo }} ${{ needs.portao.outputs.versao }}
+          prerelease: ${{ needs.portao.outputs.canal == 'beta' }}
+          files: releases/*
+          body: |
+            Instalador Windows do ${{ needs.portao.outputs.titulo }} — canal `${{ needs.portao.outputs.canal }}`.
+
+            - Baixe `${{ env.PACK_ID }}-${{ needs.portao.outputs.canal }}-Setup.exe` e confira o SHA-256: `${{ needs.instalador.outputs.sha256 }}` (também no `.sha256` ao lado).
+            - Instala por usuário, sem pedir administrador, em `%LOCALAPPDATA%\${{ env.PACK_ID }}`. O app se atualiza sozinho pelo feed do canal `${{ needs.portao.outputs.canal }}`.
+            - Assinado (Authenticode SHA-256 com carimbo de tempo), certificado `${{ needs.instalador.outputs.thumbprint }}`. No beta o certificado é **auto-assinado de desenvolvimento**: o SmartScreen continua avisando ("Editor desconhecido") até a troca por um certificado de CA pública. Em máquinas de teste, importar `infra/windows/smartcore-dev.crt` em "Autoridades de Certificação Raiz Confiáveis" faz o Windows reconhecer a assinatura.
 
   imagem-releases-server:
     name: Imagem do releases_server
@@ -558,14 +615,14 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/releases/Dockerfile

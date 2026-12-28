@@ -39,6 +39,28 @@ Esperar ~1-2 min (CI + upload). O app instalado consulta o feed a cada subida e,
 
 ---
 
+## Publicar no canal estável
+
+Só o dono: o ruleset impede qualquer outra conta de criar `win-vX.Y.Z`.
+
+1. `git tag win-v0.2.6 <commit com CI verde> && git push origin win-v0.2.6`.
+2. O workflow exige o CI verde, compila e ensaia o auto-update. O job **Publica no feed**
+   para em "Waiting for review" (environment `production-windows`): aprovar em
+   *Actions → run → Review deployments*.
+3. Só depois da aprovação ele lê o token do canal estável, publica, confere o feed e
+   cria a GitHub Release.
+
+| | beta | estável |
+|---|---|---|
+| `packId` / pasta em `%LOCALAPPDATA%` | `SmartCoreTenant` | `SmartCoreAssistant` |
+| Token no GitHub | secret `RELEASES_UPLOAD_TOKEN` do repositório | o do environment `production-windows` |
+| Token no servidor (`/opt/smartcore/releases-stack/.env`) | `RELEASES_UPLOAD_TOKEN` | `RELEASES_UPLOAD_TOKEN_STABLE` |
+
+O token de um canal não publica no outro (403). Ensaio do estável, sem publicar: branch
+`ci/release-windows-estavel-*`.
+
+---
+
 ## ⏮️ Reverter para versão anterior
 
 ### 1. Identificar versão atual

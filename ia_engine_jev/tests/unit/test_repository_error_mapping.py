@@ -274,8 +274,8 @@ RESPONDER_PARAMS = ResponderParameters(
 
 def _responder_data(
     *,
-    message_vec: tuple[float, ...] = (1.0, 0.0),
-    response_vec: tuple[float, ...] = (1.0, 0.0),
+    message_vec: tuple[float, ...] | None = (1.0, 0.0),
+    response_vec: tuple[float, ...] | None = (1.0, 0.0),
 ) -> ResponderData:
     return ResponderData(
         resposta=RespostaBot(
@@ -293,6 +293,20 @@ async def test_responder_sucesso():
     result = await ResponderUsecase(repo)(RESPONDER_PARAMS)
     match result:
         case Success(final):
+            assert final.transferir_atendimento is False
+        case Failure(error):
+            pytest.fail(f"esperava sucesso, veio {error}")
+
+
+@pytest.mark.asyncio
+async def test_responder_sem_vetores_usa_a_confianca_da_llm():
+    repo = ResponderRepository(
+        _StaticDataSource(value=_responder_data(message_vec=None, response_vec=None))
+    )
+    result = await ResponderUsecase(repo)(RESPONDER_PARAMS)
+    match result:
+        case Success(final):
+            assert final.confiabilidade == 0.9
             assert final.transferir_atendimento is False
         case Failure(error):
             pytest.fail(f"esperava sucesso, veio {error}")

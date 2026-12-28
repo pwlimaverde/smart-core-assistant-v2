@@ -70,6 +70,14 @@ async fn setup_pool() -> PgPool {
     pool
 }
 
+/// Pool da role de runtime (`DATABASE_URL`), a mesma do serviço: sujeita à RLS.
+async fn pool_runtime() -> PgPool {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL ausente");
+    PgPool::connect(&url)
+        .await
+        .expect("Falha ao conectar com a role de runtime")
+}
+
 #[tokio::test]
 async fn processa_evento_de_auditoria_persiste_no_audit_log() {
     let pool = setup_pool().await;
@@ -112,7 +120,12 @@ async fn processa_evento_de_auditoria_persiste_no_audit_log() {
     };
 
     // Act: consolida o lote (1 evento tenant-scoped) no audit_log.
-    let processou = data_postgres::processar_eventos_auditoria_lote(pool.clone(), vec![evt]).await;
+    let processou = data_postgres::processar_eventos_auditoria_lote(
+        pool_runtime().await,
+        pool.clone(),
+        vec![evt],
+    )
+    .await;
     assert!(processou.is_ok(), "drenagem falhou: {:?}", processou.err());
 
     // Assert: o evento foi persistido sob o tenant correto.
@@ -167,7 +180,12 @@ async fn processa_evento_de_auditoria_global_persiste_user_agent() {
     };
 
     // Act: consolida o lote (1 evento global) no audit_log.
-    let processou = data_postgres::processar_eventos_auditoria_lote(pool.clone(), vec![evt]).await;
+    let processou = data_postgres::processar_eventos_auditoria_lote(
+        pool_runtime().await,
+        pool.clone(),
+        vec![evt],
+    )
+    .await;
     assert!(processou.is_ok(), "drenagem falhou: {:?}", processou.err());
 
     // Assert: persistiu com tenant_id NULL e o user_agent intacto.
