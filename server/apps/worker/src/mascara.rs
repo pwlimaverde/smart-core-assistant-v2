@@ -80,7 +80,10 @@ mod testes {
             ("fone 90000-0000", "fone [número]"),
             ("CPF 529.982.247-25", "CPF [número]"),
             ("CNPJ 11.222.333/0001-81.", "CNPJ [número]."),
-            ("mande em ana@exemplo.com.br por favor", "mande em [e-mail] por favor"),
+            (
+                "mande em ana@exemplo.com.br por favor",
+                "mande em [e-mail] por favor",
+            ),
         ] {
             assert_eq!(mascarar_para_busca(texto), esperado);
         }
