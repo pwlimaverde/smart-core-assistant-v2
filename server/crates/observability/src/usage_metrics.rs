@@ -53,6 +53,22 @@ fn contador_transferencia_ia() -> &'static Counter<u64> {
     })
 }
 
+/// Respostas da IA geradas sem consultar a base, por falha do embedding.
+fn contador_resposta_sem_base() -> &'static Counter<u64> {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_ia_sem_base_total")
+            .with_description("Respostas da IA sem a base de conhecimento por falha do embedding")
+            .init()
+    })
+}
+
+/// Conta uma resposta que saiu sem a base de conhecimento.
+pub fn registrar_resposta_sem_base() {
+    contador_resposta_sem_base().add(1, &[]);
+}
+
 /// Direção da mensagem para o contador de uso (rótulo de baixa cardinalidade).
 #[derive(Clone, Copy)]
 pub enum DirecaoMensagem {
@@ -302,6 +318,29 @@ pub fn registrar_consulta_cnpj(fonte: &'static str, resultado: &'static str) {
         1,
         &[
             KeyValue::new("fonte", fonte),
+            KeyValue::new("resultado", resultado),
+        ],
+    );
+}
+
+/// Desfecho da análise de uma mídia pela IA. Sem tenant no rótulo: qual empresa
+/// foi está na auditoria (`midia.analise_falhou`).
+///
+/// `tipo` = `audio` | `image` | `video`; `resultado` = `analisada` | `falhou` |
+/// `sem_fala` (o áudio foi lido e não tem fala: não é falha do serviço) |
+/// `desligada` (o motor está com a transcrição desligada).
+pub fn registrar_midia_analise(tipo: &'static str, resultado: &'static str) {
+    static C: OnceLock<Counter<u64>> = OnceLock::new();
+    C.get_or_init(|| {
+        global::meter("smartcore_usage")
+            .u64_counter("smartcore_midia_analise_total")
+            .with_description("Análises de mídia pela IA, por tipo e resultado")
+            .init()
+    })
+    .add(
+        1,
+        &[
+            KeyValue::new("tipo", tipo),
             KeyValue::new("resultado", resultado),
         ],
     );

@@ -17,6 +17,7 @@ from redis.asyncio import Redis
 from ia_engine_jev.config import TenantConfigCache, escutar_invalidacoes
 from ia_engine_jev.contracts import ai_engine_pb2 as pb
 from ia_engine_jev.contracts import ai_engine_pb2_grpc as pbg
+from ia_engine_jev.llm.aquecimento import aquecer
 from ia_engine_jev.servicer import IaEngineServicer
 from ia_engine_jev.settings import Settings, get_settings
 from ia_engine_jev.telemetry import configurar_logs, setup_telemetry
@@ -60,6 +61,8 @@ async def serve() -> None:
     settings = get_settings()
     server, health_servicer, listener = await _build_server(settings)
 
+    # Antes de abrir a porta: ninguém espera por ele ainda.
+    aquecer()
     await server.start()
     await health_servicer.set("", health_pb2.HealthCheckResponse.SERVING)
     await health_servicer.set(_SERVICE_NAME, health_pb2.HealthCheckResponse.SERVING)

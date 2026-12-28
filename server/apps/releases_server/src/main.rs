@@ -2,7 +2,8 @@
 //!
 //! Ambiente:
 //! - `RELEASES_DIR`              (padrão `/data/releases`)
-//! - `RELEASES_UPLOAD_TOKEN`     (obrigatório)
+//! - `RELEASES_UPLOAD_TOKEN`     (obrigatório; publica só no `beta`)
+//! - `RELEASES_UPLOAD_TOKEN_STABLE` (publica só no `stable`; vazio = recusado)
 //! - `RELEASES_DOWNLOAD_SECRET`  (vazio = downloads de instalador recusados)
 //! - `RELEASES_BIND`             (padrão `0.0.0.0:8086`)
 //! - `RELEASES_MAX_UPLOAD_MB`    (padrão 500)
@@ -25,6 +26,7 @@ async fn main() -> anyhow::Result<()> {
     let dir = std::env::var("RELEASES_DIR").unwrap_or_else(|_| "/data/releases".to_string());
     let token_upload = std::env::var("RELEASES_UPLOAD_TOKEN")
         .map_err(|_| anyhow::anyhow!("RELEASES_UPLOAD_TOKEN não definido (obrigatório)"))?;
+    let token_upload_stable = std::env::var("RELEASES_UPLOAD_TOKEN_STABLE").unwrap_or_default();
     let segredo_download = std::env::var("RELEASES_DOWNLOAD_SECRET").unwrap_or_default();
     let limite_mb: usize = std::env::var("RELEASES_MAX_UPLOAD_MB")
         .ok()
@@ -36,6 +38,7 @@ async fn main() -> anyhow::Result<()> {
         dir: PathBuf::from(&dir),
         segredo_download,
         token_upload,
+        token_upload_stable,
         limite_upload_bytes: limite_mb * 1024 * 1024,
     })?;
 
