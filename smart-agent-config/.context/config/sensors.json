@@ -49,9 +49,9 @@
     {
       "id": "advisories-rust",
       "name": "Dependências — advisories RustSec",
-      "description": "cargo audit sobre o Cargo.lock. Advisory de dependência OPCIONAL não compilada entra em .cargo/audit.toml com a prova, nunca ignorado em silêncio.",
-      "command": "cargo audit",
-      "cwd": "../server",
+      "description": "cargo audit sobre o Cargo.lock. Advisory de dependência OPCIONAL não compilada entra em infra/ci/excecoes-auditoria.txt com prova e prazo, nunca ignorado em silêncio.",
+      "command": "infra/ci/audita-dependencias.sh rust",
+      "cwd": "..",
       "severity": "warning",
       "blocking": false
     }

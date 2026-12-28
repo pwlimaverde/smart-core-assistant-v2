@@ -49,6 +49,7 @@ from ia_engine_jev.domain.errors import (
     MediaDownloadError,
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 from ia_engine_jev.domain.jev import AnaliseJev, DecisaoResposta
 from ia_engine_jev.domain.models import LlmProviderSpec
@@ -122,6 +123,7 @@ from ia_engine_jev.features.transcribe import (
 )
 from ia_engine_jev.llm.embeddings_factory import build_embeddings
 from ia_engine_jev.llm.provider_factory import build_chat_model
+from ia_engine_jev.prazos import PRAZO_DO_RESPONDER_S, com_prazo
 from ia_engine_jev.shared.history import ChatTurnTuple
 from ia_engine_jev.telemetry import (
     contar_reserva,
@@ -191,6 +193,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 language=request.language,
                 transcription_provider=config.spec_transcription(),
                 resumo_provider=config.spec_llm(),
+                prompts=dict(config.prompts),
             )
         )
         match result:
@@ -360,6 +363,7 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
                 assert_never(result)
 
     @observar_rpc("Responder", "ia.responder")
+    @com_prazo(PRAZO_DO_RESPONDER_S)
     async def Responder(
         self, request: pb.ResponderRequest, context: grpc.aio.ServicerContext
     ) -> pb.ResponderResponse:
@@ -765,7 +769,9 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
             if isinstance(error, ErrorGeneric)
             else error.message
         )
-        await context.abort(code, detail)
+        motivo = _motivo_para_o_worker(error)
+        extra = (("ia-motivo", motivo),) if motivo else ()
+        await context.abort(code, detail, extra)
         # `context.abort` sempre levanta; defensivo para garantir NoReturn.
         raise RuntimeError(detail)
 
@@ -782,6 +788,25 @@ def _mensagem_para_log(error: AppError) -> str:
     return error.message
 
 
+def _motivo_para_o_worker(error: AppError) -> str:
+    """Motivo no trailer `ia-motivo`, quando o código gRPC não basta.
+
+    O worker decide por ele se vale repetir a análise da mídia depois; o texto
+    do erro é para gente ler e pode mudar.
+    """
+    match error:
+        case ProviderSemCreditoError():
+            return "sem_credito"
+        case ProviderConfigError():
+            return "credencial"
+        case MediaDownloadError():
+            return "download"
+        case TranscricaoVaziaError():
+            return "sem_fala"
+        case _:
+            return ""
+
+
 def _status_for(error: AppError) -> grpc.StatusCode:
     match error:
         case ProviderConfigError() | InvalidRequestError():
@@ -789,7 +814,11 @@ def _status_for(error: AppError) -> grpc.StatusCode:
         # O cliente Rust trata este código como transitório e repete a chamada.
         case ProviderIndisponivelError():
             return grpc.StatusCode.RESOURCE_EXHAUSTED
-        case MediaDownloadError() | ConfigTenantAusenteError():
+        case (
+            ProviderSemCreditoError()
+            | MediaDownloadError()
+            | ConfigTenantAusenteError()
+        ):
             return grpc.StatusCode.FAILED_PRECONDITION
         # Motor Jev: fornecedor fora é transitório; chave ausente é
         # configuração da plataforma, não falha da IA.

@@ -24,6 +24,9 @@ use infrastructure_postgres::atendimentos::mensagens::{
 use infrastructure_postgres::atendimentos::movimentos::{
     MovimentoFluxoRepository, PostgresMovimentoFluxoRepository,
 };
+use infrastructure_postgres::atendimentos::reanalise_midia::{
+    self, MidiaSemAnalise, ResultadoReanalise,
+};
 use infrastructure_postgres::idempotencia;
 use infrastructure_postgres::operacional::atendentes::{
     AtendenteRepository, PostgresAtendenteRepository,
@@ -1764,6 +1767,44 @@ impl AtendimentoStore for PgAtendimentoStore {
             repo.marcar_midia_purgada(&mut tx, &ctx, mensagem_id)
                 .await?;
             Ok(((), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(limite = limite))]
+    async fn reservar_midias_sem_analise(
+        &self,
+        ctx: &RequestContext,
+        limite: i64,
+        tipos: Vec<String>,
+        idade_max_dias: i32,
+    ) -> Result<Vec<MidiaSemAnalise>, DbError> {
+        if self.admin_pool.is_none() {
+            tracing::warn!(
+                "reservar_midias_sem_analise sem DATABASE_ADMIN_URL: a RLS bloqueará a \
+                 varredura cross-tenant e a lista virá vazia"
+            );
+        }
+        let pool = self.admin_pool.as_ref().unwrap_or(&self.pool);
+        let mut tx = pool.begin().await?;
+        let midias =
+            reanalise_midia::reservar(&mut tx, ctx, limite, &tipos, idade_max_dias).await?;
+        tx.commit().await?;
+        Ok(midias)
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = mensagem_id))]
+    async fn registrar_reanalise_midia(
+        &self,
+        ctx: &RequestContext,
+        mensagem_id: i32,
+        resultado: ResultadoReanalise,
+    ) -> Result<Option<String>, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let estado = reanalise_midia::registrar(&mut tx, &ctx, mensagem_id, &resultado).await?;
+            Ok((estado, tx))
         })
         .await
     }

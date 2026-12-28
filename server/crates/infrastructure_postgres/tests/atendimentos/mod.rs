@@ -2,6 +2,7 @@ mod acesso_historico;
 mod encaminhamento;
 mod ficha;
 mod quadro;
+mod reanalise_midia;
 mod sugestao_escrita;
 
 use crate::common::{

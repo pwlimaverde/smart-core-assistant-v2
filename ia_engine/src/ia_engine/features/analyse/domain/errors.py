@@ -8,11 +8,13 @@ from ia_engine.domain.errors import (
     LlmRespostaInvalidaError,
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 
 type AnalyseError = (
     ProviderConfigError
     | ProviderIndisponivelError
+    | ProviderSemCreditoError
     | LlmRespostaInvalidaError
     | ErrorGeneric
 )

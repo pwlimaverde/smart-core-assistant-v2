@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from py_return_success_or_error import DataSource
 from pydantic import BaseModel, Field, create_model
@@ -101,9 +102,11 @@ class AnalyseDataSource(DataSource[Any, AnalyseParameters]):
             if extra:
                 system = f"{system}\n\n{extra}"
 
+        # Mensagem pronta, e não template: chaves no texto da empresa (JSON de
+        # exemplo, trecho da base) não são variáveis.
         prompt = ChatPromptTemplate.from_messages(
             [
-                ("system", system),
+                SystemMessage(system),
                 MessagesPlaceholder(variable_name="chat_history"),
                 ("user", "{input}"),
             ]

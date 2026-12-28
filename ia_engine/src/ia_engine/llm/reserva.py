@@ -20,22 +20,24 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from loguru import logger
 
-from ia_engine.llm.falha_provedor import status_http
-from ia_engine.telemetry import contar_reserva_llm
+from ia_engine.llm.falha_provedor import motivo_da_falha, status_http
+from ia_engine.telemetry import contar_falha_provedor, contar_reserva_llm
 
-# O worker espera 8 s pela resposta inteira: o principal precisa desistir com
-# tempo de a reserva responder.
+# Os dois juntos cabem no prazo de cada função de texto no servidor Rust
+# (`ia_client/src/resilient.rs`): o principal desiste com tempo de a reserva responder.
 PRAZO_DO_PRINCIPAL_S = 4.0
+PRAZO_DA_RESERVA_S = 5.0
 
 
 class ChatComReserva(BaseChatModel):
-    """Chama `principal`; em qualquer falha dele, `reserva`."""
+    """Chama `principal`; se falhar, `reserva` (ver `_mesma_conta_recusada`)."""
 
     principal: BaseChatModel
     reserva: BaseChatModel
     nome_principal: str
     nome_reserva: str
     prazo_s: float = PRAZO_DO_PRINCIPAL_S
+    prazo_da_reserva_s: float = PRAZO_DA_RESERVA_S
 
     @property
     def _llm_type(self) -> str:
@@ -57,12 +59,16 @@ class ChatComReserva(BaseChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        prazo = asyncio.timeout(self.prazo_s)
         try:
-            async with asyncio.timeout(self.prazo_s):
+            async with prazo:
                 mensagem = await self.principal.ainvoke(messages, stop=stop, **kwargs)
         except Exception as exc:  # noqa: BLE001 — a reserva responde
-            self._avisar(exc)
-            mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
+            if self._mesma_conta_recusada(exc):
+                raise
+            self._avisar(exc, estourou=prazo.expired())
+            async with asyncio.timeout(self.prazo_da_reserva_s):
+                mensagem = await self.reserva.ainvoke(messages, stop=stop, **kwargs)
         return ChatResult(generations=[ChatGeneration(message=mensagem)])
 
     def with_structured_output(
@@ -78,18 +84,34 @@ class ChatComReserva(BaseChatModel):
         )
 
         async def chamar(entrada: Any) -> Any:
+            prazo = asyncio.timeout(self.prazo_s)
             try:
-                async with asyncio.timeout(self.prazo_s):
+                async with prazo:
                     return await principal.ainvoke(entrada)
             except Exception as exc:  # noqa: BLE001 — a reserva responde
-                self._avisar(exc)
-                return await reserva.ainvoke(entrada)
+                if self._mesma_conta_recusada(exc):
+                    raise
+                self._avisar(exc, estourou=prazo.expired())
+                async with asyncio.timeout(self.prazo_da_reserva_s):
+                    return await reserva.ainvoke(entrada)
 
         return RunnableLambda(chamar)
 
-    def _avisar(self, exc: Exception) -> None:
+    def _mesma_conta_recusada(self, exc: Exception) -> bool:
+        """Sem crédito ou com a chave recusada, outro modelo da mesma conta
+        falharia igual."""
+        return self.nome_principal == self.nome_reserva and motivo_da_falha(exc) in (
+            "sem_credito",
+            "credencial",
+        )
+
+    def _avisar(self, exc: Exception, *, estourou: bool) -> None:
         # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
         erro = type(exc).__name__
+        if estourou:
+            # O nosso prazo cancela a chamada, e o cancelamento não passa pelo
+            # observador do modelo.
+            contar_falha_provedor(self.nome_principal, "tempo_esgotado")
         contar_reserva_llm(self.nome_principal, self.nome_reserva)
         logger.warning(
             "provedor de LLM falhou; usando a reserva",

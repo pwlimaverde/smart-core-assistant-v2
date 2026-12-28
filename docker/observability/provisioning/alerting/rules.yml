@@ -164,6 +164,45 @@ groups:
                     type: lt
                     params: [1]
 
+      - uid: backup-do-evolution-atrasado
+        title: Backup do Evolution atrasado
+        condition: C
+        # 2 h: na primeira subida a observabilidade e o Evolution entram em
+        # sequência, e o primeiro dump sai logo que o container do backup sobe.
+        for: 2h
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: "Menos de dois dumps do Evolution (evogo_auth e evogo_users) nas ultimas 26 horas. Sem eles, perder o volume obriga cada empresa a parear o WhatsApp de novo."
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              # Pelo log: o watchdog da aplicação não enxerga a stack do Evolution.
+              expr: 'sum(count_over_time({compose_service="pg_backup_evolution"} |= `backup.concluido` [26h])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [2]
+
       - uid: taxa-erro-grpc-alta
         title: Taxa de erro gRPC/RPC interna alta
         condition: C
@@ -485,7 +524,7 @@ groups:
           severidade: media
         annotations:
           resumo: >-
-            Mais de 50 milhões de tokens de entrada no Jev nas últimas 24 h (~US$ 2,10 ao preço de US$ 0,042/milhão). Pode ser volume real ou um laço: confira as requisições por etapa no dashboard.
+            Mais de 4 milhões de tokens de entrada no Jev nas últimas 24 h (~US$ 0,17 ao preço de US$ 0,042/milhão; nesse ritmo o teto de US$ 5 acaba em um mês). Pode ser volume real ou um laço: confira as requisições por etapa no dashboard.
         data:
           - refId: A
             datasourceUid: prometheus
@@ -510,7 +549,196 @@ groups:
               conditions:
                 - evaluator:
                     type: gt
-                    params: [50000000]
+                    params: [4000000]
+
+      # Consumo dos últimos 30 dias contra o teto combinado de cada provedor
+      # (.context/docs/security.md). Preços das páginas oficiais em 27/12/2026, pelo
+      # modelo mais caro em uso: a conta erra para mais. Mudou o modelo, o preço ou o
+      # teto? Ajuste aqui.
+      - uid: ia-teto-google
+        title: Google perto do teto de gasto
+        condition: C
+        for: 30m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O consumo estimado de 30 dias passou de 80% do teto de US$ 10. Preço usado: US$ 0,30 e 2,50 por milhão (entrada e saída, gemini-3.5-flash-lite). Confira o saldo no painel do provedor e as funções no dashboard da IA.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 2592000, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_ia_tokens_total{provedor=\"google_genai\",direcao=\"entrada\"}[30d])) * 0.3 / 1e6 + (sum(increase(smartcore_ia_tokens_total{provedor=\"google_genai\",direcao=\"saida\"}[30d])) or vector(0)) * 2.5 / 1e6) / 10"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
+
+      - uid: ia-teto-maritaca
+        title: Maritaca perto do teto de gasto
+        condition: C
+        for: 30m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O consumo estimado de 30 dias passou de 80% do teto de R$ 50. Preço usado: R$ 0,65 e 3,25 por milhão (entrada e saída, S5-br-sp). Confira o saldo no painel do provedor e as funções no dashboard da IA.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 2592000, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_ia_tokens_total{provedor=\"maritaca\",direcao=\"entrada\"}[30d])) * 0.65 / 1e6 + (sum(increase(smartcore_ia_tokens_total{provedor=\"maritaca\",direcao=\"saida\"}[30d])) or vector(0)) * 3.25 / 1e6) / 50"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
+
+      - uid: ia-teto-openai
+        title: OpenAI perto do teto de gasto
+        condition: C
+        for: 30m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O consumo estimado de 30 dias passou de 80% do teto de US$ 3. Preço usado: US$ 0,02 por milhão (text-embedding-3-small); outro modelo da OpenAI custa mais. Confira o saldo no painel do provedor e as funções no dashboard da IA.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 2592000, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_ia_tokens_total{provedor=\"openai\",direcao=\"entrada\"}[30d])) * 0.02 / 1e6) / 3"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
+
+      - uid: ia-teto-groq
+        title: Groq perto do teto de gasto
+        condition: C
+        for: 30m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O consumo estimado de 30 dias passou de 80% do teto de US$ 3. Preço usado: US$ 0,04 por hora de áudio (whisper-large-v3-turbo). Confira o saldo no painel do provedor e as funções no dashboard da IA.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 2592000, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_ia_audio_segundos_total{provedor=\"groq\"}[30d])) / 3600 * 0.04) / 3"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
+
+      - uid: ia-teto-jev
+        title: Jev perto do teto de gasto
+        condition: C
+        for: 30m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O consumo estimado de 30 dias passou de 80% do teto de US$ 5. Preço usado: US$ 0,042 por milhão de entrada. Confira o saldo no painel do provedor e as funções no dashboard da IA.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 2592000, to: 0 }
+            model:
+              expr: "100 * (sum(increase(smartcore_jev_tokens_total[30d])) * 0.042 / 1e6) / 5"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [80]
 
       # ---------------------------------------------------------------------
       # Incidente 2026-11-16 — saúde do barramento e do caminho worker -> data_postgres.
@@ -886,3 +1114,81 @@ groups:
                 - evaluator:
                     type: gt
                     params: [0]
+
+      # Uma recusa já basta: sem crédito ou sem chave, nada se resolve sozinho. A
+      # série nasce em 1, e o `increase` da primeira amostra é zero; por isso a
+      # série que não existia no começo da janela entra pelo próprio valor.
+      - uid: ia-provedor-sem-credito-ou-credencial
+        title: Provedor de IA sem crédito ou com a chave recusada
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: >-
+            O provedor {{ $labels.provedor }} recusou chamadas nos últimos 10 minutos ({{ $labels.motivo }}). sem_credito: pôr crédito na conta ou esperar o teto do mês virar; a mídia fica na fila da reanálise. credencial: conferir a chave na configuração geral.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "sum by (provedor, motivo) ((smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"} unless smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"} offset 10m) or increase(smartcore_ia_provedor_falha_total{motivo=~\"sem_credito|credencial\"}[10m]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+
+      # Áudio sem fala tem resultado próprio (`sem_fala`) e não conta como falha.
+      - uid: midia-analise-falhando
+        title: Análise de mídia falhando
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            Três ou mais áudios, imagens ou vídeos ficaram sem análise nos últimos 30 minutos. A mensagem chega ao chat com o anexo, sem descrição, e a IA responde sem saber o que há nele. A auditoria midia.analise_falhou traz o motivo e a empresa.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 1800, to: 0 }
+            model:
+              expr: "sum((smartcore_midia_analise_total{resultado=\"falhou\"} unless smartcore_midia_analise_total{resultado=\"falhou\"} offset 30m) or increase(smartcore_midia_analise_total{resultado=\"falhou\"}[30m]))"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]

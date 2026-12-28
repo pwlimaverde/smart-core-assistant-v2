@@ -22,6 +22,7 @@ from loguru import logger
 from opentelemetry import metrics, trace
 from opentelemetry.trace import Status, StatusCode
 
+from ia_engine_jev.telemetry import contar_falha_provedor
 from ia_engine_jev.typesafe.limitador import (
     Descartada,
     Limitador,
@@ -200,6 +201,21 @@ def traduzir_erro(exc: BaseException) -> JevErro:
             return JevIndisponivel(f"Jev indisponível ({type(exc).__name__})")
 
 
+def _motivo_do_erro(exc: BaseException, erro: JevErro) -> str:
+    """Mesmo vocabulário de motivos dos provedores de LLM."""
+    if getattr(exc, "status", None) == 402:
+        return "sem_credito"
+    match erro:
+        case JevChaveInvalida():
+            return "credencial"
+        case JevLimite():
+            return "cota"
+        case JevPerguntaInvalida():
+            return "outro"
+        case _:
+            return "indisponivel"
+
+
 # -------------------------------------------------------------- cliente
 class TypeSafeJev:
     """Cliente real. Um por (chave, modelo), reaproveitado entre RPCs."""
@@ -277,6 +293,7 @@ class TypeSafeJev:
                         span.set_attribute("jev.request_id", exc.request_id)
                 if isinstance(erro, JevLimite):
                     m.limite.add(1, {"etapa": etapa})
+                contar_falha_provedor("typesafe", _motivo_do_erro(exc, erro))
                 span.set_status(Status(StatusCode.ERROR, erro.codigo))
                 # Chave recusada é erro de configuração da plataforma (ERROR,
                 # dispara alerta); o resto é transitório ou bug pontual.
@@ -295,6 +312,7 @@ class TypeSafeJev:
                 # exceção crua, com mensagem de terceiros, subiria ao usecase.
                 erro = JevIndisponivel(f"Jev indisponível ({type(exc).__name__})")
                 status = erro.codigo
+                contar_falha_provedor("typesafe", "indisponivel")
                 span.set_status(Status(StatusCode.ERROR, erro.codigo))
                 logger.warning(
                     "requisição ao Jev falhou",

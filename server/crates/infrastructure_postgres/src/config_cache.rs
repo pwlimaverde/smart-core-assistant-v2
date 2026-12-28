@@ -84,6 +84,12 @@ pub struct RuntimeConfig {
     /// `LLM_RESERVA_MODEL`): assume quando o da empresa falha. Vazios = sem.
     pub llm_reserva_class: String,
     pub llm_reserva_model: String,
+    /// Reserva da visão (CoreSettings `VISION_RESERVA_*`) e da transcrição
+    /// (`TRANSCRICAO_RESERVA_*`). Vazios = sem reserva.
+    pub vision_reserva_provider: String,
+    pub vision_reserva_model: String,
+    pub transcricao_reserva_provider: String,
+    pub transcricao_reserva_model: String,
     /// Overrides de prompt de sistema resolvidos pela mesma cascata
     /// (`tenants_tenantconfig.prompts` > CoreSetting `PROMPT_*`).
     ///
@@ -342,6 +348,10 @@ mod tests {
             maritaca_api_key: SecretString::from(String::new()),
             llm_reserva_class: String::new(),
             llm_reserva_model: String::new(),
+            vision_reserva_provider: String::new(),
+            vision_reserva_model: String::new(),
+            transcricao_reserva_provider: String::new(),
+            transcricao_reserva_model: String::new(),
             typesafe_api_key: SecretString::from(String::new()),
             jev_modelo: "jev-1.13.0".to_string(),
             motor_analise: "llm".to_string(),
