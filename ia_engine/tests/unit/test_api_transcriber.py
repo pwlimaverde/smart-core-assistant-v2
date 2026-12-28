@@ -203,10 +203,10 @@ def test_build_transcriber_groq_primary_unico_attempt():
     assert attempts[0].model == "whisper-large-v3-turbo"  # default aplicado
 
 
-def test_build_transcriber_provider_vazio_assume_groq():
-    spec = LlmProviderSpec(provider="", model="", api_key="gsk-x")
-    attempts = build_transcriber(spec)._attempts  # type: ignore[attr-defined]
-    assert attempts[0].provider == "groq"
+@pytest.mark.parametrize("provider", ["", "google_genai", "desconhecido"])
+def test_build_transcriber_so_envia_a_chave_ao_provedor_dela(provider: str):
+    spec = LlmProviderSpec(provider=provider, model="", api_key="chave-falsa")
+    assert build_transcriber(spec)._attempts == ()  # type: ignore[attr-defined]
 
 
 def test_build_transcriber_arma_fallback_openai_via_extra_params():

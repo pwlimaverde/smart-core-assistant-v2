@@ -424,3 +424,24 @@ def test_reserva_da_visao_aceita_outro_modelo_do_mesmo_provedor():
         openai_api_key="sk-visao",
     )
     assert (openai.provider, openai.api_key) == ("openai", "sk-visao")
+
+
+@pytest.mark.parametrize("classe", ["", "ChatAnthropic"])
+def test_provedor_vazio_ou_desconhecido_nao_vira_openai(classe: str):
+    config = RuntimeConfig(
+        tenant_id="t1",
+        llm_class=classe,
+        model="modelo",
+        embeddings_class=classe,
+        embeddings_model="modelo",
+        vision_provider=classe,
+        transcription_provider=classe,
+        openai_api_key="sk-openai",
+    )
+    for spec in (
+        config.spec_llm(),
+        config.spec_embeddings(),
+        config.spec_vision(),
+        config.spec_transcription(),
+    ):
+        assert (spec.provider, spec.api_key) == ("", "")

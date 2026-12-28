@@ -73,34 +73,24 @@ fn resultado(ok: bool, motivo_se_falhou: &str) -> serde_json::Value {
 /// ("ChatOpenAI"/"ChatGroq"/"ChatGoogleGenerativeAI") quanto para embeddings
 /// ("OpenAIEmbeddings"/"GoogleGenerativeAIEmbeddings"): mapeia o nome da classe para
 /// o SLUG de provedor que o `ia_engine` passa a `init_chat_model`/`init_embeddings`
-/// ("openai"/"groq"/"google_genai"/"maritaca") e decide qual api_key resolvida usar. Sem
-/// correspondência, cai em "openai" (provedor mais comum).
+/// ("openai"/"groq"/"google_genai"/"maritaca") e decide qual api_key resolvida usar.
+/// Vazio ou desconhecido devolve os dois vazios, e o motor recusa a chamada.
 fn provider_e_api_key_de(
     class_name: &str,
     cfg: &infrastructure_postgres::RuntimeConfig,
 ) -> (String, String) {
-    let lower = class_name.to_lowercase();
-    if lower.contains("groq") {
-        (
-            "groq".to_string(),
-            cfg.groq_api_key.expose_secret().to_string(),
-        )
-    } else if lower.contains("google") || lower.contains("gemini") {
-        (
-            "google_genai".to_string(),
-            cfg.google_api_key.expose_secret().to_string(),
-        )
-    } else if lower.contains("maritaca") {
-        (
-            "maritaca".to_string(),
-            cfg.maritaca_api_key.expose_secret().to_string(),
-        )
-    } else {
-        (
-            "openai".to_string(),
-            cfg.openai_api_key.expose_secret().to_string(),
-        )
-    }
+    let slug = infrastructure_postgres::tenants::config::slug_do_provedor(class_name);
+    let chave = match slug {
+        Some("groq") => &cfg.groq_api_key,
+        Some("google_genai") => &cfg.google_api_key,
+        Some("maritaca") => &cfg.maritaca_api_key,
+        Some("openai") => &cfg.openai_api_key,
+        _ => return (String::new(), String::new()),
+    };
+    (
+        slug.unwrap_or_default().to_string(),
+        chave.expose_secret().to_string(),
+    )
 }
 
 /// Implementação Postgres+Redis da port Operacional.

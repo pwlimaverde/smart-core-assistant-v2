@@ -103,3 +103,11 @@ A **0077** guarda a fila da reanálise de mídia (`midia_analise_*` em
 
 A **0079** cadastra a reserva da visão (`VISION_RESERVA_*`) e da transcrição
 (`TRANSCRICAO_RESERVA_*`), as duas no Google. Para desligar, deixe o valor vazio.
+
+### `0078_modelos_de_ia_e_fallback_de_papel.sql` — padrões globais de IA
+
+Troca os modelos que a OpenAI desliga em 2027 pelos já usados na dev, só onde o
+par provedor e modelo ainda é o da 0009 (ou o vazio da 0076). Também grava
+`AUTH_FALLBACK_ROLE_HABILITADO=false` se a chave não existir: vínculo sem
+`module_permissions` passa a só leitura. Crie vínculos sempre com permissões
+explícitas.

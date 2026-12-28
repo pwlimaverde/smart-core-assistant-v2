@@ -1,0 +1,23 @@
+# Exceções da auditoria de dependências (lidas por audita-dependencias.sh).
+#
+#   ecossistema | ID | validade AAAA-MM-DD | prova de que não nos atinge
+#
+# ecossistema: rust, python, pub ou imagem. Validade de no máximo 30 dias, contada do
+# dia da revisão; vencida, o CI reprova. Só entra o que comprovadamente não é usado
+# ou o que não tem correção publicada. Todo o resto se corrige atualizando.
+
+# server/ — rkyv 0.7 é dependência OPCIONAL do rust_decimal (feature `rkyv`, desligada):
+# está no lock, mas `cargo tree -i rkyv` responde "nothing to print".
+rust | RUSTSEC-2026-0235 | 2027-01-26 | não é compilada (feature rkyv do rust_decimal desligada)
+
+# clients/plugins/velopack_flutter — zip 8.6.
+# velopack 1.2.x exige zip ^8 (o 9 só está na pré-versão 1.3.39 do velopack).
+# O pacote aberto vem do nosso feed, por TLS, com o SHA-256 conferido antes.
+rust | RUSTSEC-2026-0368 | 2027-01-26 | só em ZipArchive::extract; o velopack só usa ZipArchive::new e by_index (src/bundle.rs) e ZipWriter
+rust | RUSTSEC-2026-0546 | 2027-01-26 | idem: só em ZipArchive::extract, que o velopack não chama
+rust | RUSTSEC-2026-0429 | 2027-01-26 | idem: só em ZipArchive::extract, que o velopack não chama
+rust | RUSTSEC-2026-0367 | 2027-01-26 | idem: bits SUID/SGID na extração, que o velopack não chama; o app é só Windows
+rust | RUSTSEC-2026-0369 | 2027-01-26 | só em ZipStreamReader/ZipArchive::extract, permissão Unix; o app é só Windows
+rust | RUSTSEC-2026-0548 | 2027-01-26 | só em ZipStreamReader, que o velopack não usa
+rust | RUSTSEC-2026-0547 | 2027-01-26 | exige a feature legacy-zip, que está desligada (features = deflate)
+rust | RUSTSEC-2026-0545 | 2027-01-26 | só em entrada cifrada com AES; feature aes-crypto desligada (features = deflate)

@@ -961,10 +961,35 @@ fn decisao_da_resposta(
     }
 }
 
+/// Vetor do texto de busca, ou vazio quando o provedor de embeddings falha.
+///
+/// Sem a base a resposta ainda é útil: o cliente é atendido com o histórico e os
+/// dados da empresa, e o motor já sabe dizer que não encontrou. A falha fica no
+/// aviso e em `smartcore_ia_sem_base_total`.
+async fn embedding_da_busca(
+    state: &AppState,
+    tenant_id: &str,
+    texto: String,
+    traceparent: &str,
+) -> Vec<f32> {
+    let pedido = ia_engine::EmbedInput {
+        tenant_id: tenant_id.to_string(),
+        textos: vec![texto],
+    };
+    match state.ia_client.embed(pedido, traceparent).await {
+        Ok(saida) => saida.embeddings.into_iter().next().unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!(erro = %e, "embedding da busca falhou; respondendo sem a base");
+            observability::usage_metrics::registrar_resposta_sem_base();
+            Vec::new()
+        }
+    }
+}
+
 /// Orquestra a resposta via IA (fase N2.5): resolve a config do tenant, embeda a
 /// mensagem, compõe o contexto de RAG (`data_postgres.QueryCompose`) e chama
 /// `ia_engine.Responder`. Passos de RAG/histórico são best-effort — só falham a
-/// chamada inteira se a config/embed/responder falharem; a barreira de bot
+/// chamada inteira se a config ou o responder falharem; a barreira de bot
 /// (`processar_mensagem_recebida`) decide o fallback textual em caso de erro.
 ///
 /// `skip_all` + `fields` explícitos: a mensagem do usuário é PII e nunca entra no
@@ -1066,18 +1091,13 @@ async fn responder_via_ia(
     }
 
     // 3. Embedding do texto de busca (necessário para o RAG).
-    let embed_out = state
-        .ia_client
-        .embed(
-            ia_engine::EmbedInput {
-                tenant_id: tenant_id_str.clone(),
-                textos: vec![texto_para_busca(mensagem_texto, &historico)],
-            },
-            traceparent,
-        )
-        .await
-        .map_err(|e| anyhow::anyhow!("ia_engine.Embed falhou: {e}"))?;
-    let query_embedding = embed_out.embeddings.into_iter().next().unwrap_or_default();
+    let query_embedding = embedding_da_busca(
+        state,
+        &tenant_id_str,
+        texto_para_busca(mensagem_texto, &historico),
+        traceparent,
+    )
+    .await;
 
     // 4. RAG via data_postgres.QueryCompose — best-effort: uma falha aqui não
     // aborta a resposta, só segue sem contexto de treinamento.
@@ -7672,6 +7692,69 @@ mod tests {
         );
 
         st_handle.abort();
+    }
+
+    /// B15 — provedor de embeddings fora do ar: a resposta sai sem a base, em
+    /// vez de o cliente ficar sem nenhuma.
+    #[tokio::test]
+    async fn test_responde_sem_a_base_quando_o_embedding_falha() {
+        use ia_engine::client::{IaEngineError, ResponderOutput};
+
+        let _guard = WORKER_TEST_MUTEX.lock().await;
+        let pg_addr = "tcp://127.0.0.1:29480";
+        std::env::set_var("SMARTCORE_DATA_POSTGRES_ENDPOINT", pg_addr);
+        std::env::set_var("SMARTCORE_DATA_WHATSAPP_ENDPOINT", pg_addr);
+        std::env::set_var("SMARTCORE_DATA_STORAGE_ENDPOINT", pg_addr);
+        // As demais consultas são opcionais e recebem "método não existe".
+        let pg_server = Server::new(Endpoint::parse(pg_addr).unwrap(), "flatbuffers").route(
+            "ResolverConfigIa",
+            |env| {
+                Box::pin(async move {
+                    Envelope {
+                        kind: MessageKind::Reply as i32,
+                        payload: b"{}".to_vec(),
+                        ..env
+                    }
+                })
+            },
+        );
+        let pg_handle = tokio::spawn(async move { pg_server.run().await.unwrap() });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let mut mock_ia = ia_engine::MockIaEngineClient::new();
+        mock_ia
+            .expect_embed()
+            .times(1)
+            .returning(|_, _| Err(IaEngineError::Unavailable("fora".into())));
+        mock_ia
+            .expect_responder()
+            .times(1)
+            .withf(|p, _| p.dados_treinamento.is_empty() && p.trechos.is_empty())
+            .returning(|_, _| {
+                Ok(ResponderOutput {
+                    resposta_texto: "olá".into(),
+                    ..Default::default()
+                })
+            });
+        let state = AppState {
+            redis_conn: None,
+            bus_conn: None,
+            audit_logger: observability::AuditLogger::new_dummy("worker"),
+            pg_client: Arc::new(transport::conectar_cliente("data_postgres").await.unwrap()),
+            whatsapp_client: Arc::new(transport::conectar_cliente("data_whatsapp").await.unwrap()),
+            storage_client: Arc::new(transport::conectar_cliente("data_storage").await.unwrap()),
+            ia_client: Arc::new(mock_ia),
+            fluxos_cache: FluxosCache::novo(),
+            ia_client_jev: None,
+            intents_cache: IntentsCache::novo(),
+        };
+
+        let tenant = Uuid::new_v4();
+        let resposta = responder_via_ia(&state, tenant, 1, None, &[], "oi", "c", "00-t-1-01")
+            .await
+            .expect("a falha do embedding não derruba a resposta");
+        assert_eq!(resposta.texto, "olá");
+        pg_handle.abort();
     }
 
     /// HAPPY PATH do pipeline de mídia (áudio): download -> storage -> ponteiro

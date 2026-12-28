@@ -12,3 +12,10 @@ INSERT INTO settings_manager_coresettings (key, value, encrypted, description) V
     ('TRANSCRICAO_RESERVA_MODEL', 'gemini-2.5-flash-lite', FALSE,
      'Modelo da reserva da transcrição. Vazio = sem reserva.')
 ON CONFLICT (key) DO NOTHING;
+
+-- Onde o principal já é esse modelo, a reserva precisa ser outro.
+UPDATE settings_manager_coresettings
+   SET value = 'gemini-3.5-flash-lite', updated_at = NOW()
+ WHERE key = 'VISION_RESERVA_MODEL' AND value = 'gemini-2.5-flash-lite'
+   AND EXISTS (SELECT 1 FROM settings_manager_coresettings
+                WHERE key = 'VISION_MODEL' AND value = 'gemini-2.5-flash-lite');
