@@ -201,6 +201,45 @@ pub async fn telefone_do_lid(
     .await?)
 }
 
+/// O telefone por trás de um "número" que é, na verdade, o LID de alguém já
+/// conhecido e que nenhum contato tem como telefone. É a barreira de entrada:
+/// sem ela, o identificador do WhatsApp viraria um segundo contato da mesma
+/// pessoa.
+///
+/// Só vale a igualdade exata com um LID que o provedor mandou junto do telefone.
+/// O tamanho não decide nada: há telefone estrangeiro com até 15 dígitos.
+pub async fn telefone_por_tras(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    numero: &str,
+) -> Result<Option<String>, DbError> {
+    let Some(telefone) = telefone_do_lid(tx, ctx, numero).await? else {
+        return Ok(None);
+    };
+    let de_contato = achar(tx, ctx, numero, None)
+        .await?
+        .is_some_and(|n| n.tipo != "lid");
+    Ok((!de_contato).then_some(telefone))
+}
+
+/// Recusa, no cadastro à mão, o LID de alguém já conhecido: quem digitou copiou
+/// o identificador no lugar do telefone. O número que um contato já tem passa,
+/// para a ficha antiga continuar editável.
+pub async fn exigir_que_nao_seja_lid(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    numero: &str,
+) -> Result<(), DbError> {
+    if telefone_do_lid(tx, ctx, numero).await?.is_some()
+        && achar(tx, ctx, numero, None).await?.is_none()
+    {
+        return Err(DbError::TelefoneInvalido(
+            domain_whatsapp::telefone::ErroTelefone::Lid,
+        ));
+    }
+    Ok(())
+}
+
 /// Marca que o "número" gravado é só um LID. `true` quando a marca é nova.
 pub async fn marcar_lid(
     tx: &mut Transaction<'_, Postgres>,
@@ -332,6 +371,7 @@ pub async fn adicionar(
 ) -> Result<DesfechoNumero, DbError> {
     ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
     DbError::exigir_telefone_canonico(telefone)?;
+    exigir_que_nao_seja_lid(tx, ctx, telefone).await?;
     // As travas dos números antes da linha do contato: a ordem da ingestão.
     travar_dos_contatos(tx, ctx, &[contato_id], &[telefone.to_string()]).await?;
     if !super::contato_emails::travar_contato(tx, ctx, contato_id).await? {
