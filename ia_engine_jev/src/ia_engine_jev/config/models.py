@@ -33,6 +33,9 @@ _SLUG_POR_FRAGMENTO: tuple[tuple[str, str], ...] = (
     ("openai", "openai"),
 )
 
+# O worker espera 75 s pela mídia inteira: download, principal e reserva cabem.
+_PRAZO_DA_MIDIA_S = 25.0
+
 
 def _slug_provedor(class_name: str) -> str:
     """Converte nome de classe LangChain em slug de provedor.
@@ -130,6 +133,12 @@ class RuntimeConfig(BaseModel):
     # assume quando o provedor da empresa falha. Vazias = sem reserva.
     llm_reserva_class: str = ""
     llm_reserva_model: str = ""
+    # Reserva da visão (`VISION_RESERVA_*`) e da transcrição
+    # (`TRANSCRICAO_RESERVA_*`). Vazias = sem reserva.
+    vision_reserva_provider: str = ""
+    vision_reserva_model: str = ""
+    transcricao_reserva_provider: str = ""
+    transcricao_reserva_model: str = ""
 
     # Overrides de prompt (chave ausente => default do código, ver `prompt()`)
     prompts: dict[str, str] = Field(default_factory=dict)
@@ -209,6 +218,34 @@ class RuntimeConfig(BaseModel):
             provider=provider,
             model=self.vision_model,
             api_key=self._api_key_de(provider),
+            reserva=self._reserva_da_midia(
+                self.vision_reserva_provider,
+                self.vision_reserva_model,
+                principal=(provider, self.vision_model.strip()),
+            ),
+            prazo_s=_PRAZO_DA_MIDIA_S,
+        )
+
+    def _reserva_da_midia(
+        self, classe: str, modelo: str, *, principal: tuple[str, str]
+    ) -> LlmProviderSpec | None:
+        """Outro provedor ou outro modelo da mesma conta; senão, sem reserva.
+
+        O mesmo provedor serve aqui: a cota e a indisponibilidade são por modelo,
+        e a mídia não vai a mais um operador.
+        """
+        modelo = modelo.strip()
+        if not classe.strip() or not modelo:
+            return None
+        provider = _slug_provedor(classe)
+        api_key = self._api_key_de(provider)
+        if not api_key or (provider, modelo) == principal:
+            return None
+        return LlmProviderSpec(
+            provider=provider,
+            model=modelo,
+            api_key=api_key,
+            prazo_s=_PRAZO_DA_MIDIA_S,
         )
 
     def spec_transcription(self) -> LlmProviderSpec:
@@ -225,6 +262,11 @@ class RuntimeConfig(BaseModel):
             api_key=self._api_key_de(provider),
             extra_params=(
                 (("openai_fallback_api_key", reserva),) if reserva else ()
+            ),
+            reserva=self._reserva_da_midia(
+                self.transcricao_reserva_provider,
+                self.transcricao_reserva_model,
+                principal=(provider, self.transcription_model.strip()),
             ),
         )
 

@@ -36,6 +36,7 @@ from ia_engine.domain.errors import (
     MediaDownloadError,
     ProviderConfigError,
     ProviderIndisponivelError,
+    ProviderSemCreditoError,
 )
 from ia_engine.domain.models import LlmProviderSpec
 from ia_engine.features.analyse import (
@@ -556,7 +557,9 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
             if isinstance(error, ErrorGeneric)
             else error.message
         )
-        await context.abort(code, detail)
+        motivo = _motivo_para_o_worker(error)
+        extra = (("ia-motivo", motivo),) if motivo else ()
+        await context.abort(code, detail, extra)
         # `context.abort` sempre levanta; defensivo para garantir NoReturn.
         raise RuntimeError(detail)
 
@@ -573,6 +576,25 @@ def _mensagem_para_log(error: AppError) -> str:
     return error.message
 
 
+def _motivo_para_o_worker(error: AppError) -> str:
+    """Motivo no trailer `ia-motivo`, quando o código gRPC não basta.
+
+    O worker decide por ele se vale repetir a análise da mídia depois; o texto
+    do erro é para gente ler e pode mudar.
+    """
+    match error:
+        case ProviderSemCreditoError():
+            return "sem_credito"
+        case ProviderConfigError():
+            return "credencial"
+        case MediaDownloadError():
+            return "download"
+        case TranscricaoVaziaError():
+            return "sem_fala"
+        case _:
+            return ""
+
+
 def _status_for(error: AppError) -> grpc.StatusCode:
     match error:
         case ProviderConfigError() | InvalidRequestError():
@@ -580,7 +602,11 @@ def _status_for(error: AppError) -> grpc.StatusCode:
         # O cliente Rust trata este código como transitório e repete a chamada.
         case ProviderIndisponivelError():
             return grpc.StatusCode.RESOURCE_EXHAUSTED
-        case MediaDownloadError() | ConfigTenantAusenteError():
+        case (
+            ProviderSemCreditoError()
+            | MediaDownloadError()
+            | ConfigTenantAusenteError()
+        ):
             return grpc.StatusCode.FAILED_PRECONDITION
         # B9: o arquivo é o problema, não o serviço — quem enviou pode corrigir.
         case (
