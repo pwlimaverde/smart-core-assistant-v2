@@ -961,6 +961,7 @@ async fn handler_disconnect_whatsapp_instance(mut state: AppState, env: Envelope
     let falha = p.disconnect_instance(&name, &api_key_sec).await.err();
 
     gravar_estado(&env, db_id, "disconnected").await;
+    dar_religada_por_esgotada(&state, &name).await;
 
     // Encerrar a sessão obriga a parear de novo com o aparelho na mão: fica na
     // trilha quem pediu, mesmo quando o provedor recusou.
@@ -1519,6 +1520,19 @@ async fn esquecer_religada(state: &AppState, name: &str) {
     let mut redis = state.redis_conn.clone();
     let _: Result<(), _> = redis::cmd("DEL")
         .arg(chave_religando(name))
+        .query_async(&mut redis)
+        .await;
+}
+
+/// Sessão encerrada de propósito não volta sozinha: a tela pede o celular já. O
+/// provedor pode manter o aparelho no registro, e sem isto pareceria uma queda.
+async fn dar_religada_por_esgotada(state: &AppState, name: &str) {
+    let mut redis = state.redis_conn.clone();
+    let _: Result<(), _> = redis::cmd("SET")
+        .arg(chave_religando(name))
+        .arg(0)
+        .arg("EX")
+        .arg(86_400)
         .query_async(&mut redis)
         .await;
 }
@@ -4666,6 +4680,11 @@ mod tests {
         assert_eq!(corpo["connection_state"], "connecting");
         assert_eq!(corpo["recuperacao"], "automatica");
         assert!(corpo["qr_code"].is_null());
+
+        // Encerrada de propósito, a mesma sessão passa a pedir o celular.
+        dar_religada_por_esgotada(&state, "instancia-test").await;
+        assert!(religada_esgotada(&state, "instancia-test").await);
+        esquecer_religada(&state, "instancia-test").await;
 
         pg_handle.abort();
     }
