@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    # PR do Dependabot já roda pelo gatilho `pull_request`.
+    branches: ['**', '!dependabot/**']
   pull_request:
     branches: [main, dev]
 
@@ -14,6 +15,10 @@ jobs:
   rust:
     name: Rust — lint e testes
     runs-on: ubuntu-latest
+    env:
+      # Só linha e arquivo no debuginfo: a pilha de um teste que quebra continua
+      # legível, e o `target` (o que pesa no cache) encolhe.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
     # Infra de teste: Postgres (com pgvector) e Redis sobem como service containers
     # nas portas que os testes esperam (5434 e 6379/6380). Não há ambiente local
@@ -50,7 +55,7 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Mesma versão de server/rust-toolchain.toml (trocar nos dois).
       - name: Instala toolchain Rust fixa
@@ -104,6 +109,24 @@ jobs:
         # a acusar o `#[must_use]` que o `async_trait` e o tonic geram em todo
         # método async de trait — não há o que corrigir no nosso código.
         run: cargo clippy --all-targets --all-features -- -D warnings -A clippy::double_must_use
+
+      # O script que cria a role em dev e prod: criar, repetir com outra senha e
+      # recusar a antiga. No fim apaga a role, para o bootstrap abaixo partir do zero.
+      - name: infra/provision-db-role.sh (role de runtime)
+        env:
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5434/smartcore_v2
+        run: |
+          set -euo pipefail
+          entra() { PGPASSWORD="$1" psql -h localhost -p 5434 -U smartcore_app_rt -d smartcore_v2 -Atc \
+            "SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = current_user"; }
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE smartcore_app LOGIN PASSWORD 'smartcore_app' NOBYPASSRLS"
+          APP_RT_PASSWORD="com'aspas\"e\$cifrao" bash infra/provision-db-role.sh
+          [ "$(entra "com'aspas\"e\$cifrao")" = f ]
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE smartcore_app_rt BYPASSRLS"
+          APP_RT_PASSWORD="segunda-senha" bash infra/provision-db-role.sh
+          [ "$(entra segunda-senha)" = f ]
+          if entra "com'aspas\"e\$cifrao" 2>/dev/null; then echo "::error::a senha antiga ainda entra"; exit 1; fi
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DROP OWNED BY smartcore_app_rt" -c "DROP ROLE smartcore_app_rt"
 
       # Cria o role restrito smartcore_app_rt (NOBYPASSRLS) e configura privilégios
       # padrão para as tabelas que as migrations criam em runtime (rodadas pelo
@@ -213,7 +236,7 @@ jobs:
 
       - name: Publica lcov Rust como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rust-lcov
           path: server/coverage/rust-lcov.info
@@ -231,32 +254,43 @@ jobs:
           # foi criado pelas migrations no step de testes (mesmo container persiste).
           DATABASE_URL: postgres://postgres:postgres@localhost:5434/smartcore_v2
 
-  # Vulnerabilidades conhecidas nas dependências (RustSec). O workspace tem ~40
-  # dependências diretas e centenas de transitivas — sem esta consulta, um advisory
-  # publicado numa delas só apareceria em auditoria manual.
-  #
-  # INFORMATIVO por ora (`continue-on-error`) de propósito: o advisory chega pela
-  # base do RustSec, não por mudança nossa, e um CVE novo numa transitiva deixaria
-  # o pipeline vermelho sem nenhum commit envolvido. Depois de triado o backlog
-  # atual (a primeira execução é que vai mostrá-lo), remova o `continue-on-error`
-  # para virar gate — é o mesmo caminho que a cobertura do ia_engine seguiu.
+  # Vulnerabilidades conhecidas nas dependências Rust e Python. BLOQUEIA (as Dart
+  # são conferidas no job do Flutter, que resolve o pubspec.lock; as imagens, no
+  # deploy-dev). Aviso sem correção: exceção com prova e prazo de 30 dias em
+  # infra/ci/excecoes-auditoria.txt.
   auditoria_dependencias:
-    name: Dependências — advisories RustSec
+    name: Dependências — vulnerabilidades (Rust e Python)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.101.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
+      - uses: actions/checkout@v7
+      # Binário pronto do RustSec, por versão e hash: compilar levava minutos e
+      # ocupava 91 MB de cache por branch.
       - name: Instala cargo-audit
-        run: cargo install cargo-audit --locked
+        env:
+          VERSAO: 0.23.0
+          SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+        run: |
+          set -euo pipefail
+          nome="cargo-audit-x86_64-unknown-linux-gnu-v$VERSAO"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$nome.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSAO/$nome.tgz"
+          echo "$SHA256  $RUNNER_TEMP/$nome.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$nome.tgz" -C "$RUNNER_TEMP"
+          install -m 755 "$RUNNER_TEMP/$nome/cargo-audit" "$HOME/.cargo/bin/cargo-audit"
       - name: cargo audit
-        working-directory: server
-        run: cargo audit
+        run: infra/ci/audita-dependencias.sh rust
+
+      - name: Instala uv
+        if: always()
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: pip-audit
+        if: always()
+        env:
+          PIP_AUDIT_VERSAO: 2.10.1
+        run: infra/ci/audita-dependencias.sh python
 
   # Fecha a lacuna histórica: os 44 testes do ia_engine nunca rodaram no CI (só
   # localmente). Job próprio, sem dependência do banco (o ia_engine não fala com
@@ -265,7 +299,7 @@ jobs:
     name: ia_engine — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -308,7 +342,7 @@ jobs:
 
       - name: Publica cobertura ia_engine como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ia-engine-coverage
           path: ia_engine/coverage.xml
@@ -320,7 +354,7 @@ jobs:
     name: ia_engine_jev — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -352,7 +386,7 @@ jobs:
 
       - name: Publica cobertura ia_engine_jev como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ia-engine-jev-coverage
           path: ia_engine_jev/coverage.xml
@@ -364,7 +398,7 @@ jobs:
     name: mcp_server — testes e cobertura (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Instala uv
         run: |
@@ -400,7 +434,7 @@ jobs:
 
       - name: Publica cobertura mcp_server como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mcp-server-coverage
           path: mcp_server/coverage.xml
@@ -416,7 +450,7 @@ jobs:
       run:
         working-directory: smart-agent-config
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Testes dos ganchos (unittest)
         run: python3 -m unittest discover -s .claude/hooks -p 'test_*.py' -v
       - name: Testes do vigia dos serviços do VPS (unittest)
@@ -434,7 +468,7 @@ jobs:
     name: Infra — compose, scripts, workflows e borda
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: compose config (dev e prod) com env de exemplo
         run: |
           set -euo pipefail
@@ -448,7 +482,8 @@ jobs:
             done
             docker compose -p "smart-core-v2-$amb" --project-directory "$b" \
               -f "$b/docker-compose.base.yml" -f "$b/$amb.override.yml" \
-              --env-file "$b/.env" --env-file "$b/$amb.vars" --env-file "$b/images.env" config -q
+              --env-file "$b/.env" --env-file "$b/$amb.vars" --env-file "$b/images.env" config --format json > "$b/config.json"
+            python3 infra/deploy/teste-ambiente-ia.py "$b/config.json"
             echo "ok  compose $amb"
           done
       - name: compose config (evolution + provider_edge) com env de exemplo
@@ -504,7 +539,7 @@ jobs:
       # versão é decisão explícita. Os `cp -r` de deploy-infra.sh e bundle.sh já
       # viraram `cp -R` (fix/shellcheck-infra), então a troca não reprova mais por isso.
       - name: shellcheck (infra/deploy)
-        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh docker/backup/enviar_remoto.sh
+        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh infra/ci/*.sh docker/backup/enviar_remoto.sh
       # Cópia dos dumps para fora da VM: desligada por padrão, sem segredo no log,
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
@@ -515,6 +550,19 @@ jobs:
         run: bash infra/deploy/teste-backup-remoto-s3.sh
       - name: teste do dump (aplicação e Evolution) contra um Postgres
         run: bash infra/deploy/teste-backup-bancos.sh
+      - name: teste da publicação do instalador no feed (servidor falso)
+        run: bash infra/ci/teste-releases-feed.sh
+      - name: teste das exceções da auditoria de dependências
+        run: bash infra/ci/teste-audita-dependencias.sh
+      # O que o promtail grava no Loki: sintaxe e máscaras, com a imagem do compose.
+      - name: teste do promtail (sintaxe e máscaras)
+        run: sh infra/deploy/teste-promtail.sh
+      # Volta automática diante de migração (docker falso) e portão de origem das
+      # tags de release (repositório git descartável).
+      - name: teste do deploy com e sem migração
+        run: bash infra/deploy/teste-deploy-migracao.sh
+      - name: teste do portão de origem das tags
+        run: bash infra/deploy/teste-gate-origem.sh
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).
@@ -529,6 +577,25 @@ jobs:
           docker run --rm -v "$PWD/docker/edge/Caddyfile":/etc/caddy/Caddyfile:ro caddy:2-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
+  # Cada branch grava o próprio cache do Rust; sem limpeza, o repositório passa dos
+  # 10 GB e o GitHub descarta o que ainda serve. Ver infra/ci/limpa-cache.sh.
+  limpa_cache:
+    name: Cache — limpa o de branches mescladas
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Apaga caches sem leitor
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: infra/ci/limpa-cache.sh
+
   # Detecta se o app Flutter já existe.
   # hashFiles() NÃO funciona em if de nível de job (avaliado antes do checkout),
   # por isso a detecção roda num job próprio com checkout e expõe um output.
@@ -538,7 +605,7 @@ jobs:
     outputs:
       flutter: ${{ steps.check.outputs.flutter }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: check
         run: |
           if [ -f clients/pubspec.yaml ]; then
@@ -553,7 +620,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.flutter == 'true'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -571,6 +638,20 @@ jobs:
       - name: dart pub get (workspace)
         working-directory: clients
         run: dart pub get
+
+      # O pub não tem auditoria própria: o osv-scanner lê o lock que o `pub get`
+      # acabou de resolver (o repositório não versiona o pubspec.lock).
+      - name: Vulnerabilidades nas dependências Dart
+        env:
+          VERSAO: 2.8.1
+          SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v$VERSAO/osv-scanner_linux_amd64"
+          echo "$SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          PATH="$RUNNER_TEMP:$PATH" infra/ci/audita-dependencias.sh pub
 
       - name: melos analyze
         working-directory: clients
@@ -628,7 +709,7 @@ jobs:
 
       - name: Publica lcov Flutter como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flutter-lcov
           path: coverage/flutter-lcov.info

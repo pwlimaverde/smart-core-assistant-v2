@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 # e exige `pydantic>=2.12`, acima do piso do ia_engine. Compartilhar o lock dos
 # dois módulos travaria um dos lados na primeira divergência.
 dependencies = [
-    "mcp==2.1.1",
+    "mcp==2.2.0",
     "pydantic>=2.12",
     "pydantic-settings>=2.6",
     # 1.82.0 foi *yanked* no PyPI; o piso precisa ser 1.82.1.

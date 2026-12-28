@@ -40,6 +40,24 @@ x-logging: &logging
     max-size: "${LOG_MAX_SIZE:-10m}"
     max-file: "${LOG_MAX_FILE:-5}"
 
+# Os motores de IA leem config do tenant no Redis e mídia por link assinado: não
+# precisam de banco, JWT, cifra nem chave de provedor. Por isso NÃO usam
+# `env_file`, que entregaria o .env inteiro. Variável nova no código dos motores
+# entra aqui; `infra/deploy/teste-ambiente-ia.py` (CI) reprova se faltar ou sobrar.
+x-ambiente-ia: &ambiente-ia
+  REDIS_URL: ${REDIS_URL:?REDIS_URL ausente}
+  GRPC_HOST: ${GRPC_HOST:-0.0.0.0}
+  GRPC_PORT: ${GRPC_PORT:-50060}
+  GRPC_MAX_WORKERS: ${GRPC_MAX_WORKERS:-16}
+  GRPC_GRACE_SECONDS: ${GRPC_GRACE_SECONDS:-10}
+  # Sem ela o padrão é false e nenhum áudio é transcrito.
+  TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_SERVICE_NAMESPACE: ${OTEL_SERVICE_NAMESPACE:-}
+  SMARTCORE_ENV: ${SMARTCORE_ENV:-dev}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  SMARTCORE_LOG_FORMAT: ${SMARTCORE_LOG_FORMAT:-}
+
 # Sonda padrão dos serviços que atendem no `transport::Server`: o binário
 # `healthcheck` troca PING→PONG no endpoint que o próprio serviço abriu. Sem
 # isto, `restart: unless-stopped` só cobria processo que MORRE — serviço travado
@@ -373,7 +391,8 @@ services:
   # ---------- MOTOR DE IA (Python, gRPC — imagem própria) ----------
   ia_engine:
     image: ghcr.io/pwlimaverde/smart-core-assistant-v2/smartcore-ia-engine:${IA_ENGINE_TAG:?IA_ENGINE_TAG ausente (images.env do bundle)}
-    env_file: [.env]
+    environment:
+      <<: *ambiente-ia
     networks: [internal, observability]
     # Serve `grpc.health.v1` — usa a própria sonda do pacote (sem binário extra
     # na imagem). Foi o primeiro serviço da stack a ter healthcheck, e o modelo
@@ -402,8 +421,8 @@ services:
   # ela não pode existir aqui.
   ia_engine_jev:
     image: ghcr.io/pwlimaverde/smart-core-assistant-v2/smartcore-ia-engine-jev:${IA_ENGINE_JEV_TAG:?IA_ENGINE_JEV_TAG ausente (images.env do bundle)}
-    env_file: [.env]
     environment:
+      <<: *ambiente-ia
       TYPESAFE_API_KEY: ""
       # Teto de requisições ao Jev por minuto neste processo (a conta aceita
       # 1.200/min para todos os tenants). A sombra é descartada antes da conversa.
@@ -480,6 +499,11 @@ services:
       # e a sonda mede a idade dele. É o que distingue "worker parado" de
       # "worker vivo sem trabalho".
       SMARTCORE_LIVENESS_FILE: /tmp/worker_batimento
+      # O worker não assina nem confere token do MCP: as chaves dele, que vêm no
+      # .env comum, não ficam no ambiente deste processo.
+      MCP_OAUTH_PRIVATE_KEY_PEM: ""
+      MCP_OAUTH_PUBLIC_KEY_PEM: ""
+      MCP_SERVICE_SECRET: ""
       # Plano ia-engine-jev: o motor Jev. Sem ele, todo tenant fica no
       # motor atual, qualquer que seja o `motor_analise`.
       SMARTCORE_IA_ENGINE_JEV_ENDPOINT: ${SMARTCORE_IA_ENGINE_JEV_ENDPOINT:-http://ia_engine_jev:50060}
@@ -511,6 +535,8 @@ services:
       # Plano ia-engine-jev: o teste de regra de transferência e o ensaio de
       # pergunta de quem está no motor Jev ou na sombra.
       SMARTCORE_IA_ENGINE_JEV_ENDPOINT: ${SMARTCORE_IA_ENGINE_JEV_ENDPOINT:-http://ia_engine_jev:50060}
+      # Origens web que podem chamar a fachada gRPC-Web (CORS).
+      GRPC_WEB_ORIGENS_PERMITIDAS: ${GRPC_WEB_ORIGENS_PERMITIDAS:?GRPC_WEB_ORIGENS_PERMITIDAS ausente (<env>.vars)}
     # `mcp_net` além das de sempre: é por ela que o mcp_server chega ao gRPC
     # daqui, sem que ele precise entrar na rede `internal`.
     networks: [internal, observability, mcp_net]
