@@ -55,7 +55,8 @@ LEITURA = ("List", "Get", "Obter", "Buscar", "Consultar", "Preview", "Contar")
 
 
 def _montar() -> tuple[Any, Any, Any, list[str]]:
-    servidor, registro, executor, cliente, _ = montar_ambiente(Respostas())
+    servidor, registro, executor, cliente, _ = montar_ambiente()
+    cliente.respostas = Respostas()
     enviados: list[str] = []
 
     async def enviador(url: str, ct: str, dados: bytes) -> None:
@@ -114,8 +115,15 @@ async def test_dry_run_nao_chega_a_nenhuma_escrita(nome: str) -> None:
         except ToolError:
             resultado = None  # validação recusou antes de simular
 
-    escritas = [m for m in cliente.metodos if not m.startswith(LEITURA)]
+    # Alguns RPCs simulam no servidor: o pedido leva `dry_run` ligado.
+    escritas = [
+        metodo
+        for metodo, req, _ in cliente.chamadas
+        if not metodo.startswith(LEITURA) and not getattr(req, "dry_run", False)
+    ]
     assert escritas == [], f"{nome} escreveu em dry_run"
     assert enviados == []
-    if resultado is not None:
+    if isinstance(resultado, dict):
+        assert resultado["simulacao"] is True
+    elif resultado is not None:
         assert "SIMULAÇÃO" in resultado
