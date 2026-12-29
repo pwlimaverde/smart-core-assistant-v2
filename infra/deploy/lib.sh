@@ -147,3 +147,28 @@ garante_redes() {
   docker network inspect smart_core_v2_evolution_net >/dev/null 2>&1 \
     || erro "rede smart_core_v2_evolution_net ausente — suba a stack evolution (deploy-infra.yml)"
 }
+
+# Troca um container que nasceu fora deste projeto compose (subido à mão, antes do
+# deploy por bundle) pelo serviço novo: os dois disputam a porta e, às vezes, o nome.
+# O antigo é parado e renomeado, não apagado: se o serviço novo não passar no smoke,
+# volta em segundos. Sem container antigo, nenhuma das três faz nada.
+#   afasta_antigo  <container> <projeto novo>   antes do `up`
+#   descarta_antigo <container>                 depois do smoke aprovado
+#   devolve_antigo  <container>                 depois do smoke reprovado
+afasta_antigo() {
+  local nome="$1" projeto="$2" dono
+  dono=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$nome" 2>/dev/null) || return 0
+  [ "$dono" != "$projeto" ] || return 0
+  info "afastando o container antigo $nome (projeto '${dono:-nenhum}')"
+  docker stop "$nome" >/dev/null
+  docker rename "$nome" "$nome-antigo"
+}
+descarta_antigo() {
+  docker inspect "$1-antigo" >/dev/null 2>&1 || return 0
+  docker rm "$1-antigo" >/dev/null && info "container antigo $1 removido"
+}
+devolve_antigo() {
+  docker inspect "$1-antigo" >/dev/null 2>&1 || return 0
+  docker rm -f "$1" >/dev/null 2>&1 || true
+  docker rename "$1-antigo" "$1" && docker start "$1" >/dev/null && aviso "container antigo $1 devolvido"
+}

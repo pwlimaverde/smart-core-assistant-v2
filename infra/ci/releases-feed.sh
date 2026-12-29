@@ -68,7 +68,7 @@ publica() {
 
   # Repetir é seguro: o servidor troca a mesma versão, sem duplicar.
   for i in 1 2 3; do
-    codigo=$(http --max-time 900 -X POST -H "@$TMP/auth" "${campos[@]}" "$RELEASES_URL/upload")
+    codigo=$(http --max-time 900 -X POST -H "@$TMP/auth" -H "X-Setup-Sha256: $sha" "${campos[@]}" "$RELEASES_URL/upload")
     case "$codigo" in
       200) break ;;
       400|401|403|413) erro "upload recusado ($codigo): $(head -c 300 "$TMP/corpo")" ;;

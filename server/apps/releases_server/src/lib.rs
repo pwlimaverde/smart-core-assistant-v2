@@ -21,6 +21,11 @@
 //! {dir}/.staging/{uuid}/                   (upload em andamento; removido ao final)
 //! ```
 //!
+//! O upload só entra no lugar definitivo depois de conferido: versão SemVer do
+//! canal, SHA-256 e tamanho de cada pacote iguais aos do `releases.{canal}.json`
+//! e, quando o CI manda o cabeçalho `X-Setup-Sha256`, o hash do instalador. Cada
+//! canal guarda as [`VERSOES_GUARDADAS`] últimas publicações.
+//!
 //! Nada fora dessas pastas é servido: não existe `ServeDir` (achado G5 — o
 //! diretório inteiro, `.env` incluso, ficava público). Todo nome que vira caminho
 //! passa por uma allowlist de caracteres, então `..`, `/` e `\` nunca chegam ao
@@ -49,7 +54,7 @@ use tokio_util::io::ReaderStream;
 use tower_http::trace::TraceLayer;
 use tracing::{info, warn};
 
-/// Canais aceitos. `stable` fica reservado para v1.0.0+ (o control_plane recusa).
+/// Canais aceitos.
 pub const CANAIS: &[&str] = &["beta", "stable"];
 
 /// Limites por IP e por minuto.
@@ -58,6 +63,16 @@ const LIMITE_FEED: u32 = 120;
 const LIMITE_API: u32 = 60;
 const LIMITE_UPLOAD: u32 = 5;
 const JANELA: Duration = Duration::from_secs(60);
+
+/// Menor token de upload aceito, em bytes (`openssl rand -hex 32` gera 64).
+const TOKEN_MINIMO: usize = 32;
+
+/// Publicações mantidas por canal; as mais antigas saem do disco. As versões
+/// retiradas continuam na GitHub Release.
+const VERSOES_GUARDADAS: usize = 5;
+
+/// SHA-256 (hex) do `*Setup.exe` calculado por quem publica. Opcional.
+const CABECALHO_SHA_SETUP: &str = "x-setup-sha256";
 
 /// Acima disto o mapa de IPs é podado (evita crescimento sem limite).
 const MAX_IPS_RASTREADOS: usize = 10_000;
@@ -143,14 +158,19 @@ impl AppState {
     }
 }
 
-/// Monta o roteador. Falha se o token do beta estiver vazio ou se os dois canais
-/// tiverem o mesmo token (a separação deixaria de existir sem ninguém perceber).
+/// Monta o roteador. Falha se o token do beta estiver vazio, se algum token for
+/// curto demais ou se os dois canais tiverem o mesmo (a separação deixaria de
+/// existir sem ninguém perceber).
 pub fn app(cfg: Config) -> anyhow::Result<Router> {
-    if cfg.token_upload.trim().is_empty() {
-        anyhow::bail!("RELEASES_UPLOAD_TOKEN vazio");
+    let token_beta = cfg.token_upload.trim();
+    if token_beta.len() < TOKEN_MINIMO {
+        anyhow::bail!("RELEASES_UPLOAD_TOKEN vazio ou com menos de {TOKEN_MINIMO} bytes");
     }
     let token_stable = cfg.token_upload_stable.trim();
-    if token_stable == cfg.token_upload.trim() {
+    if !token_stable.is_empty() && token_stable.len() < TOKEN_MINIMO {
+        anyhow::bail!("RELEASES_UPLOAD_TOKEN_STABLE com menos de {TOKEN_MINIMO} bytes");
+    }
+    if token_stable == token_beta {
         anyhow::bail!("RELEASES_UPLOAD_TOKEN_STABLE igual ao RELEASES_UPLOAD_TOKEN");
     }
     if token_stable.is_empty() {
@@ -162,9 +182,9 @@ pub fn app(cfg: Config) -> anyhow::Result<Router> {
     let hash_token_upload_stable =
         (!token_stable.is_empty()).then(|| sha256(token_stable.as_bytes()));
     let state = Arc::new(AppState {
+        hash_token_upload: sha256(token_beta.as_bytes()),
         dir: cfg.dir,
         segredo_download: SecretString::from(cfg.segredo_download),
-        hash_token_upload: sha256(cfg.token_upload.as_bytes()),
         hash_token_upload_stable,
         lim_download: Limitador::default(),
         lim_feed: Limitador::default(),
@@ -286,15 +306,24 @@ fn canal_valido(canal: &str) -> bool {
     CANAIS.contains(&canal)
 }
 
-/// Versão semver-like: começa com dígito; só `[0-9A-Za-z.-]`; sem `..`.
+/// SemVer 2.0 sem metadado de build. A gramática só admite `[0-9A-Za-z.-]`, sem
+/// componente vazio: a versão pode virar nome de pasta.
 pub fn versao_valida(versao: &str) -> bool {
-    !versao.is_empty()
-        && versao.len() <= 64
-        && versao.starts_with(|c: char| c.is_ascii_digit())
-        && !versao.contains("..")
-        && versao
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    versao.len() <= 64 && semver::Version::parse(versao).is_ok_and(|v| v.build.is_empty())
+}
+
+/// Versão publicável no canal: `X.Y.Z` no `stable`, `X.Y.Z-beta.N` no `beta`.
+fn versao_do_canal(canal: &str, versao: &str) -> bool {
+    if !versao_valida(versao) {
+        return false;
+    }
+    let pre = versao.split_once('-').map(|(_, pre)| pre);
+    match canal {
+        "stable" => pre.is_none(),
+        _ => pre
+            .and_then(|p| p.strip_prefix("beta."))
+            .is_some_and(|n| n.parse::<u64>().is_ok()),
+    }
 }
 
 /// Nome de arquivo: só `[A-Za-z0-9._-]`, sem começar por `.` e sem `..`.
@@ -329,6 +358,113 @@ fn nome_feed(canal: &str, nome: &str) -> bool {
 // ============================================================================
 // Manifesto dos instaladores
 // ============================================================================
+
+/// O que interessa do `releases.{canal}.json` gerado pelo Velopack.
+#[derive(serde::Deserialize)]
+struct IndiceVelopack {
+    #[serde(rename = "Assets")]
+    pacotes: Vec<PacoteVelopack>,
+}
+
+#[derive(serde::Deserialize)]
+struct PacoteVelopack {
+    #[serde(rename = "Version")]
+    versao: String,
+    #[serde(rename = "Type")]
+    tipo: String,
+    #[serde(rename = "FileName")]
+    arquivo: String,
+    #[serde(rename = "SHA256")]
+    sha256: String,
+    #[serde(rename = "Size")]
+    tamanho: i64,
+}
+
+/// Confere o índice contra os pacotes recebidos. O app só instala o que bate com
+/// o índice: publicar um par divergente deixaria o canal sem atualização.
+async fn conferir_indice(
+    indice: &IndiceVelopack,
+    versao: &str,
+    recebidos: &[&Recebido],
+    dir_feed: &FsPath,
+) -> Result<(), ApiErro> {
+    if !indice
+        .pacotes
+        .iter()
+        .any(|p| p.versao == versao && p.tipo == "Full")
+    {
+        return Err(ApiErro::Invalido(format!(
+            "o índice do Velopack não traz o pacote completo da versão {versao}"
+        )));
+    }
+    for r in recebidos {
+        if r.nome.ends_with(".nupkg") && !indice.pacotes.iter().any(|p| p.arquivo == r.nome) {
+            return Err(ApiErro::Invalido(format!(
+                "pacote fora do índice do Velopack: {}",
+                r.nome
+            )));
+        }
+    }
+    for p in &indice.pacotes {
+        if !nome_seguro(&p.arquivo) || !p.arquivo.ends_with(".nupkg") {
+            return Err(ApiErro::Invalido(format!(
+                "nome recusado no índice do Velopack: {:?}",
+                p.arquivo
+            )));
+        }
+        match recebidos.iter().find(|r| r.nome == p.arquivo) {
+            Some(r) if r.sha256.eq_ignore_ascii_case(&p.sha256) && r.tamanho == p.tamanho => {}
+            Some(_) => {
+                return Err(ApiErro::Invalido(format!(
+                    "{} não confere com o SHA-256 ou o tamanho do índice",
+                    p.arquivo
+                )))
+            }
+            // Versão anterior citada pelo índice: tem de já estar no feed.
+            None if fs::try_exists(dir_feed.join(&p.arquivo)).await? => {}
+            None => {
+                return Err(ApiErro::Invalido(format!(
+                    "o índice cita um pacote que não foi enviado: {}",
+                    p.arquivo
+                )))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Tira do disco o que não é das versões guardadas nem é citado pelo índice.
+/// Devolve o que apagou. A publicação já valeu: falha aqui só vira aviso.
+async fn podar(
+    dir_canal: &FsPath,
+    guardadas: &[Instalador],
+    indice: &IndiceVelopack,
+) -> std::io::Result<Vec<String>> {
+    let mut apagados = Vec::new();
+    let mut pastas = fs::read_dir(dir_canal.join("installers")).await?;
+    while let Some(e) = pastas.next_entry().await? {
+        let nome = e.file_name().to_string_lossy().into_owned();
+        // Só pasta com nome de versão: nada que alguém tenha posto ali à mão.
+        if versao_valida(&nome) && !guardadas.iter().any(|i| i.version == nome) {
+            fs::remove_dir_all(e.path()).await?;
+            apagados.push(nome);
+        }
+    }
+    let mut pacotes = fs::read_dir(dir_canal.join("feed")).await?;
+    while let Some(e) = pacotes.next_entry().await? {
+        let nome = e.file_name().to_string_lossy().into_owned();
+        // `<packId>-<versão>-<canal>-full.nupkg`
+        let guardado = indice.pacotes.iter().any(|p| p.arquivo == nome)
+            || guardadas
+                .iter()
+                .any(|i| nome.contains(&format!("-{}-", i.version)));
+        if nome.ends_with(".nupkg") && !guardado {
+            fs::remove_file(e.path()).await?;
+            apagados.push(nome);
+        }
+    }
+    Ok(apagados)
+}
 
 async fn ler_manifesto(caminho: &FsPath) -> Result<ManifestoInstaladores, ApiErro> {
     match fs::read(caminho).await {
@@ -499,13 +635,19 @@ async fn publicar(
         return Err(ApiErro::NaoAutorizado);
     };
 
+    let sha_setup = match headers.get(CABECALHO_SHA_SETUP).map(HeaderValue::to_str) {
+        None => None,
+        Some(Ok(s)) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => Some(s),
+        Some(_) => return Err(ApiErro::Invalido(format!("{CABECALHO_SHA_SETUP} inválido"))),
+    };
+
     let _trava = st.trava_upload.lock().await;
     let staging = st
         .dir
         .join(".staging")
         .join(uuid::Uuid::new_v4().to_string());
     fs::create_dir_all(&staging).await?;
-    let resultado = processar_upload(&st, &staging, canal_do_token, &mut multipart).await;
+    let resultado = processar_upload(&st, &staging, canal_do_token, sha_setup, &mut multipart).await;
     let _ = fs::remove_dir_all(&staging).await;
 
     match &resultado {
@@ -521,6 +663,7 @@ async fn processar_upload(
     st: &AppState,
     staging: &FsPath,
     canal_do_token: &str,
+    sha_setup: Option<&str>,
     multipart: &mut Multipart,
 ) -> Result<serde_json::Value, ApiErro> {
     let mut canal = String::new();
@@ -590,8 +733,10 @@ async fn processar_upload(
     if canal != canal_do_token {
         return Err(ApiErro::TokenDeOutroCanal);
     }
-    if !versao_valida(&versao) {
-        return Err(invalido("version inválida"));
+    if !versao_do_canal(&canal, &versao) {
+        return Err(invalido(
+            "version inválida para o canal (stable: X.Y.Z; beta: X.Y.Z-beta.N)",
+        ));
     }
 
     let (instaladores, feed): (Vec<&Recebido>, Vec<&Recebido>) =
@@ -612,8 +757,18 @@ async fn processar_upload(
         )));
     }
 
-    // 1) instalador da versão
     let instalador = instaladores[0];
+    if sha_setup.is_some_and(|s| !s.eq_ignore_ascii_case(&instalador.sha256)) {
+        return Err(invalido("o instalador recebido não confere com o SHA-256"));
+    }
+    let dir_feed = st.dir.join(&canal).join("feed");
+    let bruto = fs::read(staging.join(&feed_json)).await?;
+    let indice: IndiceVelopack = serde_json::from_slice(&bruto)
+        .map_err(|e| ApiErro::Invalido(format!("{feed_json} inválido: {e}")))?;
+    conferir_indice(&indice, &versao, &feed, &dir_feed).await?;
+
+    // Daqui em diante nada mais recusa o upload.
+    // 1) instalador da versão
     let dir_versao = st.dir.join(&canal).join("installers").join(&versao);
     fs::create_dir_all(&dir_versao).await?;
     fs::rename(
@@ -624,7 +779,6 @@ async fn processar_upload(
 
     // 2) pacotes do feed antes dos índices: quando o app enxergar o
     //    releases.{canal}.json novo, os .nupkg que ele cita já existem.
-    let dir_feed = st.dir.join(&canal).join("feed");
     fs::create_dir_all(&dir_feed).await?;
     let (indices, pacotes): (Vec<&&Recebido>, Vec<&&Recebido>) =
         feed.iter().partition(|r| !r.nome.ends_with(".nupkg"));
@@ -644,9 +798,23 @@ async fn processar_upload(
         release_notes_md: notas,
         published_at_ms: agora_unix() * 1000,
     });
+    // A lista está em ordem de publicação: a recém-publicada nunca sai.
+    let excedentes = manifesto.installers.len().saturating_sub(VERSOES_GUARDADAS);
+    manifesto.installers.drain(..excedentes);
     let bytes = serde_json::to_vec_pretty(&manifesto)
         .map_err(|e| ApiErro::Interno(format!("serializar installers.json: {e}")))?;
     gravar_atomico(&caminho_manifesto, &bytes).await?;
+
+    // 4) retenção
+    match podar(&st.dir.join(&canal), &manifesto.installers, &indice).await {
+        Ok(apagados) if apagados.is_empty() => {}
+        Ok(apagados) => {
+            info!(canal = %canal, evento = "release_pruned", apagados = ?apagados, "versões antigas retiradas")
+        }
+        Err(e) => {
+            warn!(canal = %canal, evento = "release_prune_failed", erro = %e, "falha ao retirar versões antigas")
+        }
+    }
 
     Ok(serde_json::json!({
         "status": "publicado",
@@ -668,8 +836,38 @@ mod tests {
         for ok in ["0.1.0", "0.2.0-beta.1", "1.0.0"] {
             assert!(versao_valida(ok), "{ok}");
         }
-        for ruim in ["", "v1", "../1", "1..0", "1/0", "1\\0", &"1".repeat(70)] {
+        for ruim in [
+            "",
+            "v1",
+            "1.0",
+            "01.0.0",
+            "1.0.0-beta..1",
+            "1.0.0-beta.01",
+            "1.0.0+build",
+            " 1.0.0",
+            "../1",
+            "1..0",
+            "1/0",
+            "1\\0",
+            &format!("1.0.0-{}", "a".repeat(70)),
+        ] {
             assert!(!versao_valida(ruim), "{ruim}");
+        }
+    }
+
+    #[test]
+    fn versao_por_canal() {
+        assert!(versao_do_canal("stable", "0.2.6"));
+        assert!(!versao_do_canal("stable", "0.2.6-beta.1"));
+        assert!(versao_do_canal("beta", "0.2.6-beta.12"));
+        for ruim in [
+            "0.2.6",
+            "0.2.6-rc.1",
+            "0.2.6-beta",
+            "0.2.6-beta.x",
+            "0.2.6-beta.1.2",
+        ] {
+            assert!(!versao_do_canal("beta", ruim), "{ruim}");
         }
     }
 

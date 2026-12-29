@@ -6,13 +6,14 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use release_ticket::{Claims, TTL_SEGUNDOS, VERSAO_FORMATO};
+use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
 const SEGREDO: &str = "segredo-de-download-de-teste-32b!";
-const TOKEN: &str = "token-de-upload-de-teste";
-const TOKEN_STABLE: &str = "token-do-canal-estavel-de-teste";
+const TOKEN: &str = "token-de-upload-do-canal-beta-de-teste";
+const TOKEN_STABLE: &str = "token-de-upload-do-canal-estavel-de-teste";
 const VERSAO: &str = "0.2.0-beta.1";
 const SETUP: &str = "SmartCoreTenant-beta-Setup.exe";
 const CONTEUDO_SETUP: &[u8] = b"MZ conteudo de teste do instalador";
@@ -128,20 +129,40 @@ async fn upload(app: &Router, token: Option<&str>, corpo: Vec<u8>) -> (StatusCod
     (status, corpo)
 }
 
-fn corpo_upload_completo() -> Vec<u8> {
+const PACOTE: &[u8] = b"PK pacote";
+
+/// `releases.{canal}.json` como o Velopack gera, com o hash real do pacote.
+fn indice(versao: &str, arquivo: &str, pacote: &[u8]) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({ "Assets": [{
+        "PackageId": "SmartCore", "Version": versao, "Type": "Full", "FileName": arquivo,
+        "SHA256": hex::encode_upper(Sha256::digest(pacote)), "Size": pacote.len(),
+    }]}))
+    .unwrap()
+}
+
+fn nome_pacote(versao: &str) -> String {
+    format!("SmartCoreTenant-{versao}-beta-full.nupkg")
+}
+
+/// Upload da `versao` no beta, com o índice informado.
+fn corpo_beta(versao: &str, indice: &[u8]) -> Vec<u8> {
     multipart(
         &[
             ("channel", "beta"),
-            ("version", VERSAO),
+            ("version", versao),
             ("notes", "Primeira beta"),
         ],
         &[
-            ("SmartCoreTenant-0.2.0-beta.1-full.nupkg", b"PK pacote"),
+            (&nome_pacote(versao), PACOTE),
             ("RELEASES-beta", b"indice legado"),
-            ("releases.beta.json", br#"{"Assets":[]}"#),
+            ("releases.beta.json", indice),
             (SETUP, CONTEUDO_SETUP),
         ],
     )
+}
+
+fn corpo_upload_completo() -> Vec<u8> {
+    corpo_beta(VERSAO, &indice(VERSAO, &nome_pacote(VERSAO), PACOTE))
 }
 
 #[tokio::test]
@@ -297,10 +318,10 @@ async fn v12_upload_valido_publica_feed_instalador_e_manifesto() {
     // feed do Velopack
     assert_eq!(
         get(&app, "/feed/beta/releases.beta.json").await.1,
-        br#"{"Assets":[]}"#
+        indice(VERSAO, &nome_pacote(VERSAO), PACOTE)
     );
     assert_eq!(
-        get(&app, "/feed/beta/SmartCoreTenant-0.2.0-beta.1-full.nupkg")
+        get(&app, &format!("/feed/beta/{}", nome_pacote(VERSAO)))
             .await
             .0,
         StatusCode::OK
@@ -390,11 +411,12 @@ fn token_de_upload_vazio_impede_a_subida() {
 
 /// Upload mínimo do canal estável, com o packId próprio dele.
 fn corpo_upload_estavel() -> Vec<u8> {
+    let pacote = "SmartCoreAssistant-0.2.6-stable-full.nupkg";
     multipart(
         &[("channel", "stable"), ("version", "0.2.6")],
         &[
-            ("SmartCoreAssistant-0.2.6-stable-full.nupkg", b"PK pacote"),
-            ("releases.stable.json", br#"{"Assets":[]}"#),
+            (pacote, PACOTE),
+            ("releases.stable.json", &indice("0.2.6", pacote, PACOTE)),
             ("SmartCoreAssistant-stable-Setup.exe", CONTEUDO_SETUP),
         ],
     )
@@ -447,6 +469,111 @@ async fn v17_sem_token_do_estavel_o_canal_fica_fechado() {
         upload(&app, Some(TOKEN), corpo_upload_estavel()).await.0,
         StatusCode::FORBIDDEN
     );
+}
+
+#[tokio::test]
+async fn v19_pacote_que_nao_confere_com_o_indice_e_recusado() {
+    let dir = TempDir::new().unwrap();
+    let app = montar(&dir, SEGREDO);
+    let nome = nome_pacote(VERSAO);
+    let casos: [(&str, Vec<u8>); 4] = [
+        ("hash trocado", indice(VERSAO, &nome, b"PK pacotE")),
+        ("outra versão", indice("0.2.0-beta.2", &nome, PACOTE)),
+        (
+            "pacote fora do índice",
+            indice(VERSAO, "outro-full.nupkg", PACOTE),
+        ),
+        ("índice que não é JSON", b"indice".to_vec()),
+    ];
+    for (caso, ind) in casos {
+        assert_eq!(
+            upload(&app, Some(TOKEN), corpo_beta(VERSAO, &ind)).await.0,
+            StatusCode::BAD_REQUEST,
+            "{caso}"
+        );
+    }
+    assert!(!dir.path().join("beta").exists(), "nada pode ser gravado");
+}
+
+#[tokio::test]
+async fn v20_hash_do_instalador_informado_e_conferido() {
+    let certo = hex::encode(Sha256::digest(CONTEUDO_SETUP));
+    for (sha, esperado) in [
+        (certo.as_str(), StatusCode::OK),
+        ("0".repeat(64).as_str(), StatusCode::BAD_REQUEST),
+        ("curto", StatusCode::BAD_REQUEST),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let req = Request::post("/upload")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={FRONTEIRA}"),
+            )
+            .header("authorization", format!("Bearer {TOKEN}"))
+            .header("x-setup-sha256", sha)
+            .body(Body::from(corpo_upload_completo()))
+            .unwrap();
+        let resp = montar(&dir, SEGREDO).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), esperado, "{sha}");
+        assert_eq!(dir.path().join("beta").exists(), esperado == StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn v21_versao_fora_do_padrao_do_canal_e_recusada() {
+    let dir = TempDir::new().unwrap();
+    let app = montar(&dir, SEGREDO);
+    for versao in ["0.2.0", "0.2.0-rc.1", "0.2", "0.2.0-beta.1+x"] {
+        let ind = indice(versao, &nome_pacote(versao), PACOTE);
+        assert_eq!(
+            upload(&app, Some(TOKEN), corpo_beta(versao, &ind)).await.0,
+            StatusCode::BAD_REQUEST,
+            "{versao}"
+        );
+    }
+    assert!(!dir.path().join("beta").exists(), "nada pode ser gravado");
+}
+
+#[tokio::test]
+async fn v22_guarda_as_cinco_ultimas_publicacoes() {
+    let dir = TempDir::new().unwrap();
+    // beta.10 a beta.12: `-beta.1-` não pode ser confundida com elas.
+    let versoes = [1, 2, 3, 9, 10, 11, 12].map(|n| format!("0.2.0-beta.{n}"));
+    std::fs::create_dir_all(dir.path().join("beta/installers/anotacoes")).unwrap();
+    for (i, v) in versoes.iter().enumerate() {
+        // Roteador novo a cada publicação: o limite é de 5 envios por minuto.
+        let app = montar(&dir, SEGREDO);
+        let ind = indice(v, &nome_pacote(v), PACOTE);
+        let (status, _) = upload(&app, Some(TOKEN), corpo_beta(v, &ind)).await;
+        assert_eq!(status, StatusCode::OK, "publicação {i}");
+    }
+    let (_, corpo) = get(&montar(&dir, SEGREDO), "/api/installers/beta").await;
+    let v: serde_json::Value = serde_json::from_slice(&corpo).unwrap();
+    let no_manifesto: Vec<_> = v["installers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["version"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(no_manifesto, versoes[2..]);
+    for (i, v) in versoes.iter().enumerate() {
+        let guardada = i >= 2;
+        let beta = dir.path().join("beta");
+        assert_eq!(beta.join("installers").join(v).exists(), guardada, "{v}");
+        let pacote = beta.join("feed").join(nome_pacote(v));
+        assert_eq!(pacote.exists(), guardada, "{v}");
+    }
+    assert!(dir.path().join("beta/installers/anotacoes").exists());
+}
+
+#[test]
+fn v23_token_curto_impede_a_subida() {
+    let dir = TempDir::new().unwrap();
+    assert!(releases_server::app(config(&dir, SEGREDO, &"x".repeat(31))).is_err());
+    assert!(releases_server::app(config(&dir, SEGREDO, &"x".repeat(32))).is_ok());
+    let mut curta = config(&dir, SEGREDO, TOKEN_STABLE);
+    curta.token_upload = "y".repeat(31);
+    assert!(releases_server::app(curta).is_err());
 }
 
 #[test]

@@ -140,6 +140,21 @@ confere "sem recente sai 1" [ "$codigo" -eq 1 ]
 confere "sem recente não aplica retenção" sh -c "! grep -q '^delete ' '$TMP/args'"
 confere "sem recente não grava a marca" [ ! -e "$TMP/marca" ]
 
+# 8b. Árvore viva (releases): desce nas pastas, atualiza e tolera período sem novidade.
+ARVORE="BACKUP_REMOTO_ARVORE=1 BACKUP_REMOTO_PREFIXO=backups-db/releases BACKUP_REMOTO_PADRAO=/{beta,stable}/**"
+# shellcheck disable=SC2086
+rodar BACKUP_REMOTO=1 $COMPLETA $ARVORE
+confere "árvore sai 0" [ "$codigo" -eq 0 ]
+confere "árvore copia só os canais, sem --immutable" \
+    sh -c "grep '^copy ' '$TMP/args' | grep -F -- '--include /{beta,stable}/** ' | grep -qv -- --immutable"
+confere "árvore procura recentes nas subpastas" grep -q '^lsf cofre: -R ' "$TMP/args"
+confere "árvore aplica a retenção" grep -q '^delete cofre: ' "$TMP/args"
+# shellcheck disable=SC2086
+rodar BACKUP_REMOTO=1 RCLONE_RECENTES=0 $COMPLETA $ARVORE
+confere "árvore sem novidade sai 0" [ "$codigo" -eq 0 ]
+confere "árvore sem novidade não aplica retenção" sh -c "! grep -q '^delete ' '$TMP/args'"
+confere "árvore sem novidade grava a marca" [ -s "$TMP/marca" ]
+
 # 9. Falha do rclone: código 1, ERROR no log, sem marca e sem retenção.
 # shellcheck disable=SC2086
 rodar BACKUP_REMOTO=1 RCLONE_CODIGO=5 $COMPLETA

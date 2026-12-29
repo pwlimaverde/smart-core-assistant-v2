@@ -1,13 +1,13 @@
 name: Deploy → INFRA compartilhada
 
-# Borda (Caddy 80/443), observabilidade (LGTM) e Evolution servem dev E prod ao
+# Borda (Caddy 80/443), observabilidade (LGTM), Evolution e releases servem dev E prod ao
 # mesmo tempo. Por isso só mudam por aqui, com a aprovação do environment `prod`
 # — nunca por push na dev (antes, todo deploy da dev reconstruía a borda e
 # recriava a observabilidade e a Evolution).
 #
 # Gatilhos:
-#   - push na `main` que mude docker/edge, docker/observability ou
-#     docker/evolution (a main só anda em release: a infra muda junto);
+#   - push na `main` que mude docker/edge, docker/observability,
+#     docker/evolution ou docker/releases (a main só anda em release: a infra muda junto);
 #   - workflow_dispatch (a partir da main) para ajustar infra sem release.
 on:
   push:
@@ -19,6 +19,9 @@ on:
       - 'docker/backup/**' # scripts do backup do Evolution
       - 'infra/deploy/deploy-infra.sh'
       - 'server/apps/provider_edge/**'
+      - 'docker/releases/**'
+      - 'server/apps/releases_server/**'
+      - 'server/crates/release_ticket/**'
       - 'server/crates/observability/**'
       - 'server/Cargo.lock'
       - 'docker/server/Dockerfile'
@@ -27,7 +30,7 @@ on:
       componente:
         description: 'Componente a implantar'
         type: choice
-        options: ['edge', 'observability', 'evolution', 'todos']
+        options: ['edge', 'observability', 'evolution', 'releases', 'todos']
         required: true
 
 # Grupo próprio: um run de infra parado na aprovação não trava mais o deploy da
@@ -51,6 +54,7 @@ jobs:
       edge: ${{ steps.saida.outputs.edge }}
       observability: ${{ steps.saida.outputs.observability }}
       evolution: ${{ steps.saida.outputs.evolution }}
+      releases: ${{ steps.saida.outputs.releases }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -61,6 +65,7 @@ jobs:
             edge: ['docker/edge/**', 'infra/deploy/deploy-infra.sh']
             observability: ['docker/observability/**', 'infra/deploy/deploy-infra.sh']
             evolution: ['docker/evolution/**', 'docker/backup/**','infra/deploy/deploy-infra.sh', 'server/apps/provider_edge/**', 'server/crates/observability/**', 'server/Cargo.lock', 'docker/server/Dockerfile']
+            releases: ['docker/releases/**', 'docker/backup/**', 'infra/deploy/deploy-infra.sh', 'server/apps/releases_server/**', 'server/crates/release_ticket/**', 'server/Cargo.lock']
       - id: saida
         env:
           EVENTO: ${{ github.event_name }}
@@ -68,12 +73,13 @@ jobs:
           F_EDGE: ${{ steps.filtro.outputs.edge }}
           F_OBS: ${{ steps.filtro.outputs.observability }}
           F_EVO: ${{ steps.filtro.outputs.evolution }}
+          F_REL: ${{ steps.filtro.outputs.releases }}
         run: |
-          for c in edge observability evolution; do
+          for c in edge observability evolution releases; do
             if [ "$EVENTO" = workflow_dispatch ]; then
               { [ "$ESCOLHA" = "$c" ] || [ "$ESCOLHA" = todos ]; } && v=true || v=false
             else
-              case $c in edge) v=$F_EDGE ;; observability) v=$F_OBS ;; evolution) v=$F_EVO ;; esac
+              case $c in edge) v=$F_EDGE ;; observability) v=$F_OBS ;; evolution) v=$F_EVO ;; releases) v=$F_REL ;; esac
             fi
             echo "$c=${v:-false}" >> "$GITHUB_OUTPUT"
           done
@@ -137,14 +143,40 @@ jobs:
           cache-from: type=gha,scope=provider-edge
           cache-to: type=gha,mode=max,scope=provider-edge
 
+  build-releases:
+    name: Build Releases Server (app Windows)
+    needs: detecta
+    if: needs.detecta.outputs.releases == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      imagem: ${{ steps.tag.outputs.imagem }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: tag
+        run: echo "imagem=ghcr.io/${{ github.repository }}-releases:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/releases/Dockerfile
+          push: true
+          tags: ${{ steps.tag.outputs.imagem }}
+          cache-from: type=gha,scope=releases-server
+          cache-to: type=gha,mode=max,scope=releases-server
+
   deploy:
     name: Deploy infra (aprovação prod)
-    needs: [detecta, build-edge, build-provider-edge]
+    needs: [detecta, build-edge, build-provider-edge, build-releases]
     if: >-
       ${{ always() && needs.detecta.result == 'success' && needs.build-edge.result != 'failure'
-          && needs.build-provider-edge.result != 'failure'
+          && needs.build-provider-edge.result != 'failure' && needs.build-releases.result != 'failure'
           && (needs.detecta.outputs.edge == 'true' || needs.detecta.outputs.observability == 'true'
-              || needs.detecta.outputs.evolution == 'true') }}
+              || needs.detecta.outputs.evolution == 'true' || needs.detecta.outputs.releases == 'true') }}
     runs-on: [self-hosted, hostinger]
     environment: prod
     steps:
@@ -157,7 +189,7 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
       # Ordem: observabilidade (redes de telemetria) -> Evolution (rede
-      # evolution_net) -> borda (que só roteia).
+      # evolution_net) -> releases -> borda (que só roteia).
       - name: Observabilidade
         if: needs.detecta.outputs.observability == 'true'
         env:
@@ -169,6 +201,12 @@ jobs:
           EVOLUTION_ENV_FILE_B64: ${{ secrets.EVOLUTION_ENV_FILE_B64 }}
           PROVIDER_EDGE_IMAGE: ${{ needs.build-provider-edge.outputs.imagem }}
         run: infra/deploy/deploy-infra.sh evolution "sha-${GITHUB_SHA::7}-${GITHUB_RUN_ATTEMPT}"
+      - name: Releases (app Windows)
+        if: needs.detecta.outputs.releases == 'true'
+        env:
+          RELEASES_ENV_FILE_B64: ${{ secrets.RELEASES_ENV_FILE_B64 }}
+          RELEASES_IMAGE: ${{ needs.build-releases.outputs.imagem }}
+        run: infra/deploy/deploy-infra.sh releases "sha-${GITHUB_SHA::7}-${GITHUB_RUN_ATTEMPT}"
       - name: Borda (edge)
         if: needs.detecta.outputs.edge == 'true'
         env:

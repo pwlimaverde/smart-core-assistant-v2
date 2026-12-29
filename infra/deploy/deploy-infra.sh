@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Implanta um componente da infraestrutura COMPARTILHADA (dev e prod usam o
-# mesmo): edge (Caddy, 80/443), observability (LGTM), evolution (WhatsApp).
+# mesmo): edge (Caddy, 80/443), observability (LGTM), evolution (WhatsApp),
+# releases (instalador e atualização do app Windows).
 #
 #   [EDGE_IMAGE=...] [OBS_ENV_FILE_B64=...] [EVOLUTION_ENV_FILE_B64=...] \
-#     deploy-infra.sh <edge|observability|evolution> <id>
+#     [RELEASES_ENV_FILE_B64=... RELEASES_IMAGE=...] \
+#     deploy-infra.sh <edge|observability|evolution|releases> <id>
 #
 # Mesmo desenho do deploy da aplicação: bundle em
 # /opt/smartcore/infra/<componente>/releases/<id>/ (cópia de docker/<componente>),
@@ -20,9 +22,9 @@ set -euo pipefail
 # shellcheck source=infra/deploy/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-[ $# -eq 2 ] || erro "uso: deploy-infra.sh <edge|observability|evolution> <id>"
+[ $# -eq 2 ] || erro "uso: deploy-infra.sh <edge|observability|evolution|releases> <id>"
 COMP="$1"; ID="$2"
-case "$COMP" in edge|observability|evolution) ;; *) erro "componente inválido: $COMP" ;; esac
+case "$COMP" in edge|observability|evolution|releases) ;; *) erro "componente inválido: $COMP" ;; esac
 [[ "$ID" =~ ^[A-Za-z0-9._-]+$ ]] || erro "id inválido: $ID"
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,12 +33,14 @@ DIR_REL="$BASE_COMP/releases"
 BUNDLE="$DIR_REL/$ID"
 PROJ="smart-core-v2-$COMP"
 LOG="$SMARTCORE_RAIZ/infra/deploys.log"
+RELEASES_URL="${RELEASES_URL:-https://releases.smartcoreassistant.com.br}"
 INICIO=$(date +%s)
 
 # Arquivo de ambiente de cada componente (fora do bundle: é estado do servidor).
 case "$COMP" in
   observability) ARQ_ENV="$SMARTCORE_RAIZ/observability/env/observability.env"; B64="${OBS_ENV_FILE_B64:-}" ;;
   evolution)     ARQ_ENV="$BASE_COMP/env/evolution.env"; B64="${EVOLUTION_ENV_FILE_B64:-}" ;;
+  releases)      ARQ_ENV="$BASE_COMP/env/releases.env"; B64="${RELEASES_ENV_FILE_B64:-}" ;;
   edge)          ARQ_ENV="$BASE_COMP/env/edge.env"; B64="" ;;
 esac
 
@@ -66,6 +70,14 @@ fi
 if [ "$COMP" = edge ]; then
   [ -n "${EDGE_IMAGE:-}" ] || erro "EDGE_IMAGE não informado"
   ( umask 077; printf 'EDGE_IMAGE=%s\n' "$EDGE_IMAGE" > "$ARQ_ENV" )
+fi
+if [ "$COMP" = releases ]; then
+  # Mesma regra do provider_edge: a imagem é a do build deste run.
+  [ -n "${RELEASES_IMAGE:-}" ] || erro "RELEASES_IMAGE não informado"
+  [ -f "$ARQ_ENV" ] || erro "$ARQ_ENV inexistente e sem secret para materializar"
+  ( umask 077; sed -i '/^RELEASES_IMAGE=/d' "$ARQ_ENV"
+    [ -z "$(tail -c1 "$ARQ_ENV")" ] || echo >> "$ARQ_ENV"
+    printf 'RELEASES_IMAGE=%s\n' "$RELEASES_IMAGE" >> "$ARQ_ENV" )
 fi
 if [ "$COMP" = evolution ]; then
   # Imagem do intermediário (provider_edge) vem do build do próprio run, não do
@@ -102,9 +114,9 @@ fi
 mkdir -p "$DIR_REL"
 TMP="$(mktemp -d "$DIR_REL/.montando-XXXXXX")"
 cp -R "$REPO/docker/$COMP/." "$TMP/"
-# O backup do Evolution usa os mesmos scripts do pg_backup da aplicação: entram no
-# bundle para o container não depender da workspace do runner.
-if [ "$COMP" = evolution ]; then cp -R "$REPO/docker/backup" "$TMP/backup"; fi
+# O backup do Evolution e a cópia dos releases usam os mesmos scripts do pg_backup
+# da aplicação: entram no bundle para o container não depender da workspace do runner.
+if [ "$COMP" = evolution ] || [ "$COMP" = releases ]; then cp -R "$REPO/docker/backup" "$TMP/backup"; fi
 rm -f "$TMP/.env"
 ln -s "$ARQ_ENV" "$TMP/.env"
 chmod -R u+rwX,go+rX,go-w "$TMP"; chmod 755 "$TMP"
@@ -155,6 +167,12 @@ smoke() {
       else echo "ok  https://$dominio/ HTTP $codigo"; fi
     done
   fi
+  if [ "$COMP" = releases ]; then
+    # O caminho do app instalado: borda, servidor e volume com o feed.
+    if curl -fsS --retry 3 --retry-all-errors --max-time 20 -o /dev/null "$RELEASES_URL/feed/beta/releases.beta.json"; then
+      echo "ok  $RELEASES_URL (feed do beta)"
+    else echo "::error::o feed do beta não responde em $RELEASES_URL"; falhas="$falhas feed"; fi
+  fi
   [ -z "$falhas" ]
 }
 
@@ -183,9 +201,15 @@ confere_whatsapp() {
 }
 
 ANT="$(anterior)"
+# O servidor de releases subia à mão, por outro projeto compose, com o mesmo nome.
+if [ "$COMP" = releases ]; then
+  docker pull -q "$RELEASES_IMAGE" >/dev/null || erro "imagem $RELEASES_IMAGE não encontrada — nada foi tocado"
+  afasta_antigo smart-core-v2-releases "$PROJ"
+fi
 if dci "$BUNDLE" up -d --pull missing --quiet-pull --remove-orphans && smoke "$BUNDLE"; then
   ln -sfn "$ID" "$DIR_REL/.current.tmp" && mv -Tf "$DIR_REL/.current.tmp" "$DIR_REL/current"
   marca ok
+  if [ "$COMP" = releases ]; then descarta_antigo smart-core-v2-releases; fi
   [ "$COMP" = evolution ] && confere_whatsapp
   # Retenção: 5 bundles por componente (o current nunca sai).
   find "$DIR_REL" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%T@ %f\n' | sort -rn | tail -n +6 \
@@ -201,4 +225,5 @@ if [ -n "$ANT" ] && [ -d "$DIR_REL/$ANT" ]; then
     && erro "$COMP $ID reprovado; voltou para $ANT"
   erro "$COMP $ID reprovado E o retorno para $ANT falhou — intervenção manual"
 fi
+if [ "$COMP" = releases ]; then devolve_antigo smart-core-v2-releases; fi
 erro "$COMP $ID reprovado e não há bundle anterior (primeiro deploy por bundle) — conferir à mão"

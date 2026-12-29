@@ -25,6 +25,11 @@
 # A retenção só roda se houver dump recente no destino: backup parado não pode
 # terminar com a pasta vazia.
 #
+# BACKUP_REMOTO_ARVORE=1 (servidor de releases): a origem é uma árvore viva, não
+# dumps com carimbo. Desce nas subpastas, atualiza o que mudou (o índice do feed é
+# reescrito a cada versão) e, sem nada recente, não reprova: só não aplica a
+# retenção. Assim a última versão publicada nunca vence no destino.
+#
 # Baixar e restaurar: infra/RUNBOOK_ROBUSTEZ.md, "Cópia fora da VM".
 #
 # Saída em JSON por linha, como o backup.sh (promtail -> Loki). Nunca registra o
@@ -51,6 +56,7 @@ JANELA_H="${BACKUP_REMOTO_JANELA_HORAS:-72}"
 MARCA="${BACKUP_REMOTO_MARCA:-/tmp/backup_remoto_ok}"
 # Um ciclo só e sai com o código do resultado (teste e uso manual).
 UMA_VEZ="${BACKUP_REMOTO_UMA_VEZ:-0}"
+ARVORE="${BACKUP_REMOTO_ARVORE:-0}"
 RCLONE="${RCLONE_BIN:-rclone}"
 
 log() {
@@ -100,18 +106,24 @@ tamanho_do_bucket() {
 }
 
 copiar() {
+    imutavel="--immutable"
+    [ "$ARVORE" = "1" ] && imutavel=""
     # Só dumps prontos: o backup.sh grava em `.parcial` e renomeia no fim.
+    # shellcheck disable=SC2086 # vazio some da linha de propósito
     "$RCLONE" copy "$ORIGEM" "cofre:" \
         --include "$PADRAO" \
         --max-age "${JANELA_H}h" \
-        --immutable \
+        $imutavel \
         --s3-no-check-bucket \
         -q 2>/tmp/erro_remoto
 }
 
 # Quantos dumps recentes estão no destino, já decifráveis com a senha atual.
 recentes() {
-    "$RCLONE" lsf "cofre:" --files-only --include "$PADRAO" \
+    recursivo=""
+    [ "$ARVORE" = "1" ] && recursivo="-R"
+    # shellcheck disable=SC2086 # vazio some da linha de propósito
+    "$RCLONE" lsf "cofre:" $recursivo --files-only --include "$PADRAO" \
         --max-age "${JANELA_H}h" --s3-no-check-bucket -q 2>/tmp/erro_remoto | wc -l
 }
 
@@ -147,6 +159,11 @@ enviar() {
             return 1
         fi
         quantos="$(recentes)"
+        if [ "$quantos" -eq 0 ] && [ "$ARVORE" = "1" ]; then
+            log INFO backup.remoto_sem_novidade "Nada publicado na janela: retencao nao aplicada" "\"janela_h\":$JANELA_H"
+            date -u +%s >"$MARCA"
+            return 0
+        fi
         if [ "$quantos" -eq 0 ]; then
             log ERROR backup.remoto_sem_recente "Nenhum dump recente no destino: retencao nao aplicada" "\"janela_h\":$JANELA_H"
             return 1
@@ -172,7 +189,7 @@ fi
 
 # Lista fechada: um prefixo errado (ou vazio) apontaria a retenção para a mídia.
 case "$PREFIXO" in
-backups-db/dev | backups-db/prod | backups-db/evolution) ;;
+backups-db/dev | backups-db/prod | backups-db/evolution | backups-db/releases) ;;
 *)
     log ERROR backup.remoto_config_invalida "BACKUP_REMOTO_PREFIXO fora da lista permitida"
     parado 2
