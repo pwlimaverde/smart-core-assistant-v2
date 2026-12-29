@@ -1,0 +1,52 @@
+# Sonda de fora do servidor: se o VPS, a borda ou o DNS caírem, o Grafana cai
+# junto e não avisa ninguém. O GitHub consulta os endereços públicos e, quando o
+# run falha, manda e-mail ao dono do repositório (notificação padrão de workflow
+# agendado). Só lê endereço público; não usa segredo nenhum.
+# Agendamento do GitHub pode atrasar e só vale para o arquivo que está na `main`.
+name: Sonda externa
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      extra:
+        description: 'Endereço a mais, para provocar a falha de propósito (URL=código)'
+        required: false
+  push:
+    branches: ['ci/sonda-*']
+  pull_request:
+    paths: ['.github/workflows/sonda-externa.yml', 'infra/ci/sonda-externa.sh']
+
+permissions: {}
+
+concurrency:
+  group: sonda-externa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      # O script com falha provocada tem de falhar; senão a sonda não prova nada.
+      - name: Confere que a sonda acusa falha
+        run: |
+          if TENTATIVAS=1 bash infra/ci/sonda-externa.sh 'https://nao-existe.invalid/=200'; then
+            echo '::error::a sonda aprovou um endereço inexistente'; exit 1
+          fi
+      - name: Consulta os endereços públicos
+        env:
+          EXTRA: ${{ inputs.extra }}
+        run: |
+          bash infra/ci/sonda-externa.sh \
+            'https://smartcoreassistant.com.br/=200' \
+            'https://smartcoreassistant.com.br/v2/admin/=200' \
+            'https://auth.smartcoreassistant.com.br/.well-known/oauth-authorization-server=200' \
+            'https://mcp.smartcoreassistant.com.br/.well-known/oauth-protected-resource=200' \
+            'https://releases.smartcoreassistant.com.br/health=200' \
+            'https://grafana.smartcoreassistant.com.br/login=200' \
+            ${EXTRA:+"$EXTRA"}
