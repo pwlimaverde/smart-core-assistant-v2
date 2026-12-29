@@ -565,6 +565,8 @@ jobs:
       # tags de release (repositório git descartável).
       - name: teste do deploy com e sem migração
         run: bash infra/deploy/teste-deploy-migracao.sh
+      - name: teste do smoke (web do tenant só onde o serviço existe)
+        run: bash infra/deploy/teste-smoke-web.sh
       - name: teste do portão de origem das tags
         run: bash infra/deploy/teste-gate-origem.sh
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma

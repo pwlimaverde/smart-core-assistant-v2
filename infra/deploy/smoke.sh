@@ -25,8 +25,9 @@ BUNDLE="$DIR_RELEASES/$2"
 sleep "${SMOKE_ESPERA_INICIAL:-25}"
 
 falhas=""
+servicos=$(dc "$BUNDLE" config --services)
 tpl='{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}'
-for svc in $(dc "$BUNDLE" config --services); do
+for svc in $servicos; do
   case " $SERVICOS_ONE_SHOT " in *" $svc "*) continue ;; esac
   cid=$(dc "$BUNDLE" ps -q "$svc" 2>/dev/null || true)
   if [ -z "$cid" ]; then
@@ -56,7 +57,10 @@ done
 
 # Bundles web: o container de pé com /srv vazio devolveria 404.
 ip=$(le_chave "$BUNDLE/.env" HOST_BRIDGE_IP); ip="${ip:-172.17.0.1}"
-for var in WEB_HOST_PORT WEB_TENANT_HOST_PORT; do
+for par in web=WEB_HOST_PORT web-tenant=WEB_TENANT_HOST_PORT; do
+  # A web do tenant só existe na dev: sem o serviço no compose, sem porta a testar.
+  grep -qx "${par%%=*}" <<<"$servicos" || continue
+  var="${par#*=}"
   porta=$(le_chave "$BUNDLE/$AMB.vars" "$var")
   codigo=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$ip:$porta/" || echo 000)
   if [ "$codigo" = "200" ]; then
