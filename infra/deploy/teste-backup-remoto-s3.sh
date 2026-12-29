@@ -45,11 +45,12 @@ cofre() { # <ambiente> <comando do rclone...>
     -e RCLONE_CONFIG_COFRE_DIRECTORY_NAME_ENCRYPTION=false "$IMG_RCLONE" "$@"
 }
 objetos() { rclone lsf -R --files-only r2:balde | sort; }
-enviar() { # <pasta dos dumps> <prefixo> -> $codigo
+enviar() { # <pasta dos dumps> <prefixo> [args do docker run...] -> $codigo
+  local pasta="$1" prefixo="$2"; shift 2
   set +e
-  rc --entrypoint /bin/sh -v "$RAIZ/docker/backup:/opt/backup:ro" -v "$1:/backups:ro" \
+  rc --entrypoint /bin/sh -v "$RAIZ/docker/backup:/opt/backup:ro" -v "$pasta:/backups:ro" \
     -e BACKUP_REMOTO=1 -e BACKUP_REMOTO_UMA_VEZ=1 -e BACKUP_REMOTO_BUCKET=balde \
-    -e "BACKUP_REMOTO_PREFIXO=$2" -e "BACKUP_REMOTO_SENHA=$SENHA" -e BACKUP_REMOTO_RETENCAO_DIAS=14 \
+    -e "BACKUP_REMOTO_PREFIXO=$prefixo" -e "BACKUP_REMOTO_SENHA=$SENHA" -e BACKUP_REMOTO_RETENCAO_DIAS=14 "$@" \
     "$IMG_RCLONE" /opt/backup/enviar_remoto.sh > "$TMP/saida" 2>&1
   codigo=$?
   set -e
@@ -111,4 +112,24 @@ enviar "$TMP/dumps" backups-db/dev
 objetos | cmp -s - "$TMP/depois" || falha "o segundo ciclo alterou o bucket"
 ok "segundo ciclo não altera o bucket"
 if grep -qE 'senha do teste|segredo-teste' "$TMP/saida"; then falha "segredo no log"; fi
+
+# --- 6. releases (árvore viva): sobe os canais, atualiza o índice, apaga só o vencido
+arv=(-e BACKUP_REMOTO_ARVORE=1 -e 'BACKUP_REMOTO_PADRAO=/{beta,stable}/**')
+mkdir -p "$TMP/rel/beta/feed" "$TMP/rel/.staging/x"
+echo pacote > "$TMP/rel/beta/feed/App-1.nupkg"; echo indice-1 > "$TMP/rel/beta/feed/releases.beta.json"
+echo parcial > "$TMP/rel/.staging/x/App-2.nupkg"
+cofre releases copyto "$TMP/fonte/velho" "cofre:beta/feed/App-0.nupkg"
+objetos > "$TMP/antes"
+enviar "$TMP/rel" backups-db/releases "${arv[@]}"
+[ "$codigo" -eq 0 ] || falha "envio dos releases saiu $codigo"
+{ grep -vx 'backups-db/releases/beta/feed/App-0.nupkg.bin' "$TMP/antes"
+  echo 'backups-db/releases/beta/feed/App-1.nupkg.bin'
+  echo 'backups-db/releases/beta/feed/releases.beta.json.bin'; } | sort > "$TMP/esperado"
+objetos > "$TMP/depois"
+diff "$TMP/esperado" "$TMP/depois" || falha "releases: a lista de objetos difere do esperado"
+echo indice-2-maior > "$TMP/rel/beta/feed/releases.beta.json"
+enviar "$TMP/rel" backups-db/releases "${arv[@]}"
+[ "$codigo" -eq 0 ] || falha "segundo envio dos releases saiu $codigo"
+[ "$(cofre releases cat cofre:beta/feed/releases.beta.json)" = indice-2-maior ] || falha "o índice não foi atualizado"
+ok "releases: canais copiados, índice atualizado, só o vencido apagado e nada do .staging"
 echo "todas as verificações passaram"
