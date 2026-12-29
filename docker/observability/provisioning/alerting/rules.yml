@@ -1192,3 +1192,233 @@ groups:
                 - evaluator:
                     type: gt
                     params: [2]
+
+      # O uso da máquina vem do alloy. Sem dado, quem avisa é `coleta-do-host-parada`.
+      - uid: host-memoria-alta
+        title: Memória do servidor acima de 85%
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: >-
+            O servidor está com {{ $values.B }}% da memória em uso há 10 minutos. Sob falta de memória o kernel derruba a dev primeiro, depois a observabilidade e por último a produção. Ver o consumo por container em container_memory_percent.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [85]
+
+      # O volume do alloy mora no disco raiz, o mesmo dos bancos, dumps e imagens.
+      - uid: host-disco-alto
+        title: Disco do servidor acima de 85%
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: >-
+            O disco raiz do servidor passou de 85%. Com o disco cheio o Postgres para de gravar. Primeiro passo: imagens e bundles antigos (`docker image prune`), depois os dumps.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/var/lib/alloy/data\"} / node_filesystem_size_bytes{mountpoint=\"/var/lib/alloy/data\"})"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [85]
+
+      # Por container, sobre o `mem_limit` dele.
+      - uid: container-memoria-alta
+        title: Container perto do teto de memória
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O container {{ $labels.container_name }} está acima de 90% do teto de memória há 15 minutos. No teto, o kernel o mata e o Docker o reinicia. Rever o MEM_* do serviço no .vars.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "max by (container_name) (container_memory_percent)"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [90]
+
+      # `up` sempre existe para o alvo do prometheus.yml; `or vector(0)` cobre a falta.
+      - uid: coleta-do-host-parada
+        title: Coleta do servidor parada
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O Prometheus não lê o alloy há 10 minutos: os alertas de memória e disco estão cegos, e os logs podem não estar chegando ao Loki.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "up{job=\"host\"} or vector(0)"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+
+      # A sonda externa (GitHub) confere o endereço público; esta vê o container.
+      - uid: servidor-de-releases-fora
+        title: Servidor de releases fora do ar
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: media
+        annotations:
+          resumo: >-
+            O container do servidor de releases não aparece no Docker há 10 minutos. O app Windows instalado segue funcionando, mas não atualiza nem baixa instalador. Runbook: infra/RUNBOOK_RELEASES.md.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "count(container_memory_percent{container_name=\"smart-core-v2-releases\"}) or vector(0)"
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]
+
+      # Dev e produção usam a mesma chave do Evolution (risco aceito): uma pode apagar
+      # a conexão da outra. Toda exclusão avisa, venha de onde vier.
+      - uid: whatsapp-instancia-removida
+        title: Conexão de WhatsApp apagada no Evolution
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severidade: critica
+        annotations:
+          resumo: >-
+            Uma conexão de WhatsApp foi apagada no Evolution nos últimos 10 minutos. Se ninguém a excluiu pelo painel, conferir a auditoria dos dois ambientes; voltar exige novo pareamento pelo celular.
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              expr: "sum(count_over_time({compose_service=\"evolution\"} |~ `DELETE\\s+\"/instance/delete` [10m]))"
+              queryType: instant
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]

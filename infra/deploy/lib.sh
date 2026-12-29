@@ -93,7 +93,7 @@ aponta() {
   mv -Tf "$DIR_RELEASES/.$nome.tmp" "$DIR_RELEASES/$nome"
 }
 
-# Marcador de deploy: uma linha por evento, sem segredo. O promtail pode ler
+# Marcador de deploy: uma linha por evento, sem segredo. O alloy pode ler
 # este arquivo para anotações no Grafana.
 marcador() {
   local evento="$1" versao="$2" status="$3" duracao="$4"

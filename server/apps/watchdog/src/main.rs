@@ -423,8 +423,14 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("falha ao conectar no barramento Redis: {e}"))?;
     let audit = observability::AuditLogger::new_with_redis(bus_conn, "watchdog");
 
-    let docker = Docker::connect_with_socket_defaults()
-        .map_err(|e| anyhow::anyhow!("falha ao falar com o daemon do Docker: {e}"))?;
+    // Na stack, DOCKER_HOST aponta para o proxy que só lista, inspeciona e reinicia.
+    let docker = match std::env::var("DOCKER_HOST") {
+        Ok(host) if host.starts_with("tcp://") => {
+            Docker::connect_with_http(&host, 120, bollard::API_DEFAULT_VERSION)
+        }
+        _ => Docker::connect_with_socket_defaults(),
+    }
+    .map_err(|e| anyhow::anyhow!("falha ao falar com o daemon do Docker: {e}"))?;
 
     let saude: MapaSaude = Arc::new(Mutex::new(HashMap::new()));
 

@@ -80,7 +80,7 @@
   "templating": {
     "list": []
   },
-  "description": "Marcadores de /opt/smartcore/{dev,prod,infra}/deploys.log (job deploy_markers do promtail). Fonte permanente: os próprios arquivos; o Loki guarda 14 dias.",
+  "description": "Marcadores de /opt/smartcore/{dev,prod,infra}/deploys.log (job deploy_markers do alloy). Fonte permanente: os próprios arquivos; o Loki guarda 14 dias.",
   "panels": [
     {
       "id": 1,

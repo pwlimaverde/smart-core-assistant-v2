@@ -6,7 +6,30 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+  # Memória e reinícios por container, pela API do Docker (proxy só leitura). Não é
+  # o cAdvisor: ele pede container privilegiado e não reconhece os containers no
+  # armazenamento de imagens do containerd, que é o deste servidor.
+  docker_stats:
+    endpoint: tcp://docker-proxy:2375
+    collection_interval: 30s
+    timeout: 20s
+    metrics:
+      container.memory.percent: { enabled: true }
+      container.memory.usage.total: { enabled: true }
+      container.memory.usage.limit: { enabled: true }
+      container.restarts: { enabled: true }
+      container.cpu.utilization: { enabled: true }
+
 processors:
+  # Rótulos que mudam a cada deploy (id, hostname, tag da imagem) criariam uma série
+  # nova por container por deploy. O nome do container basta.
+  resource/container:
+    attributes:
+      - { key: container.id, action: delete }
+      - { key: container.hostname, action: delete }
+      - { key: container.image.name, action: delete }
+      - { key: container.runtime, action: delete }
+      - { key: service.name, value: docker_stats, action: upsert }
   # Primeiro da fila em todo pipeline: com o teto de 256m do container
   # (compose.yml, decisão D1), o collector passa a recusar dados (o SDK refaz)
   # antes de o kernel matá-lo por OOM — o que derrubaria a telemetria inteira.
@@ -56,6 +79,10 @@ service:
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    metrics/containers:
+      receivers: [docker_stats]
+      processors: [memory_limiter, resource/container, batch]
       exporters: [prometheus]
     logs:
       receivers: [otlp]

@@ -5,7 +5,7 @@
 #   bundle.sh <dev|prod> <vX.Y.Z[-beta.N]> <images.env>
 #
 # Resultado: /opt/smartcore/<env>/releases/<id>/ com compose base + overlay,
-# <env>.vars, backup/, init-scripts/, images.env, MIGRATIONS, RELEASE e o link
+# <env>.vars, backup/, init-scripts/, docker-proxy/, images.env, MIGRATIONS, RELEASE e o link
 # .env -> ../../env/<env>.env. O compose passa a montar `backup/` e
 # `init-scripts/` DAQUI — nunca da workspace do runner, que o próximo checkout
 # (de outro ambiente) troca.
@@ -43,7 +43,7 @@ trap 'rm -rf "$TMP"' EXIT
 cp "$REPO/docker/stack/docker-compose.base.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.override.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.vars" "$TMP/"
-cp -R "$REPO/docker/backup" "$REPO/docker/init-scripts" "$TMP/"
+cp -R "$REPO/docker/backup" "$REPO/docker/init-scripts" "$REPO/docker/stack/docker-proxy" "$TMP/"
 cp "$IMAGENS" "$TMP/images.env"
 # Lista de migrações desta versão: o rollback compara com a do bundle em uso
 # para recusar voltar para uma versão que não conhece o schema atual.

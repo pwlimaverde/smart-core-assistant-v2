@@ -1,0 +1,139 @@
+// Coleta do host: log dos containers, marcadores de deploy e uso da máquina.
+// Substitui o Promtail (fora de suporte desde 2026-03). Métrica por container vem
+// do `otel-collector` (receiver docker_stats), pelo mesmo proxy só leitura.
+// Teste das máscaras e da sintaxe: infra/deploy/teste-alloy.sh.
+
+// ---------- Log dos containers ----------
+// Descoberta pelo proxy do Docker (`docker-proxy` no compose), nunca pelo socket.
+// Os rótulos são os que os painéis usam; o id do container não vira rótulo (muda a
+// cada deploy e incharia o índice do Loki).
+discovery.docker "containers" {
+	host             = "tcp://docker-proxy:2375"
+	refresh_interval = "5s"
+}
+
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container_name"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		target_label  = "compose_project"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "compose_service"
+	}
+}
+
+discovery.relabel "fluxo" {
+	targets = []
+
+	rule {
+		source_labels = ["__meta_docker_container_log_stream"]
+		target_label  = "stream"
+	}
+}
+
+loki.source.docker "containers" {
+	host          = "tcp://docker-proxy:2375"
+	targets       = discovery.relabel.containers.output
+	relabel_rules = discovery.relabel.fluxo.rules
+	forward_to    = [loki.process.containers.receiver]
+}
+
+loki.process "containers" {
+	forward_to = [loki.write.padrao.receiver]
+
+	// `job=containerlogs` é o que o painel de auditoria seleciona.
+	stage.static_labels {
+		values = { job = "containerlogs" }
+	}
+
+	// A evolution-go escreve o telefone de quem conversa em cada linha de evento e
+	// não tem nível de log para desligar isso. O número sai daqui mascarado, só com
+	// os 4 últimos dígitos: o Loki guarda 14 dias e é aberto a quem entra no Grafana.
+	// Vale para qualquer sequência de 10 dígitos ou mais (telefone, LID, id de grupo).
+	// O arquivo bruto do Docker (30 MB, só root) continua com o número.
+	stage.match {
+		selector = "{compose_service=\"evolution\"}"
+
+		stage.replace {
+			expression = "(\\d{6,})\\d{4}"
+			replace    = "***"
+		}
+	}
+
+	// URL pré-assinada do R2: quem lê a assinatura no Loki baixa a mídia do cliente
+	// enquanto ela valer. Os serviços já não a registram; isto cobre biblioteca de
+	// terceiro e versão antiga. `%3D` é a forma da URL embutida em outra; a barra
+	// invertida para o valor no escape do JSON.
+	stage.match {
+		selector = "{job=\"containerlogs\"} |~ \"(?i)x-amz-\""
+
+		stage.replace {
+			expression = `(?i)X-Amz-(?:Signature|Credential|Security-Token)(?:=|%3D)([^&\s"'<>\\]+)`
+			replace    = "***"
+		}
+	}
+}
+
+// ---------- Marcadores de deploy ----------
+// Uma linha logfmt por deploy, escrita por infra/deploy (marcador e marca). Viram
+// anotações no painel "Deploys". Arquivos montados um a um: ao lado deles mora o
+// <env>.env com os segredos.
+loki.source.file "deploys" {
+	targets = [
+		{ __path__ = "/var/log/smartcore/deploys-dev.log", job = "deploy_markers", env = "dev" },
+		{ __path__ = "/var/log/smartcore/deploys-prod.log", job = "deploy_markers", env = "prod" },
+		{ __path__ = "/var/log/smartcore/deploys-infra.log", job = "deploy_markers", env = "infra" },
+	]
+	// Continua de onde o Promtail parou, sem repetir marcadores antigos.
+	legacy_positions_file = "/promtail/positions.yaml"
+	forward_to            = [loki.process.deploys.receiver]
+}
+
+loki.process "deploys" {
+	forward_to = [loki.write.padrao.receiver]
+
+	stage.logfmt {
+		mapping = { ts = "", event = "", componente = "", status = "" }
+	}
+
+	// Cardinalidade baixa; `version`, `sha` e `run` ficam no corpo da linha.
+	stage.labels {
+		values = { event = "", componente = "", status = "" }
+	}
+
+	// O horário do evento é o do deploy, não o da leitura.
+	stage.timestamp {
+		source = "ts"
+		format = "RFC3339"
+	}
+}
+
+loki.write "padrao" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
+
+// ---------- Uso da máquina ----------
+// Lido pelo Prometheus em /api/v0/component/prometheus.exporter.unix.host/metrics.
+// Nada do host é montado: memória, CPU e disco (E/S) em /proc são da máquina toda
+// também dentro do container. O espaço do disco raiz é medido no volume do próprio
+// alloy, que mora nele (`/var/lib/alloy/data`).
+prometheus.exporter.unix "host" {
+	set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "vmstat"]
+
+	filesystem {
+		// Os demais pontos são arquivos avulsos montados do mesmo disco.
+		mount_points_exclude = "^/$|^/(dev|proc|sys|run|etc|promtail|var/log)($|/)"
+	}
+}

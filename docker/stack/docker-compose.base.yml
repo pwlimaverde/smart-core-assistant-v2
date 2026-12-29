@@ -33,7 +33,7 @@ x-server-image: &server-image ghcr.io/pwlimaverde/smart-core-assistant-v2/smartc
 
 # Rotação de log. O default do Docker (json-file sem limite) cresce até encher o
 # disco — e disco cheio na VPS derruba a stack inteira, não só quem escreveu
-# demais. Com o promtail levando tudo para o Loki, o arquivo local é só buffer.
+# demais. Com o alloy levando tudo para o Loki, o arquivo local é só buffer.
 x-logging: &logging
   driver: json-file
   options:
@@ -100,6 +100,9 @@ x-healthcheck-rpc: &healthcheck-rpc
 networks:
   internal:
     driver: bridge
+  # Só o watchdog e o proxy do socket do Docker; sem saída para fora.
+  docker_proxy:
+    internal: true
   # Rede exclusiva do mcp_server + runtime_api (N13.4).
   #
   # É ela que faz o invariante "o mcp_server não alcança o banco" ser topologia
@@ -654,6 +657,20 @@ services:
     mem_limit: ${MEM_WEBHOOK_INGRESS:-384m}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}
 
+  # Entrada do watchdog na API do Docker: lista, inspeciona e reinicia; o resto é
+  # negado (docker-proxy/haproxy.cfg). O socket aceita qualquer comando mesmo montado
+  # com `:ro`, e falar com ele é ser root no host: por isso só este container o vê.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks: [docker_proxy]
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 64m
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
+
   # ---------- VIGIA ----------
   # Fecha o laço dos healthchecks acima: o compose MARCA um container como
   # unhealthy, mas não faz nada com isso (reiniciar não saudável é comportamento
@@ -665,26 +682,16 @@ services:
     image: *server-image
     ulimits: *ulimits-rede
     command: ["watchdog"]
-    # A imagem roda como `smartcore` (sem privilégio), que não pertence ao grupo
-    # dono de /var/run/docker.sock — sem isto o watchdog sobe e falha em toda
-    # rodada com "permission denied". Falar com o daemon já é privilégio
-    # equivalente a root no host: a contenção real aqui é o escopo por projeto,
-    # não o usuário.
-    user: root
     env_file: [.env]
     environment:
+      # A API do Docker só pelo proxy abaixo, nunca pelo socket.
+      DOCKER_HOST: tcp://docker-proxy:2375
       SMARTCORE_WATCHDOG_PROJETO: ${STACK_PROJETO:?STACK_PROJETO ausente (<env>.vars)}
       SMARTCORE_WATCHDOG_INTERVALO_SEGUNDOS: ${WATCHDOG_INTERVALO_SEGUNDOS:-30}
       SMARTCORE_WATCHDOG_MAX_TENTATIVAS: ${WATCHDOG_MAX_TENTATIVAS:-3}
       SMARTCORE_WATCHDOG_JANELA_SEGUNDOS: ${WATCHDOG_JANELA_SEGUNDOS:-900}
-    volumes:
-      # Precisa do socket para inspecionar e reiniciar. É acesso privilegiado ao
-      # daemon: `:ro` impede escrita no arquivo, não as operações da API — por
-      # isso o watchdog é escopado ao projeto do compose e não toca em container
-      # de outra stack do mesmo host (dev, prod, evolution e observabilidade
-      # convivem aqui).
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks: [internal, observability]
+    networks: [internal, observability, docker_proxy]
+    depends_on: [docker-proxy]
     restart: unless-stopped
     logging: *logging
     mem_limit: ${MEM_WATCHDOG:-128m}

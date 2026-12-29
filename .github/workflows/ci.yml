@@ -554,9 +554,9 @@ jobs:
         run: bash infra/ci/teste-releases-feed.sh
       - name: teste das exceções da auditoria de dependências
         run: bash infra/ci/teste-audita-dependencias.sh
-      # O que o promtail grava no Loki: sintaxe e máscaras, com a imagem do compose.
-      - name: teste do promtail (sintaxe e máscaras)
-        run: sh infra/deploy/teste-promtail.sh
+      # O que o alloy grava no Loki (máscaras) e as métricas que os alertas usam.
+      - name: teste da coleta do host (máscaras, rótulos e métricas)
+        run: sh infra/deploy/teste-alloy.sh
       # O deploy de infra é a única hora em que o Grafana lê as regras: um erro
       # aqui o derruba, e os alertas ficam mudos.
       - name: teste dos alertas (expressões e provisionamento do Grafana)

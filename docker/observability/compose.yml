@@ -51,15 +51,16 @@ networks:
     name: smart_core_v2_mcp_telemetria_prod
     external: true
 
-  # Só o promtail e o proxy do socket. `internal`: sem saída para fora, e
+  # Só o alloy, o otel-collector e o proxy do socket. `internal`: sem saída para fora, e
   # nenhum outro serviço alcança o proxy.
   docker_proxy:
     internal: true
 
 services:
-  # Proxy do socket do Docker, só leitura, para o promtail.
+  # Proxy do socket do Docker, só leitura, para o alloy (logs) e o otel-collector
+  # (uso de memória por container).
   #
-  # O promtail processa log de todos os containers — conteúdo que vem de fora
+  # O alloy processa log de todos os containers — conteúdo que vem de fora
   # (webhook, mensagem de WhatsApp, requisição HTTP). Com o `docker.sock`
   # montado, uma falha nele dava controle total do Docker, isto é, root no
   # host; o `:ro` na montagem não muda isso, o socket aceita qualquer comando.
@@ -90,6 +91,8 @@ services:
       - smart_core_v2_mcp_telemetria
       - smart_core_v2_telemetria_prod
       - smart_core_v2_mcp_telemetria_prod
+      - docker_proxy
+    depends_on: [docker-proxy]
     restart: unless-stopped
     mem_limit: ${MEM_OBS_OTEL_COLLECTOR:-256m}
     oom_score_adj: ${OBS_OOM_SCORE_ADJ:-300}
@@ -180,26 +183,39 @@ services:
     mem_limit: ${MEM_OBS_GRAFANA:-512m}
     oom_score_adj: ${OBS_OOM_SCORE_ADJ:-300}
 
-  promtail:
-    image: grafana/promtail:3.6.8
+  # Log dos containers, marcadores de deploy e uso da máquina (config.alloy).
+  # Substituiu o Promtail. Docker só pelo `docker-proxy`, nunca pelo socket.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
     volumes:
-      - ./promtail-config.yml:/etc/promtail/config.yml:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - promtail_positions:/positions
-      # Marcadores de deploy (job deploy_markers). Arquivo por arquivo, só
-      # leitura: o diretório /opt/smartcore/<env> tem o <env>.env com segredos.
-      # Os scripts só fazem append (>>), então o inode — e o bind — se mantém.
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy/data
+      # Posições do Promtail, lidas uma vez para não repetir marcador de deploy.
+      - promtail_positions:/promtail:ro
+      # Marcadores de deploy. Arquivo por arquivo, só leitura: o diretório
+      # /opt/smartcore/<env> tem o <env>.env com segredos. Os scripts só fazem
+      # append (>>), então o inode — e o bind — se mantém.
       - /opt/smartcore/dev/deploys.log:/var/log/smartcore/deploys-dev.log:ro
       - /opt/smartcore/prod/deploys.log:/var/log/smartcore/deploys-prod.log:ro
       - /opt/smartcore/infra/deploys.log:/var/log/smartcore/deploys-infra.log:ro
-    # Docker só pelo `docker-proxy` (ver acima), nunca pelo socket.
+    # Nenhum diretório do host entra (ver `prometheus.exporter.unix`): só o log pelo
+    # proxy, os três marcadores e os próprios volumes.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [smart_core_v2_observability, docker_proxy]
     depends_on: [docker-proxy]
     restart: unless-stopped
-    mem_limit: ${MEM_OBS_PROMTAIL:-192m}
+    mem_limit: ${MEM_OBS_ALLOY:-256m}
     oom_score_adj: ${OBS_OOM_SCORE_ADJ:-300}
 
 volumes:
+  alloy_data:
   promtail_positions:
   loki_data:
   tempo_data:

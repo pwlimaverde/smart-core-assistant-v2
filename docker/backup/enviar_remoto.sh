@@ -27,7 +27,7 @@
 #
 # Baixar e restaurar: infra/RUNBOOK_ROBUSTEZ.md, "Cópia fora da VM".
 #
-# Saída em JSON por linha, como o backup.sh (promtail -> Loki). Nunca registra o
+# Saída em JSON por linha, como o backup.sh (alloy -> Loki). Nunca registra o
 # valor de credencial: só o NOME do que falta.
 # =============================================================================
 set -eu

@@ -48,7 +48,7 @@ SERVICO = "mcp_server"
 def configurar_logs() -> None:
     """Log em JSON, uma linha por evento, no stdout — como os serviços Rust.
 
-    O Loki recebe o stdout do container pelo promtail, e os painéis e alertas
+    O Loki recebe o stdout do container pelo alloy, e os painéis e alertas
     consultam com `| json`: texto livre não era filtrável por `level`,
     `tenant_id` nem `trace_id`, e o log de uma tool não levava ao trace dela.
     `SMARTCORE_LOG_FORMAT=texto` volta ao formato legível para rodar local.

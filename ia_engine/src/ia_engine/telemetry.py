@@ -115,7 +115,7 @@ def setup_telemetry(settings: Settings) -> list[grpc.aio.ServerInterceptor]:
 def configurar_logs() -> None:
     """Log em JSON, uma linha por evento, no stdout — como os serviços Rust.
 
-    O Loki recebe o stdout do container pelo promtail, e os painéis consultam
+    O Loki recebe o stdout do container pelo alloy, e os painéis consultam
     com `| json`: texto livre não era filtrável por `level` nem `tenant_id`, e o
     log de uma falha não levava ao trace dela. `SMARTCORE_LOG_FORMAT=texto`
     volta ao formato legível para rodar local.

@@ -151,7 +151,7 @@ services:
       RUST_LOG: ${PROVIDER_EDGE_RUST_LOG:-info}
       # Sem rota para o otel-collector (só está na evolution_net): com o OTLP
       # ligado, o exportador tentaria localhost:4317 e encheria o log de erro de
-      # exportação. Os logs JSON do stdout continuam indo para o Loki (promtail).
+      # exportação. Os logs JSON do stdout continuam indo para o Loki (alloy).
       OTEL_SDK_DISABLED: ${PROVIDER_EDGE_OTEL_SDK_DISABLED:-true}
     networks:
       - evolution_net

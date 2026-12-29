@@ -235,7 +235,7 @@ gh run list -L 5
 ```
 
 Grafana → pasta *SmartCore v2* → painel **Deploys** (uid `smartcore-deploys`):
-os marcadores dos três `deploys.log` (job `deploy_markers` do promtail), com
+os marcadores dos três `deploys.log` (job `deploy_markers` do alloy), com
 contagem de deploys/rollbacks/falhas. Os painéis *Serviços — saúde* e
 *Latência gRPC* mostram os deploys de dev e prod como anotações. O Loki guarda
 14 dias; o histórico completo é o próprio arquivo.

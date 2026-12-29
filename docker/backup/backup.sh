@@ -11,7 +11,7 @@
 # tabela isolada e, principalmente, permite VERIFICAR o arquivo com
 # `pg_restore --list`. Um backup que nunca foi lido não é backup, é esperança.
 #
-# Saída em JSON por linha porque o promtail recolhe o stdout do container e
+# Saída em JSON por linha porque o alloy recolhe o stdout do container e
 # manda para o Loki — assim `backup.falhou` é pesquisável ao lado do resto.
 # =============================================================================
 set -eu
