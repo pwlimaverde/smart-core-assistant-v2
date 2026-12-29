@@ -71,6 +71,15 @@ void main() {
     await assentar(tester);
   }
 
+  /// Abre a conversa e recolhe a ficha: nesta largura ela é uma gaveta por cima
+  /// das mensagens.
+  Future<void> abrirConversa(WidgetTester tester) async {
+    await tocar(tester, find.text('Ana Modelo'));
+    await esperar(tester, find.text(AdminFalso.mensagens.last.$3));
+    await tocar(tester, find.byIcon(Icons.info));
+    await esperar(tester, find.byIcon(Icons.info_outline));
+  }
+
   /// Um cenário por item. Falhando, o print mostra a tela em que parou.
   void cenario(
     String arquivo,
@@ -191,7 +200,7 @@ void main() {
     tester,
   ) async {
     await abrirApp(tester);
-    await tocar(tester, find.text('Ana Modelo'));
+    await abrirConversa(tester);
     final mensagem = campo('Digite uma mensagem…');
 
     // A correção automática, ao terminar a palavra.
@@ -235,7 +244,7 @@ void main() {
     tester,
   ) async {
     await abrirApp(tester);
-    await tocar(tester, find.text('Ana Modelo'));
+    await abrirConversa(tester);
     final [m1, m2, _, m4] = AdminFalso.mensagens;
 
     // Marcadas fora de ordem: têm de sair na ordem da conversa.

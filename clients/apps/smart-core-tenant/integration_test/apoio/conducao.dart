@@ -55,6 +55,22 @@ Finder campo(String rotulo) => find.byWidgetPredicate(
 
 Future<void> escrever(WidgetTester tester, Finder alvo, String texto) async {
   await esperar(tester, alvo);
+  final foco = tester
+      .state<EditableTextState>(
+        find.descendant(of: alvo, matching: find.byType(EditableText)),
+      )
+      .widget
+      .focusNode;
+  // Como uma pessoa: clica e só digita com o cursor no campo. Sem o foco, o
+  // `enterText` perde o texto em silêncio.
+  if (!foco.hasPrimaryFocus) {
+    await tocar(tester, alvo);
+    await esperarAte(
+      tester,
+      () => foco.hasPrimaryFocus,
+      oQue: 'o foco no $alvo',
+    );
+  }
   await tester.enterText(alvo, texto);
   await tester.pump(const Duration(milliseconds: 100));
 }
