@@ -379,3 +379,92 @@ async fn test_detalhe_da_conexao_executa_no_esquema_real() {
 
     tx.rollback().await.unwrap();
 }
+
+/// Renomear muda só o que a equipe vê: o `name`, endereço no provedor, fica.
+#[tokio::test]
+async fn renomear_conexao_troca_o_nome_visto_e_preserva_o_do_provedor() {
+    use infrastructure_postgres::integracoes::conexoes::{self, Renomeacao};
+
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let cipher = cipher_teste();
+    let repo = PostgresWhatsappInstanceRepository;
+
+    let outro = criar_tenant_para_teste(&mut tx, "Tenant Renomear B").await;
+    configurar_tenant_transacao(&mut tx, outro.id).await;
+    let ctx_outro = criar_contexto_teste(outro.id);
+    let alheia = repo
+        .criar(&mut tx, &ctx_outro, &cipher, "renomear-b", "k", "evolution")
+        .await
+        .unwrap();
+
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant Renomear A").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let vendas = repo
+        .criar(&mut tx, &ctx, &cipher, "renomear-1", "k", "evolution")
+        .await
+        .unwrap();
+    let suporte = repo
+        .criar(&mut tx, &ctx, &cipher, "renomear-2", "k", "evolution")
+        .await
+        .unwrap();
+
+    let r = conexoes::renomear(&mut tx, &ctx, vendas.id, "Vendas")
+        .await
+        .unwrap();
+    assert_eq!(
+        r,
+        Renomeacao::Feita {
+            anterior: "renomear-1".into()
+        }
+    );
+    // Nome já visto em outra conexão, com ou sem maiúsculas.
+    for repetido in ["VENDAS", "Vendas"] {
+        let r = conexoes::renomear(&mut tx, &ctx, suporte.id, repetido)
+            .await
+            .unwrap();
+        assert_eq!(r, Renomeacao::NomeEmUso);
+    }
+    // Manter o próprio nome, só mudando a caixa, vale.
+    let r = conexoes::renomear(&mut tx, &ctx, vendas.id, "VENDAS")
+        .await
+        .unwrap();
+    assert_eq!(
+        r,
+        Renomeacao::Feita {
+            anterior: "Vendas".into()
+        }
+    );
+    let r = conexoes::renomear(&mut tx, &ctx, alheia.id, "Invadida")
+        .await
+        .unwrap();
+    assert_eq!(r, Renomeacao::NaoEncontrada);
+
+    let detalhe = conexoes::detalhe(&mut tx, &ctx, vendas.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(detalhe.name, "VENDAS");
+    let lista = conexoes::departamentos_das_conexoes(&mut tx, &ctx)
+        .await
+        .unwrap();
+    let nome_de = |id: i32| {
+        lista
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .nome_exibicao
+            .clone()
+    };
+    assert_eq!(nome_de(vendas.id).as_deref(), Some("VENDAS"));
+    assert_eq!(nome_de(suporte.id), None);
+    let no_provedor = repo
+        .buscar_por_id(&mut tx, &ctx, &cipher, vendas.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(no_provedor.name, "renomear-1");
+
+    tx.rollback().await.unwrap();
+}

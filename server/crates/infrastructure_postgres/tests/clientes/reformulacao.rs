@@ -992,6 +992,124 @@ async fn test_mensagem_so_com_lid() {
     tx.rollback().await.unwrap();
 }
 
+/// O LID de alguém conhecido não vira um segundo contato, por nenhuma entrada;
+/// número estrangeiro de 14 ou 15 dígitos continua entrando.
+#[tokio::test]
+async fn test_lid_conhecido_nao_vira_contato() {
+    use domain_contatos::ItemDeAgenda;
+    use domain_whatsapp::telefone::ErroTelefone;
+    use infrastructure_postgres::atendimentos::atendimentos::conversa_da_mensagem;
+    use infrastructure_postgres::clientes::contato_numeros::{adicionar, DesfechoNumero};
+    use infrastructure_postgres::clientes::importacao::{
+        aplicar_itens, DesfechoImportacao, FonteDoLote, PedidoDeImportacao, TETO_ALTERACOES,
+    };
+    use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
+    use infrastructure_postgres::DbError;
+    let pool = obter_pool_teste().await;
+    let mut tx = pool.begin().await.unwrap();
+    let repo = PostgresContatoRepository;
+    let tenant = criar_tenant_para_teste(&mut tx, "Tenant LID").await;
+    configurar_tenant_transacao(&mut tx, tenant.id).await;
+    let ctx = criar_contexto_teste(tenant.id);
+    let (tel, lid, estrangeiro) = ("5511988880001", "100000000000001", "490000000000002");
+
+    let ana = repo
+        .salvar(&mut tx, &ctx, tel, Some("Ana"))
+        .await
+        .unwrap()
+        .id;
+    let con = conexao_de(&mut tx, &ctx, tel, ana).await;
+    registrar_lid(&mut tx, &ctx, con, tel, lid).await.unwrap();
+
+    // Mensagem com o LID no lugar do telefone, sem a marca do provedor.
+    let pelo_lid = conversa_da_mensagem(&mut tx, &ctx, lid, None, None)
+        .await
+        .unwrap();
+    assert_eq!(pelo_lid.contato_id, ana);
+    assert_eq!(pelo_lid.telefone, tel);
+    assert_eq!(pelo_lid.destino, tel);
+    let salvo = repo.salvar(&mut tx, &ctx, lid, None).await.unwrap();
+    assert_eq!(salvo.id, ana);
+
+    // À mão: recusado, com o motivo certo.
+    let recusado = |e: DbError| matches!(e, DbError::TelefoneInvalido(ErroTelefone::Lid));
+    let r = repo.criar_manual(&mut tx, &ctx, lid, None, None).await;
+    assert!(recusado(r.unwrap_err()));
+    let r = adicionar(&mut tx, &ctx, ana, lid, "celular", false).await;
+    assert!(recusado(r.unwrap_err()));
+    let r = repo
+        .atualizar(
+            &mut tx,
+            &ctx,
+            ana,
+            EdicaoContato {
+                telefone: Some(lid.into()),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(recusado(r.unwrap_err()));
+
+    // Planilha com o LID na coluna do telefone: fora, e contado.
+    let itens = [
+        ItemDeAgenda::de_um_numero(lid.into(), "Ana Planilha".into()),
+        ItemDeAgenda::de_um_numero("5511988880009".into(), "Bia".into()),
+    ];
+    let fonte = FonteDoLote::Arquivo {
+        formato: "csv".into(),
+        conteudo_sha256: "0".repeat(64),
+    };
+    let simulado = aplicar_itens(
+        &mut tx,
+        &ctx,
+        &fonte,
+        &itens,
+        PedidoDeImportacao {
+            simulacao: true,
+            teto: TETO_ALTERACOES,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let DesfechoImportacao::Simulado(c) = simulado else {
+        panic!("era só a simulação: {simulado:?}")
+    };
+    assert_eq!((c.novos, c.sem_telefone), (1, 1));
+
+    // O tamanho não decide: estrangeiro longo entra pela mensagem e à mão.
+    let fora = conversa_da_mensagem(&mut tx, &ctx, estrangeiro, None, None)
+        .await
+        .unwrap();
+    assert_ne!(fora.contato_id, ana);
+    assert_eq!(fora.telefone, estrangeiro);
+    assert!(matches!(
+        adicionar(&mut tx, &ctx, ana, "49000000000003", "celular", false)
+            .await
+            .unwrap(),
+        DesfechoNumero::Feito { .. }
+    ));
+
+    let longos: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM oraculo_contato WHERE tenant_id = $1 AND telefone = $2",
+    )
+    .bind(tenant.id)
+    .bind(lid)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(longos, 0);
+
+    // O par é do tenant: em outro, os mesmos dígitos são um número qualquer.
+    let tenant_b = criar_tenant_para_teste(&mut tx, "Tenant LID B").await;
+    configurar_tenant_transacao(&mut tx, tenant_b.id).await;
+    let ctx_b = criar_contexto_teste(tenant_b.id);
+    let dele = repo.salvar(&mut tx, &ctx_b, lid, None).await.unwrap();
+    assert_eq!(dele.telefone.as_deref(), Some(lid));
+
+    tx.rollback().await.unwrap();
+}
+
 /// F4a — os números do contato pela tela: repetido nas duas formas do celular,
 /// de outro contato, principal sem mudar o destino das conversas, remoção só
 /// sem conversa, teto e isolamento entre empresas usuárias.

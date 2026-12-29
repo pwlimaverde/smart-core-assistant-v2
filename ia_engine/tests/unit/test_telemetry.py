@@ -151,8 +151,16 @@ def test_tokens_por_direcao_sem_contar_zero(monkeypatch: pytest.MonkeyPatch) -> 
     contador = _Contador()
     monkeypatch.setattr(telemetry, "_metricas", SimpleNamespace(tokens=contador))
 
-    telemetry.registrar_tokens("SugerirEscrita", "gemini-x", 300, 0)
+    telemetry.registrar_tokens("google_genai", "gemini-x", 300, 0)
 
     assert contador.chamadas == [
-        (300, {"rpc": "SugerirEscrita", "modelo": "gemini-x", "direcao": "entrada"})
+        (
+            300,
+            {
+                "rpc": "fora_de_rpc",
+                "provedor": "google_genai",
+                "modelo": "gemini-x",
+                "direcao": "entrada",
+            },
+        )
     ]

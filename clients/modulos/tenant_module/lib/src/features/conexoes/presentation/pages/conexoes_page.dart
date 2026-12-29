@@ -90,42 +90,19 @@ class _ConexoesPageState extends State<ConexoesPage> {
                       ),
                   ],
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Não há "editar", e a ausência precisa ser explicada.
-                    //
-                    // O nome é o identificador da instância no provedor:
-                    // renomeá-lo desfaria o vínculo e exigiria parear de novo.
-                    // Sem esta linha, quem procura o botão conclui que ele
-                    // sumiu — e é só o botão que nunca deveria existir.
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                      child: Text(
-                        'O nome identifica a conexão no provedor e por isso não '
-                        'muda. Para usar outro, remova esta e conecte de novo '
-                        '— com QR novo.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: context.colors.fgMuted,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.separated(
-                        itemCount: itens.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 12),
-                        // O context do item não abre diálogos: ele é desmontado
-                        // quando a lista recarrega.
-                        itemBuilder: (_, i) => _Linha(
-                          conexao: itens[i],
-                          controller: _controller,
-                          abrirPareamento: _abrirPareamento,
-                          abrirDetalhe: _abrirDetalhe,
-                          escolherDepartamento: _escolherDepartamento,
-                        ),
-                      ),
-                    ),
-                  ],
+              : ListView.separated(
+                  itemCount: itens.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  // O context do item não abre diálogos: ele é desmontado
+                  // quando a lista recarrega.
+                  itemBuilder: (_, i) => _Linha(
+                    conexao: itens[i],
+                    controller: _controller,
+                    abrirPareamento: _abrirPareamento,
+                    abrirDetalhe: _abrirDetalhe,
+                    escolherDepartamento: _escolherDepartamento,
+                    renomear: _renomear,
+                  ),
                 ),
         ),
       ),
@@ -207,6 +184,50 @@ class _ConexoesPageState extends State<ConexoesPage> {
       departamentoNome: escolhido.$2,
     );
     if (resultado case Failure(:final error)) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  /// Troca o nome que a equipe vê. O do provedor não muda, então a conexão não
+  /// cai nem pede QR.
+  Future<void> _renomear(Conexao conexao) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final nome = TextEditingController(text: conexao.nome);
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (_) => DialogoComCampos(
+        campos: [nome],
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Renomear conexão'),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('O WhatsApp continua conectado; só o nome muda.'),
+                const SizedBox(height: AppSpacing.md),
+                AppTextField(controller: nome, label: 'Nome da conexão'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Renomear'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final texto = nome.text.trim();
+    if (confirmado != true || texto.isEmpty || texto == conexao.nome) return;
+
+    final res = await _controller.renomear(conexao.id, texto);
+    if (res case Failure(:final error)) {
       messenger.showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
@@ -294,6 +315,7 @@ class _Linha extends StatelessWidget {
   /// P7 — também da página, pelo mesmo motivo.
   final Future<void> Function(int id) abrirDetalhe;
   final Future<void> Function(Conexao conexao) escolherDepartamento;
+  final Future<void> Function(Conexao conexao) renomear;
 
   const _Linha({
     required this.conexao,
@@ -301,6 +323,7 @@ class _Linha extends StatelessWidget {
     required this.abrirPareamento,
     required this.abrirDetalhe,
     required this.escolherDepartamento,
+    required this.renomear,
   });
 
   @override
@@ -406,6 +429,7 @@ class _Linha extends StatelessWidget {
           // leitura: é a ação que de fato conserta.
           if (sessaoPodeAlterar('/tenant/conexoes') &&
               (situacao == SituacaoConexao.conectando ||
+                  situacao == SituacaoConexao.precisaDoCelular ||
                   situacao == SituacaoConexao.desconectada))
             TextButton.icon(
               icon: const Icon(Icons.qr_code_2, size: 18),
@@ -428,6 +452,7 @@ class _Linha extends StatelessWidget {
             tooltip: 'Mais ações',
             onSelected: (opcao) => switch (opcao) {
               'detalhe' => abrirDetalhe(conexao.id),
+              'renomear' => renomear(conexao),
               'departamento' => escolherDepartamento(conexao),
               'desconectar' => _desconectar(context),
               _ => Future<void>.value(),
@@ -442,6 +467,14 @@ class _Linha extends StatelessWidget {
               ),
               if (sessaoPodeAlterar('/tenant/conexoes'))
                 const PopupMenuItem(
+                  value: 'renomear',
+                  child: ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Renomear'),
+                  ),
+                ),
+              if (sessaoPodeAlterar('/tenant/conexoes'))
+                const PopupMenuItem(
                   value: 'departamento',
                   child: ListTile(
                     leading: Icon(Icons.call_split),
@@ -451,7 +484,7 @@ class _Linha extends StatelessWidget {
               // Só faz sentido no que ainda está de pé: pedir logout de uma
               // sessão já caída não tem efeito nenhum e confunde.
               if (sessaoPodeAlterar('/tenant/conexoes') &&
-                  conexao.situacao != SituacaoConexao.desconectada)
+                  conexao.estado != 'disconnected')
                 const PopupMenuItem(
                   value: 'desconectar',
                   child: ListTile(
@@ -613,7 +646,9 @@ class _Selo extends StatelessWidget {
   Widget build(BuildContext context) {
     final cor = switch (situacao) {
       SituacaoConexao.conectada => context.colors.success,
-      SituacaoConexao.conectando => context.colors.warning,
+      SituacaoConexao.conectando ||
+      SituacaoConexao.religando => context.colors.warning,
+      SituacaoConexao.precisaDoCelular ||
       SituacaoConexao.desconectada => Theme.of(context).colorScheme.error,
       SituacaoConexao.desconhecida => context.colors.fgMuted,
     };

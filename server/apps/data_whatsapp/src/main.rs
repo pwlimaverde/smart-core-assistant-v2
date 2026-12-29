@@ -961,6 +961,7 @@ async fn handler_disconnect_whatsapp_instance(mut state: AppState, env: Envelope
     let falha = p.disconnect_instance(&name, &api_key_sec).await.err();
 
     gravar_estado(&env, db_id, "disconnected").await;
+    dar_religada_por_esgotada(&state, &name).await;
 
     // Encerrar a sessão obriga a parear de novo com o aparelho na mão: fica na
     // trilha quem pediu, mesmo quando o provedor recusou.
@@ -1075,6 +1076,7 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
 
     // Já no ar: só carimba o estado e sai. É o caminho de todo tick normal.
     if estado_inicial == ConnectionState::Connected {
+        esquecer_religada(&state, name).await;
         gravar_estado(&env, db_id, "connected").await;
         return ok_reply(
             &env,
@@ -1243,6 +1245,7 @@ async fn handler_reconciliar_conexao_instancia(state: AppState, env: Envelope) -
     }
 
     if religada {
+        esquecer_religada(&state, name).await;
         tracing::info!(instance_id = db_id, "instância religada pela reconciliação");
     } else if precisa_parear {
         tracing::warn!(
@@ -1501,6 +1504,101 @@ async fn gravar_estado(env: &Envelope, db_id: i64, estado: &str) {
     .await;
 }
 
+/// Fora do ar, quem traz a conexão de volta. Vai para a tela como está.
+const RECUPERACAO_AUTOMATICA: &str = "automatica";
+const RECUPERACAO_CELULAR: &str = "celular";
+
+/// Quanto tempo uma sessão pareada pode ficar voltando sozinha antes de a tela
+/// pedir o celular. A reconciliação roda a cada 5 min; um ciclo e uma folga.
+const RELIGANDO_LIMITE_S: i64 = 360;
+
+/// Marca da sessão encerrada de propósito (ver `passou_do_limite`).
+const RELIGANDO_ENCERRADA: i64 = 0;
+
+fn chave_religando(name: &str) -> String {
+    format!("whatsapp:religando:{name}")
+}
+
+async fn esquecer_religada(state: &AppState, name: &str) {
+    let mut redis = state.redis_conn.clone();
+    let _: Result<(), _> = redis::cmd("DEL")
+        .arg(chave_religando(name))
+        .query_async(&mut redis)
+        .await;
+}
+
+/// Sessão encerrada de propósito não volta sozinha: a tela pede o celular já. O
+/// provedor pode manter o aparelho no registro, e sem isto pareceria uma queda.
+async fn dar_religada_por_esgotada(state: &AppState, name: &str) {
+    let mut redis = state.redis_conn.clone();
+    let _: Result<(), _> = redis::cmd("SET")
+        .arg(chave_religando(name))
+        .arg(RELIGANDO_ENCERRADA)
+        .arg("EX")
+        .arg(86_400)
+        .query_async(&mut redis)
+        .await;
+}
+
+/// `true` se esta queda já dura mais do que a volta sozinha costuma levar.
+///
+/// Conta da primeira vez que a tela a viu. Redis fora responde `false`: esperar
+/// mais um pouco é melhor que refazer o pareamento de quem está pareado.
+async fn religada_esgotada(state: &AppState, name: &str) -> bool {
+    let mut redis = state.redis_conn.clone();
+    let chave = chave_religando(name);
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let _: Result<(), _> = redis::cmd("SET")
+        .arg(&chave)
+        .arg(agora)
+        .arg("NX")
+        .arg("EX")
+        .arg(86_400)
+        .query_async(&mut redis)
+        .await;
+    let desde: Result<Option<i64>, _> = redis::cmd("GET").arg(&chave).query_async(&mut redis).await;
+    passou_do_limite(desde.ok().flatten(), agora)
+}
+
+/// Sem marca, a queda acabou de começar. A marca zero é a da sessão encerrada
+/// de propósito: já nasce fora do prazo.
+fn passou_do_limite(desde: Option<i64>, agora: i64) -> bool {
+    desde.is_some_and(|d| agora - d > RELIGANDO_LIMITE_S)
+}
+
+/// Quem resolve a queda: o servidor (`automatica`) ou o dono do celular, lendo
+/// um QR novo (`celular`). `None` quando está no ar ou não se sabe.
+///
+/// Segue a reconciliação: ela só religa quem o banco dá por `connected`
+/// (`impedimento_para_religar`), e uma sessão pareada em `Connecting` está
+/// voltando, não esperando QR.
+fn quem_recupera(
+    estado: &ConnectionState,
+    estado_gravado: Option<&str>,
+    aparelho_vinculado: Option<bool>,
+    esgotou: bool,
+) -> Option<&'static str> {
+    if matches!(
+        estado,
+        ConnectionState::Connected | ConnectionState::Unknown
+    ) {
+        return None;
+    }
+    if aparelho_vinculado == Some(false) || esgotou {
+        return Some(RECUPERACAO_CELULAR);
+    }
+    let sessao_voltando =
+        *estado == ConnectionState::Connecting && aparelho_vinculado == Some(true);
+    if sessao_voltando || estado_gravado == Some("connected") {
+        Some(RECUPERACAO_AUTOMATICA)
+    } else {
+        Some(RECUPERACAO_CELULAR)
+    }
+}
+
 /// Janela em que o mesmo QR é reaproveitado, em segundos.
 ///
 /// O padrão de 20 s acompanha a rotação do próprio WhatsApp — pedir mais cedo
@@ -1586,14 +1684,43 @@ async fn handler_get_whatsapp_instance_status(state: AppState, env: Envelope) ->
         ConnectionState::Unknown => "unknown",
     };
 
-    // Atualiza o estado no banco
-    let _ = chamar_data_postgres(
-        "AtualizarEstadoInstancia",
-        &env.tenant_id,
-        serde_json::json!({ "id": db_id, "connection_state": state_str }),
-        &env,
-    )
-    .await;
+    let recuperacao = if p.qr_pairing().is_none() {
+        None
+    } else if prov_state == ConnectionState::Connected {
+        esquecer_religada(&state, name).await;
+        None
+    } else if prov_state == ConnectionState::Unknown {
+        None
+    } else {
+        let vinculado = p.aparelho_vinculado(name).await;
+        let esgotou = if vinculado == Some(false) {
+            esquecer_religada(&state, name).await;
+            false
+        } else {
+            religada_esgotada(&state, name).await
+        };
+        quem_recupera(
+            &prov_state,
+            instance.get("connection_state").and_then(|v| v.as_str()),
+            vinculado,
+            esgotou,
+        )
+    };
+    let religando = recuperacao == Some(RECUPERACAO_AUTOMATICA);
+
+    // Atualiza o estado no banco. Enquanto a sessão volta sozinha, não: a
+    // reconciliação só religa quem o banco dá por `connected`, e gravar a queda
+    // aqui faria abrir a tela impedir a volta. "Não sei" também não se grava,
+    // pelo mesmo motivo.
+    if !religando && prov_state != ConnectionState::Unknown {
+        let _ = chamar_data_postgres(
+            "AtualizarEstadoInstancia",
+            &env.tenant_id,
+            serde_json::json!({ "id": db_id, "connection_state": state_str }),
+            &env,
+        )
+        .await;
+    }
 
     // 2. Enquanto não estiver pareado, busca o QR.
     //
@@ -1623,7 +1750,10 @@ async fn handler_get_whatsapp_instance_status(state: AppState, env: Envelope) ->
     let mut qr_code = None;
     // Só provedor com QR entra no ciclo de pareamento. Os demais (Cloud API)
     // conectam por credenciais: não há código a mostrar nem cliente a iniciar.
-    if prov_state != ConnectionState::Connected && p.qr_pairing().is_some() {
+    //
+    // Nem a sessão que está voltando sozinha: iniciar um pareamento apaga a
+    // instância no provedor e desloga um WhatsApp que ia voltar.
+    if prov_state != ConnectionState::Connected && p.qr_pairing().is_some() && !religando {
         let chave = format!("whatsapp:qr:{name}");
         let mut redis = state.redis_conn.clone();
 
@@ -1713,6 +1843,7 @@ async fn handler_get_whatsapp_instance_status(state: AppState, env: Envelope) ->
             "status": state_str,
             "connection_state": state_str,
             "qr_code": qr_code,
+            "recuperacao": recuperacao.unwrap_or_default(),
         }),
     )
 }
@@ -4398,6 +4529,80 @@ mod tests {
         pg_handle.abort();
     }
 
+    /// Só promete voltar sozinha a conexão que a reconciliação de fato religa.
+    #[test]
+    fn quem_recupera_a_conexao_fora_do_ar() {
+        use ConnectionState::{Connected, Connecting, Disconnected, Unknown};
+        for (estado, gravado, vinculado, esgotou, esperado) in [
+            (Connected, Some("connected"), Some(true), false, None),
+            (Unknown, Some("connected"), Some(true), false, None),
+            // Sessão pareada voltando, com qualquer estado gravado.
+            (
+                Connecting,
+                Some("connecting"),
+                Some(true),
+                false,
+                Some("automatica"),
+            ),
+            (
+                Disconnected,
+                Some("connected"),
+                Some(true),
+                false,
+                Some("automatica"),
+            ),
+            // Sem resposta sobre o aparelho, o banco desempata.
+            (
+                Disconnected,
+                Some("connected"),
+                None,
+                false,
+                Some("automatica"),
+            ),
+            (Connecting, None, None, false, Some("celular")),
+            // Nunca pareada, encerrada pela pessoa ou demorando demais.
+            (
+                Connecting,
+                Some("connected"),
+                Some(false),
+                false,
+                Some("celular"),
+            ),
+            (
+                Disconnected,
+                Some("disconnected"),
+                Some(true),
+                false,
+                Some("celular"),
+            ),
+            (
+                Connecting,
+                Some("connecting"),
+                Some(true),
+                true,
+                Some("celular"),
+            ),
+        ] {
+            assert_eq!(
+                quem_recupera(&estado, gravado, vinculado, esgotou),
+                esperado,
+                "{estado:?} {gravado:?} {vinculado:?} {esgotou}"
+            );
+        }
+    }
+
+    #[test]
+    fn religada_tem_prazo_e_sessao_encerrada_ja_nasce_fora_dele() {
+        let agora = 1_800_000_000;
+        assert!(!passou_do_limite(None, agora));
+        assert!(!passou_do_limite(Some(agora - RELIGANDO_LIMITE_S), agora));
+        assert!(passou_do_limite(
+            Some(agora - RELIGANDO_LIMITE_S - 1),
+            agora
+        ));
+        assert!(passou_do_limite(Some(RELIGANDO_ENCERRADA), agora));
+    }
+
     /// Regressao dupla da tela de conexao do WhatsApp.
     ///
     /// A evolution-go responde o pareamento pendente como
@@ -4449,6 +4654,51 @@ mod tests {
         assert_eq!(corpo["connection_state"], "connecting");
         // E a IMAGEM, nao o link: a tela desenha com `Image.memory`.
         assert_eq!(corpo["qr_code"], "data:image/png;base64,iVBORw0KG");
+        assert_eq!(corpo["recuperacao"], "celular");
+
+        pg_handle.abort();
+    }
+
+    /// Abrir a tela com uma sessão pareada voltando não pode pedir QR: isso
+    /// reiniciaria o cliente e derrubaria o WhatsApp que ia voltar sozinho.
+    #[tokio::test]
+    async fn status_de_sessao_pareada_voltando_nao_inicia_pareamento() {
+        let (server, state, pg_handle) = setup_test_env().await;
+
+        Mock::given(method("GET"))
+            .and(path("/instance/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": { "Connected": true, "LoggedIn": false, "Name": "" },
+                "message": "success"
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/instance/all"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{ "name": "instancia-test", "jid": "551100000000:1@s.whatsapp.net", "connected": false }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(path("/instance/qr"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let env = Envelope {
+            kind: MessageKind::Request as i32,
+            method: "GetWhatsappInstanceStatus".to_string(),
+            tenant_id: "00000000-0000-0000-0000-000000000001".to_string(),
+            payload: serde_json::to_vec(&serde_json::json!({ "id": 42 })).unwrap(),
+            ..Default::default()
+        };
+
+        let res = handler_get_whatsapp_instance_status(state.clone(), env).await;
+        let corpo: serde_json::Value = serde_json::from_slice(&res.payload).unwrap();
+        assert_eq!(corpo["connection_state"], "connecting");
+        assert_eq!(corpo["recuperacao"], "automatica");
+        assert!(corpo["qr_code"].is_null());
 
         pg_handle.abort();
     }

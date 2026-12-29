@@ -97,6 +97,13 @@ guarda só se o atendente quer a sugestão, nunca o texto digitado, e some com a
 conversa ou com o usuário. Voltar para uma imagem anterior a esta migration não
 funciona (o sqlx recusa subir); prefira corrigir com uma versão nova.
 
+A **0077** guarda a fila da reanálise de mídia (`midia_analise_*` em
+`oraculo_mensagem`). As colunas só somam; para desligar, use
+`SMARTCORE_MIDIA_REANALISE=false` no worker.
+
+A **0079** cadastra a reserva da visão (`VISION_RESERVA_*`) e da transcrição
+(`TRANSCRICAO_RESERVA_*`), as duas no Google. Para desligar, deixe o valor vazio.
+
 ### `0078_modelos_de_ia_e_fallback_de_papel.sql` — padrões globais de IA
 
 Troca os modelos que a OpenAI desliga em 2027 pelos já usados na dev, só onde o

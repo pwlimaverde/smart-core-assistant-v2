@@ -1,4 +1,5 @@
 import 'package:api_client/api_client.dart' as proto;
+import 'package:fixnum/fixnum.dart';
 import 'package:return_success_or_error/return_success_or_error.dart';
 
 import '../../domain/model/audit_log_entry.dart';
@@ -23,6 +24,10 @@ final class QueryAuditLogDatasource
         eventType: parameters.eventType ?? '',
         limit: parameters.limit ?? 50,
         offset: parameters.offset ?? 0,
+        userId: parameters.userId ?? 0,
+        inicioMs: Int64(parameters.inicio?.millisecondsSinceEpoch ?? 0),
+        fimMs: Int64(parameters.fim?.millisecondsSinceEpoch ?? 0),
+        origem: parameters.origem ?? '',
       ),
     );
     return resp.entries

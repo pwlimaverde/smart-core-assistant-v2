@@ -30,6 +30,7 @@ import sys
 import time
 import traceback
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from datetime import UTC
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
@@ -185,7 +186,12 @@ class _Metricas:
         )
         self.tokens = medidor.create_counter(
             "smartcore_ia_tokens_total",
-            description="Tokens de LLM cobrados, por RPC, modelo e direção",
+            description="Tokens cobrados, por RPC, provedor, modelo e direção "
+            "(em embedding, estimados)",
+        )
+        self.audio = medidor.create_counter(
+            "smartcore_ia_audio_segundos_total",
+            description="Segundos de áudio cobrados na transcrição, por provedor",
         )
         self.reserva_llm = medidor.create_counter(
             "smartcore_ia_llm_reserva_total",
@@ -205,6 +211,39 @@ def _obter_metricas() -> _Metricas:
     return _metricas
 
 
+# RPC em atendimento: a fábrica de modelos não sabe para quem trabalha.
+_rpc_atual: ContextVar[str] = ContextVar("rpc_atual", default="desconhecido")
+
+_PROVEDORES_CONHECIDOS = frozenset(
+    {"openai", "groq", "google_genai", "maritaca", "typesafe"}
+)
+_falhas_do_provedor: Any = None
+
+
+def contar_falha_provedor(provedor: str, motivo: str) -> None:
+    """`smartcore_ia_provedor_falha_total{rpc,provedor,motivo}`.
+
+    Uma por chamada recusada, inclusive a que a reserva cobriu: conta sem
+    crédito precisa aparecer antes de a reserva também parar.
+    """
+    global _falhas_do_provedor
+    if _falhas_do_provedor is None:
+        _falhas_do_provedor = metrics.get_meter(_SERVICE_NAME).create_counter(
+            "smartcore_ia_provedor_falha_total",
+            description="Chamadas recusadas pelo provedor de IA, por RPC e motivo",
+        )
+    nome = (provedor or "").strip().lower()
+    _falhas_do_provedor.add(
+        1,
+        {
+            "rpc": _rpc_atual.get(),
+            # Vem da configuração: texto livre não pode virar série nova.
+            "provedor": nome if nome in _PROVEDORES_CONHECIDOS else "outro",
+            "motivo": motivo,
+        },
+    )
+
+
 class _ComTenant(Protocol):
     tenant_id: str
 
@@ -212,6 +251,10 @@ class _ComTenant(Protocol):
 _Req = TypeVar("_Req", bound=_ComTenant)
 _Resp = TypeVar("_Resp")
 _Metodo = Callable[[Any, _Req, "grpc.aio.ServicerContext"], Awaitable[_Resp]]
+
+
+# A função em curso, para quem conta o consumo lá embaixo, no modelo.
+_rpc_em_curso: ContextVar[str] = ContextVar("rpc_em_curso", default="fora_de_rpc")
 
 
 def observar_rpc(
@@ -230,8 +273,11 @@ def observar_rpc(
         async def envolvido(
             self: Any, request: _Req, context: grpc.aio.ServicerContext
         ) -> _Resp:
+            _rpc_em_curso.set(rpc)
             inicio = time.perf_counter()
             tenant_id = request.tenant_id
+            # Sem `reset`: cada RPC do grpc.aio roda na própria task.
+            _rpc_atual.set(rpc)
             with trace.get_tracer(_SERVICE_NAME).start_as_current_span(span) as s:
                 s.set_attribute("ia.rpc", rpc)
                 s.set_attribute("tenant_id", tenant_id)
@@ -266,14 +312,28 @@ def observar_rpc(
     return decorar
 
 
-def registrar_tokens(rpc: str, modelo: str, entrada: int, saida: int) -> None:
-    """Consumo de tokens de uma chamada — a base do custo do recurso."""
+def registrar_tokens(provedor: str, modelo: str, entrada: int, saida: int) -> None:
+    """Consumo de tokens de uma chamada, na função (RPC) que a pediu."""
     contador = _obter_metricas().tokens
     for direcao, quantidade in (("entrada", entrada), ("saida", saida)):
         if quantidade > 0:
             contador.add(
-                quantidade, {"rpc": rpc, "modelo": modelo, "direcao": direcao}
+                quantidade,
+                {
+                    "rpc": _rpc_em_curso.get(),
+                    "provedor": provedor,
+                    "modelo": modelo,
+                    "direcao": direcao,
+                },
             )
+
+
+def registrar_audio(provedor: str, modelo: str, segundos: float) -> None:
+    """Áudio transcrito, na unidade em que é cobrado."""
+    _obter_metricas().audio.add(
+        segundos,
+        {"rpc": _rpc_em_curso.get(), "provedor": provedor, "modelo": modelo},
+    )
 
 
 def contar_reserva_llm(provedor: str, reserva: str) -> None:

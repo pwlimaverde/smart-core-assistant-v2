@@ -39,6 +39,7 @@ void main() {
     registerFallbackValue(proto.MyWhatsappInstanceIdRequest());
     registerFallbackValue(proto.GetMyWhatsappInstanceStatusRequest());
     registerFallbackValue(proto.DefinirDepartamentoDaConexaoRequest());
+    registerFallbackValue(proto.RenameMyWhatsappInstanceRequest());
     registerFallbackValue(proto.DetalheDaConexaoRequest());
     registerFallbackValue(proto.ListMyDepartamentosRequest());
     registerFallbackValue(proto.ListMyAtendentesRequest());
@@ -257,7 +258,12 @@ void main() {
 
   // ------------------------------------------------------------- conexões
   group('ConexoesPage (P7/P9)', () {
-    void registrar({int departamentoId = 0, String departamento = ''}) {
+    void registrar({
+      int departamentoId = 0,
+      String departamento = '',
+      String estado = 'connected',
+      String recuperacao = '',
+    }) {
       when(() => client.listMyWhatsappInstances(any())).thenAnswer(
         (_) => respostaGrpc(
           proto.ListMyWhatsappInstancesResponse(
@@ -280,7 +286,8 @@ void main() {
       when(() => client.getMyWhatsappInstanceStatus(any())).thenAnswer(
         (_) => respostaGrpc(
           proto.GetMyWhatsappInstanceStatusResponse(
-            connectionState: 'connected',
+            connectionState: estado,
+            recuperacao: recuperacao,
           ),
         ),
       );
@@ -333,6 +340,11 @@ void main() {
               datasource: DetalheDaConexaoDatasource(client: client),
             ),
           ),
+          renomear: RenomearConexaoUsecase(
+            repository: RenomearConexaoRepository(
+              datasource: RenomearConexaoDatasource(client: client),
+            ),
+          ),
         ),
       );
     }
@@ -356,6 +368,64 @@ void main() {
       await montar(tester, const ConexoesPage());
 
       expect(find.textContaining('primeiro fluxo ativo'), findsOneWidget);
+    });
+
+    testWidgets('renomear pelo menu troca o nome no cartão', (tester) async {
+      registrar();
+      when(() => client.renameMyWhatsappInstance(any()))
+          .thenAnswer((_) => respostaGrpc(ok));
+      await montar(tester, const ConexoesPage());
+
+      await abrirMenu(tester, 'Renomear');
+      await tester.enterText(find.byType(TextField), '  Vendas ');
+      await tester.tap(find.widgetWithText(FilledButton, 'Renomear'));
+      await tester.pumpAndSettle();
+
+      final enviado =
+          verify(() => client.renameMyWhatsappInstance(captureAny()))
+                  .captured
+                  .single
+              as proto.RenameMyWhatsappInstanceRequest;
+      expect((enviado.id, enviado.nome), (1, 'Vendas'));
+      expect(find.text('Vendas'), findsOneWidget);
+      // É só um rótulo: o provedor não é consultado de novo.
+      verify(() => client.getMyWhatsappInstanceStatus(any())).called(1);
+    });
+
+    testWidgets('nome recusado mostra o motivo e mantém o atual', (
+      tester,
+    ) async {
+      registrar();
+      when(() => client.renameMyWhatsappInstance(any())).thenThrow(
+        const proto.GrpcError.invalidArgument(
+          'já existe uma conexão com esse nome',
+        ),
+      );
+      await montar(tester, const ConexoesPage());
+
+      await abrirMenu(tester, 'Renomear');
+      await tester.enterText(find.byType(TextField), 'Vendas');
+      await tester.tap(find.widgetWithText(FilledButton, 'Renomear'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('já existe uma conexão'), findsOneWidget);
+      expect(find.text('atendimento'), findsOneWidget);
+    });
+
+    testWidgets('religando sozinho não oferece QR', (tester) async {
+      registrar(estado: 'connecting', recuperacao: 'automatica');
+      await montar(tester, const ConexoesPage());
+
+      expect(find.text('Religando sozinho'), findsOneWidget);
+      expect(find.text('Ler QR code'), findsNothing);
+    });
+
+    testWidgets('precisa do celular oferece o QR', (tester) async {
+      registrar(estado: 'disconnected', recuperacao: 'celular');
+      await montar(tester, const ConexoesPage());
+
+      expect(find.text('Precisa do celular'), findsOneWidget);
+      expect(find.text('Ler QR code'), findsOneWidget);
     });
 
     testWidgets('escolher o departamento pela caixa', (tester) async {

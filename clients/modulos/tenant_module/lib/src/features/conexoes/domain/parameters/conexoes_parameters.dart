@@ -44,6 +44,14 @@ final class DepartamentoDaConexaoParameters extends Parameters {
   });
 }
 
+/// O nome que a equipe vê; o do provedor não muda.
+final class RenomearConexaoParameters extends Parameters {
+  final int id;
+  final String nome;
+
+  const RenomearConexaoParameters({required this.id, required this.nome});
+}
+
 /// Conexão por credenciais: o provedor, o nome da conexão e os valores do
 /// formulário que ele declarou (chave → valor).
 final class ConectarCanalParameters extends Parameters {

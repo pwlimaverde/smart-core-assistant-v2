@@ -433,6 +433,8 @@ jobs:
       #   3. publica a v2 no feed;
       #   4. espera o sq.version virar 0.0.2-e2e.2 E o processo aberto no passo
       #      2 encerrar (o Velopack reinicia na versão nova).
+      # A janela é fechada no X antes da v2 (o app fica na bandeja): a versão nova
+      # tem que voltar oculta, e abrir o app de novo tem que mostrar a janela.
       # Sem login no runner, o RPC de versão não responde e quem dispara é a
       # consulta direta ao feed (reserva do vigia, a cada 6 tiques). O tique é
       # de 5 s e a política é "imediato" (não há quem clique em "Atualizar
@@ -509,7 +511,14 @@ jobs:
           Start-Sleep -Seconds 50
           if ($app.HasExited) { Write-Error "o app encerrou antes de a v2 ser publicada (código $($app.ExitCode))"; exit 1 }
           if ((& $lerVersao) -ne '0.0.2-e2e.1') { Write-Error "a versão mudou antes da publicação"; exit 1 }
-          Write-Host "app de pé na v1 há 50 s (PID $($app.Id)); publicando a v2 no feed"
+          # O X da janela: MainWindowHandle só enxerga janela visível.
+          $app.Refresh()
+          if ($app.MainWindowHandle -eq 0) { Write-Error "o app aberto na v1 não mostrou a janela"; exit 1 }
+          $null = $app.CloseMainWindow()
+          Start-Sleep -Seconds 3
+          $app.Refresh()
+          if ($app.HasExited -or $app.MainWindowHandle -ne 0) { Write-Error "o X não deixou o app só na bandeja"; exit 1 }
+          Write-Host "app na v1 há 50 s, agora só na bandeja (PID $($app.Id)); publicando a v2 no feed"
 
           # Pacotes antes do índice, como o releases_server faz.
           Get-ChildItem $comV2 -Filter *.nupkg | Copy-Item -Destination $feed -Force
@@ -520,8 +529,24 @@ jobs:
             Start-Sleep -Seconds 5
             if ((& $lerVersao) -eq '0.0.2-e2e.2' -and $app.HasExited) { $atualizou = $true; break }
           }
-          $depois = @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id })
+          $doApp = { @(Get-Process smart_core_tenant -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id }) }
+          # Espera a versão nova subir e dá tempo de o primeiro quadro sair: é nele
+          # que a janela apareceria.
+          for ($i = 0; $i -lt 30 -and $atualizou -and (& $doApp).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
+          Start-Sleep -Seconds 20
+          $depois = & $doApp
           Write-Host "processos do app depois da atualização: $(($depois | ForEach-Object Id) -join ', ')"
+          $voltouOculto = $depois.Count -eq 1 -and $depois[0].MainWindowHandle -eq 0
+          # Abrir o app de novo mostra a janela do processo que já está na bandeja.
+          $reabriu = $false
+          if ($atualizou -and $voltouOculto) {
+            Start-Process (Join-Path $raiz 'current\smart_core_tenant.exe') -Wait
+            for ($i = 0; $i -lt 15 -and -not $reabriu; $i++) {
+              Start-Sleep -Seconds 1
+              $agora = & $doApp
+              $reabriu = $agora.Count -eq 1 -and $agora[0].Id -eq $depois[0].Id -and $agora[0].MainWindowHandle -ne 0
+            }
+          }
           Get-Process smart_core_tenant -ErrorAction SilentlyContinue | Stop-Process -Force
           Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
           Remove-Item Env:SMARTCORE_UPDATE_INTERVALO_S, Env:SMARTCORE_UPDATE_POLITICA -ErrorAction SilentlyContinue
@@ -534,6 +559,9 @@ jobs:
             exit 1
           }
           Write-Host "ok: app aberto na 0.0.2-e2e.1 se atualizou sozinho para 0.0.2-e2e.2 quando a versão foi publicada, sem ser reaberto pelo teste"
+          if (-not $voltouOculto) { Write-Error "atualizado na bandeja, o app não voltou oculto (um processo, sem janela)"; exit 1 }
+          if (-not $reabriu) { Write-Error "o app voltou oculto, mas abrir de novo não mostrou a janela"; exit 1 }
+          Write-Host "ok: atualizado na bandeja, voltou oculto e a janela abriu quando pedida"
 
       - name: SHA-256 do instalador assinado
         id: sha

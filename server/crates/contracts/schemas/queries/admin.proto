@@ -485,6 +485,14 @@ message QueryAuditLogRequest {
   string event_type = 2;
   int32 limit = 3;
   int32 offset = 4;
+  // Quem agiu (id do usuário); 0 = todos.
+  int32 user_id = 5;
+  // Período em milissegundos desde a época: do início, inclusive, ao fim,
+  // exclusive. 0 = sem limite.
+  int64 inicio_ms = 6;
+  int64 fim_ms = 7;
+  // "" = tudo; "mcp" = só os agentes; "painel" = só as pessoas.
+  string origem = 8;
 }
 
 message QueryAuditLogResponse {
@@ -1314,6 +1322,10 @@ message GetMyWhatsappInstanceStatusResponse {
   // B2 (plano 44) — true logo após o pareamento, até alguém responder a
   // pergunta da agenda (só conexão conectada, com agenda).
   bool agenda_pergunta_pendente = 3;
+  // Fora do ar, quem resolve: "automatica" (o servidor religa sozinho, sem QR)
+  // ou "celular" (só lendo um QR novo). Vazio quando está no ar, quando o
+  // provedor não respondeu ou quando ele não usa QR.
+  string recuperacao = 4;
 }
 
 // --- Contrato de canal: catálogo de provedores e conexão por capacidade ---
@@ -1729,6 +1741,9 @@ service AdminService {
   // P11 — download seguro do instalador Windows (apenas superusuário, beta).
   rpc GetWindowsDownloadLink(GetWindowsDownloadLinkRequest) returns (GetWindowsDownloadLinkResponse);
   rpc DefinirDepartamentoDaConexao(DefinirDepartamentoDaConexaoRequest) returns (SimpleOkResponse);
+  // Troca o nome que a equipe vê. O nome no provedor não muda, porque é o
+  // endereço da instância lá.
+  rpc RenameMyWhatsappInstance(RenameMyWhatsappInstanceRequest) returns (SimpleOkResponse);
   rpc DetalheDaConexao(DetalheDaConexaoRequest) returns (DetalheDaConexaoResponse);
   // P9 — mensagens que o atendente mandou e que não tinham para onde ir. O
   // reprocessamento existia desde a N7.2 e não era alcançável de tela nenhuma:
@@ -2917,6 +2932,11 @@ message MyWhatsappInstanceIdRequest {
 message DefinirDepartamentoDaConexaoRequest {
   int32 id = 1;
   int32 departamento_id = 2;
+}
+
+message RenameMyWhatsappInstanceRequest {
+  int32 id = 1;
+  string nome = 2;
 }
 
 // P7 — o detalhe da conexão: o que não cabe na lista e quem investiga precisa.

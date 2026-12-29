@@ -544,6 +544,12 @@ jobs:
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup
         run: sh infra/deploy/teste-backup-remoto.sh
+      # O mesmo script, no container que o compose usa, contra um S3 de verdade:
+      # a retenção não pode apagar mídia nem backup de outro ambiente.
+      - name: teste do envio remoto do backup contra um S3
+        run: bash infra/deploy/teste-backup-remoto-s3.sh
+      - name: teste do dump (aplicação e Evolution) contra um Postgres
+        run: bash infra/deploy/teste-backup-bancos.sh
       - name: teste da publicação do instalador no feed (servidor falso)
         run: bash infra/ci/teste-releases-feed.sh
       - name: teste das exceções da auditoria de dependências
@@ -551,6 +557,10 @@ jobs:
       # O que o promtail grava no Loki: sintaxe e máscaras, com a imagem do compose.
       - name: teste do promtail (sintaxe e máscaras)
         run: sh infra/deploy/teste-promtail.sh
+      # O deploy de infra é a única hora em que o Grafana lê as regras: um erro
+      # aqui o derruba, e os alertas ficam mudos.
+      - name: teste dos alertas (expressões e provisionamento do Grafana)
+        run: sh infra/deploy/teste-alertas.sh
       # Volta automática diante de migração (docker falso) e portão de origem das
       # tags de release (repositório git descartável).
       - name: teste do deploy com e sem migração
