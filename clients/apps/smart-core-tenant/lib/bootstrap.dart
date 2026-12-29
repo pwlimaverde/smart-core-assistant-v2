@@ -1,5 +1,5 @@
 import 'package:dependencies_module/dependencies_module.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:initial_loading_module/initial_loading_module.dart';
 import 'package:login_module/login_module.dart';
 import 'package:onboarding_module/onboarding_module.dart';
@@ -26,13 +26,20 @@ import 'platform/url_strategy.dart';
 /// do superusuário da plataforma é o `smart-core-admin`, que não hospeda mais
 /// o `OperacionalModule` (movido para cá, já que o workspace é dos
 /// funcionários do tenant, não do superusuário).
-Future<void> bootstrap(AppConfig config, {String updateFeedUrl = ''}) async {
+///
+/// [atualizador] troca o Velopack de verdade pelo do teste de integração, que
+/// roda fora da instalação do Setup.
+Future<void> bootstrap(
+  AppConfig config, {
+  String updateFeedUrl = '',
+  @visibleForTesting UpdateChecker? atualizador,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // D6 — auto-update. O Velopack carrega ANTES de tudo: quando o Setup chama
   // o app com `--veloapp-install`/`--veloapp-uninstall`, o processo precisa
   // encerrar já, sem subir UI.
-  final updateChecker = criarUpdateChecker(updateFeedUrl);
+  final updateChecker = atualizador ?? criarUpdateChecker(updateFeedUrl);
   final semAutoUpdate = await updateChecker.preparar();
 
   // Com o app aberto, a versão nova chega pelo vigia (pergunta ao servidor a
