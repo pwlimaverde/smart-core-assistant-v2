@@ -76,7 +76,13 @@ impl AppError {
             }
             Self::Auth(_) => ErrorCode::AuthInvalidToken,
 
-            Self::Database(msg) if msg.contains("conexão") || msg.contains("connection") => {
+            // "communicating with database" é como o sqlx descreve a conexão que cai no
+            // meio da consulta; o texto do sistema ("reset by peer") vem depois.
+            Self::Database(msg)
+                if msg.contains("conexão")
+                    || msg.contains("connection")
+                    || msg.contains("communicating with database") =>
+            {
                 ErrorCode::DbConnectionFailed
             }
             Self::Database(msg) if msg.contains("não encontrado") || msg.contains("not found") => {
@@ -322,6 +328,10 @@ mod tests {
     fn test_app_error_retryable() {
         // Valida se os erros marcados como retryable são reconhecidos
         assert!(AppError::Database("conexão falhou".to_string()).retryable());
+        assert!(AppError::Database(
+            "error communicating with database: unexpected end of file".to_string()
+        )
+        .retryable());
         assert!(AppError::Cache("indisponível".to_string()).retryable());
         assert!(AppError::Storage("falha no upload".to_string()).retryable());
         assert!(AppError::Internal("erro".to_string()).retryable());
