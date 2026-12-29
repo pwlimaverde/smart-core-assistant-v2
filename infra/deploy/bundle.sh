@@ -44,6 +44,8 @@ cp "$REPO/docker/stack/docker-compose.base.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.override.yml" "$TMP/"
 cp "$REPO/docker/stack/$AMB.vars" "$TMP/"
 cp -R "$REPO/docker/backup" "$REPO/docker/init-scripts" "$REPO/docker/stack/docker-proxy" "$TMP/"
+# O site público faz parte da stack da prod.
+[ "$AMB" != prod ] || cp -R "$REPO/docker/site" "$TMP/site"
 cp "$IMAGENS" "$TMP/images.env"
 # Lista de migrações desta versão: o rollback compara com a do bundle em uso
 # para recusar voltar para uma versão que não conhece o schema atual.

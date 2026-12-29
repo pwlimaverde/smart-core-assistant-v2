@@ -47,7 +47,7 @@ smartcoreassistant.com.br {
 
 	# Web do TENANT fechada na borda (decisao do dono, 2026-11-29): o tenant acessa
 	# so pelo app Windows; a web publicada e so o painel de super usuario (/v2/admin).
-	# O container web-tenant continua no ar; so a rota publica sai. Para reabrir,
+	# O container web-tenant so existe na dev. Para reabrir,
 	# restaurar o handle_path de /v2/tenant/* do historico git.
 	@tenant_prod path /v2/tenant /v2/tenant/*
 	handle @tenant_prod {
@@ -77,13 +77,13 @@ smartcoreassistant.com.br {
 
 	# Site publico (fallback — tudo que nao bateu acima).
 	#
-	# Era o Django da v1 (`smartcoreassistant_app:8000`), o que obrigava a manter
-	# app, Celery, Redis e Postgres da v1 ligados so para a landing page ficar no
-	# ar. Agora e um container estatico proprio (docker/site), alcancado pela
-	# porta publicada no host — sem `shared_network`, que era a outra amarra com
-	# a stack antiga.
+	# Container estatico da stack da producao (docker/site, servico `site` do
+	# prod.override.yml), alcancado pela porta publicada na ponte. A pagina so
+	# carrega arquivo daqui; de fora, apenas o video do YouTube num iframe. Teste:
+	# infra/ci/teste-site.sh.
 	handle {
 		reverse_proxy host.docker.internal:{$SITE_HOST_PORT:8085}
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 	}
 
 	header {
@@ -113,7 +113,7 @@ dev.smartcoreassistant.com.br {
 
 	# Web do TENANT fechada na borda (decisao do dono, 2026-11-29): o tenant acessa
 	# so pelo app Windows; a web publicada e so o painel de super usuario (/v2/admin).
-	# O container web-tenant continua no ar; so a rota publica sai. Para reabrir,
+	# O container web-tenant so existe na dev. Para reabrir,
 	# restaurar o handle_path de /v2/tenant/* do historico git.
 	@tenant_dev path /v2/tenant /v2/tenant/*
 	handle @tenant_dev {

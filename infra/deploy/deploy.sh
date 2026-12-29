@@ -145,9 +145,17 @@ fi
 # ao GHCR (pacotes privados; fora do workflow o runner não tem login). Também
 # evita que `pgvector:pg16`/`redis:7-alpine` mudem de versão em silêncio a cada
 # deploy: atualizar imagem base passa a ser decisão explícita.
+#
+# Site público: até a v0.2.4 era um container de outro projeto compose, na mesma
+# porta. Bundle com o serviço `site` afasta o antigo (parado, não apagado); bundle
+# sem ele (rollback para antes da troca) o traz de volta.
+SITE_ANTIGO=smart-core-site-site-1
 sobe() {
-  local bundle="$1"
-  dc "$bundle" up -d --pull missing --quiet-pull --remove-orphans
+  local bundle="$1" com_site=nao
+  if dc "$bundle" config --services 2>/dev/null | grep -qx site; then com_site=sim; fi
+  if [ "$com_site" = sim ]; then afasta_antigo "$SITE_ANTIGO" "$PROJETO"; fi
+  dc "$bundle" up -d --pull missing --quiet-pull --remove-orphans || return 1
+  if [ "$AMB" = prod ] && [ "$com_site" = nao ]; then devolve_antigo "$SITE_ANTIGO"; fi
 }
 
 if sobe "$BUNDLE" && "$DIR_SCRIPTS/smoke.sh" "$AMB" "$ID"; then

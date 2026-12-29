@@ -57,8 +57,8 @@ done
 
 # Bundles web: o container de pé com /srv vazio devolveria 404.
 ip=$(le_chave "$BUNDLE/.env" HOST_BRIDGE_IP); ip="${ip:-172.17.0.1}"
-for par in web=WEB_HOST_PORT web-tenant=WEB_TENANT_HOST_PORT; do
-  # A web do tenant só existe na dev: sem o serviço no compose, sem porta a testar.
+for par in web=WEB_HOST_PORT web-tenant=WEB_TENANT_HOST_PORT site=SITE_HOST_PORT; do
+  # A web do tenant só existe na dev, e o site só na prod: sem o serviço no compose, sem porta a testar.
   grep -qx "${par%%=*}" <<<"$servicos" || continue
   var="${par#*=}"
   porta=$(le_chave "$BUNDLE/$AMB.vars" "$var")

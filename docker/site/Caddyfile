@@ -1,0 +1,10 @@
+# Site público: uma página estática. TLS e cabeçalhos ficam na borda (docker/edge).
+# Sem fallback de SPA: caminho inexistente é 404 de verdade.
+{
+	admin off
+}
+:80 {
+	root * /srv
+	encode gzip zstd
+	file_server
+}

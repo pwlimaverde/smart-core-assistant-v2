@@ -5,6 +5,37 @@
 # retenção vêm de prod.vars; storage é Cloudflare R2 pelo prod.env (sem MinIO).
 # =============================================================================
 services:
+  # Site público (smartcoreassistant.com.br), estático e versionado com a release: o
+  # conteúdo vai no bundle (site/), sem imagem própria. A borda chega pela porta
+  # publicada na ponte e põe TLS e CSP. Até a v0.2.4 era um projeto compose à parte
+  # (`smart-core-site`); o deploy.sh faz a troca e a desfaz num rollback.
+  site:
+    image: caddy:2.11.6-alpine
+    volumes:
+      - ./site/publico:/srv:ro
+      - ./site/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "${HOST_BRIDGE_IP:-172.17.0.1}:${SITE_HOST_PORT:?SITE_HOST_PORT ausente (prod.vars)}:80"
+    networks: [site]
+    read_only: true
+    tmpfs: [/config, /data]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # memory.peak medido em 08/12/2026: 55 MiB.
+    mem_limit: 128m
+    oom_score_adj: 0
+
   data_postgres:
     healthcheck:
       # O banco de prod é maior: as migrations de uma release levam mais tempo
@@ -44,3 +75,8 @@ services:
     networks: !override [internal, observability]
     ports: !override
       - "${HOST_BRIDGE_IP:-172.17.0.1}:${WEBHOOK_INGRESS_PORT:?WEBHOOK_INGRESS_PORT ausente (prod.vars)}:9200"
+
+# O site não fala com nenhum outro serviço.
+networks:
+  site:
+    driver: bridge

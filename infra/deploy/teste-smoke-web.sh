@@ -20,12 +20,12 @@ EOF
 cat > "$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$CHAMADAS"
-case "$*" in *:9001/*) printf "$CODIGO_WEB" ;; *:9002/*) printf "$CODIGO_TENANT" ;; *) printf 000 ;; esac
+case "$*" in *:9001/*) printf "$CODIGO_WEB" ;; *:9002/*) printf "$CODIGO_TENANT" ;; *:9003/*) printf "${CODIGO_SITE:-200}" ;; *) printf 000 ;; esac
 EOF
 chmod +x "$TMP/bin/"*
 b="$TMP/raiz/prod/releases/v1"
 printf 'HOST_BRIDGE_IP=127.0.0.1\nPOSTGRES_USER=u\nPOSTGRES_DB=d\n' > "$b/.env"
-printf 'WEB_HOST_PORT=9001\nWEB_TENANT_HOST_PORT=9002\n' > "$b/prod.vars"
+printf 'WEB_HOST_PORT=9001\nWEB_TENANT_HOST_PORT=9002\nSITE_HOST_PORT=9003\n' > "$b/prod.vars"
 falhas=0
 caso() { # nome, saída esperada, consulta a 9002? (0/1), serviços, código web, código tenant
   export CHAMADAS="$TMP/chamadas"; : > "$CHAMADAS"
@@ -41,4 +41,6 @@ caso "com web-tenant no ar"          0 1 "postgres web web-tenant" 200 200
 caso "com web-tenant fora do ar"     1 1 "postgres web web-tenant" 200 404
 caso "sem o serviço, não cobra"      0 0 "postgres web" 200 000
 caso "web admin continua obrigatória" 1 0 "postgres web" 404 000
+caso "com o site no ar"             0 0 "postgres web site" 200 000
+CODIGO_SITE=404 caso "com o site fora do ar" 1 0 "postgres web site" 200 000
 exit $falhas

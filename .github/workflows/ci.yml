@@ -475,7 +475,7 @@ jobs:
           for amb in dev prod; do
             b="$RUNNER_TEMP/bundle-$amb"; mkdir -p "$b"
             cp docker/stack/docker-compose.base.yml "docker/stack/$amb.override.yml" "docker/stack/$amb.vars" "$b/"
-            cp -r docker/backup docker/init-scripts "$b/"
+            cp -r docker/backup docker/init-scripts docker/site docker/stack/docker-proxy "$b/"
             grep -vE '^#' "infra/deploy/required-keys.$amb" | sed 's/$/=exemplo/' > "$b/.env"
             for v in SERVER_TAG WEB_TAG WEB_TENANT_TAG IA_ENGINE_TAG IA_ENGINE_JEV_TAG MCP_SERVER_TAG; do
               echo "$v=0.0.0" >> "$b/images.env"
@@ -555,6 +555,10 @@ jobs:
       - name: teste das exceções da auditoria de dependências
         run: bash infra/ci/teste-audita-dependencias.sh
       # O que o alloy grava no Loki (máscaras) e as métricas que os alertas usam.
+      - name: teste do site público (só recursos locais, botões desligados)
+        run: bash infra/ci/teste-site.sh
+      - name: teste do proxy do Docker usado pelo watchdog
+        run: sh infra/deploy/teste-docker-proxy.sh
       - name: teste da coleta do host (máscaras, rótulos e métricas)
         run: sh infra/deploy/teste-alloy.sh
       # O deploy de infra é a única hora em que o Grafana lê as regras: um erro
