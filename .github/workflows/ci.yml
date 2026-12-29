@@ -539,7 +539,7 @@ jobs:
       # versão é decisão explícita. Os `cp -r` de deploy-infra.sh e bundle.sh já
       # viraram `cp -R` (fix/shellcheck-infra), então a troca não reprova mais por isso.
       - name: shellcheck (infra/deploy)
-        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh infra/ci/*.sh docker/backup/enviar_remoto.sh
+        run: docker run --rm -v "$PWD":/mnt -w /mnt koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d -x -P SCRIPTDIR infra/deploy/*.sh infra/ci/*.sh infra/ci/carga/*.sh docker/backup/enviar_remoto.sh
       # Cópia dos dumps para fora da VM: desligada por padrão, sem segredo no log,
       # argumentos do rclone (rclone falso, sem rede).
       - name: teste do envio remoto do backup

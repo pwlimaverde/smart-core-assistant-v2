@@ -1,0 +1,88 @@
+name: Rajada e queda
+
+# Ensaio sob demanda, nunca no servidor: 200 chamadas simultâneas, conexões
+# esgotadas e queda do Redis e do banco. Aceite: 100% respondem ou devolvem erro
+# repetível em até 4 s, e nada confirmado se perde. Roteiro: infra/ci/carga/ensaio.sh.
+# O `push` em `ci/carga-*` existe porque o dispatch só enxerga workflow da `main`.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/carga-*']
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: carga-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  carga:
+    name: Rajada, saturação e queda
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      PG: carga-pg
+      RD: carga-redis
+    steps:
+      - uses: actions/checkout@v7
+      # Mesma versão de server/rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          save-if: false
+      - name: Instala protoc e flatc
+        run: |
+          for tentativa in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq protobuf-compiler && break
+            sleep $((tentativa * 20))
+          done
+          wget -q -O /tmp/flatc.zip https://github.com/google/flatbuffers/releases/download/v25.12.19-2026-02-06-03fffb2/Linux.flatc.binary.g%2B%2B-13.zip
+          sudo unzip -q -o /tmp/flatc.zip -d /usr/local/bin && sudo chmod +x /usr/local/bin/flatc
+          protoc --version && flatc --version
+      - name: Compila o serviço e o disparador
+        working-directory: server
+        run: cargo build -p data_postgres --bins --examples
+      - name: Sobe Postgres e Redis descartáveis
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker run -d --name "$PG" -p 5434:5432 -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=smartcore_v2 ghcr.io/pwlimaverde/pgvector:pg16
+          docker run -d --name "$RD" -p 6380:6379 ghcr.io/pwlimaverde/redis:7
+          for _ in $(seq 60); do
+            docker exec "$PG" psql -h localhost -U postgres -d smartcore_v2 -c 'select 1' >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec -i "$PG" psql -v ON_ERROR_STOP=1 -U postgres -d smartcore_v2 <<'SQL'
+          CREATE ROLE smartcore_app_rt LOGIN PASSWORD 'smartcore_app_rt' NOBYPASSRLS;
+          CREATE ROLE smartcore_app LOGIN PASSWORD 'smartcore_app' NOBYPASSRLS;
+          GRANT USAGE ON SCHEMA public TO smartcore_app_rt;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO smartcore_app_rt;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO smartcore_app_rt;
+          SQL
+      - name: Ensaio
+        env:
+          BIN: server/target/debug
+          DATABASE_URL: postgres://smartcore_app_rt:smartcore_app_rt@localhost:5434/smartcore_v2
+          DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5434/smartcore_v2
+          REDIS_URL: redis://localhost:6380
+          REDIS_BUS_URL: redis://localhost:6380
+          SMARTCORE_DATA_POSTGRES_ENDPOINT: tcp://127.0.0.1:27001
+          # Valor de teste fixo, o mesmo do ci.yml; não é segredo.
+          ENCRYPTION_KEY: MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=
+        run: bash infra/ci/carga/ensaio.sh
+      - name: Log do serviço
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/servico.log"
