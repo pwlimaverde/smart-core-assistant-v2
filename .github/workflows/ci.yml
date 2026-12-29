@@ -567,6 +567,11 @@ jobs:
         run: bash infra/deploy/teste-deploy-migracao.sh
       - name: teste do portão de origem das tags
         run: bash infra/deploy/teste-gate-origem.sh
+      # Telefone, valor, link, token e QR nunca são passados ao log (Rust e Python).
+      - name: logs sem dado pessoal nem segredo
+        run: |
+          python3 infra/ci/logs-sem-dado-pessoal.py --teste
+          python3 infra/ci/logs-sem-dado-pessoal.py
       # Versão fixa pelo mesmo motivo do shellcheck: `latest` muda sozinha e uma
       # regra nova quebraria a CI sem mudança nos workflows. 1.7.12 = `latest`
       # em 06/12/2026 (mesmo digest).

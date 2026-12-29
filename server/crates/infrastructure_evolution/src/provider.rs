@@ -280,7 +280,11 @@ impl InstanceManager for EvolutionProvider {
         Ok(())
     }
 
-    #[tracing::instrument(err, skip(self, instance_token), fields(provider = "evolution", instance_name = %instance_name))]
+    #[tracing::instrument(
+        err,
+        skip(self, instance_token, webhook),
+        fields(provider = "evolution", instance_name = %instance_name)
+    )]
     async fn connect_instance(
         &self,
         instance_name: &str,
