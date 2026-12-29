@@ -58,9 +58,16 @@ class _AvisoConexaoState extends State<AvisoConexao> {
         ConexaoIdParameters(id: c.id),
       );
       final real = estado is Success<EstadoPareamento, ConexoesError>
-          ? c.comEstado(estado.value.estado)
+          ? c.comEstado(
+              estado.value.estado,
+              recuperacao: estado.value.recuperacao,
+            )
           : c;
-      if (real.situacao != SituacaoConexao.conectada) fora.add(real);
+      // Religando sozinha não é tarefa de ninguém: o aviso pede uma ação.
+      if (real.situacao != SituacaoConexao.conectada &&
+          real.situacao != SituacaoConexao.religando) {
+        fora.add(real);
+      }
     }
 
     if (!mounted) return;

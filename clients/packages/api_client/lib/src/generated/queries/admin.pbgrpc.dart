@@ -1052,6 +1052,14 @@ class AdminServiceClient extends $grpc.Client {
         options: options);
   }
 
+  $grpc.ResponseFuture<$0.SimpleOkResponse> renameMyWhatsappInstance(
+    $0.RenameMyWhatsappInstanceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$renameMyWhatsappInstance, request,
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.DetalheDaConexaoResponse> detalheDaConexao(
     $0.DetalheDaConexaoRequest request, {
     $grpc.CallOptions? options,
@@ -2215,6 +2223,11 @@ class AdminServiceClient extends $grpc.Client {
           $0.DefinirDepartamentoDaConexaoRequest, $0.SimpleOkResponse>(
       '/smartcore.contracts.queries.AdminService/DefinirDepartamentoDaConexao',
       ($0.DefinirDepartamentoDaConexaoRequest value) => value.writeToBuffer(),
+      $0.SimpleOkResponse.fromBuffer);
+  static final _$renameMyWhatsappInstance = $grpc.ClientMethod<
+          $0.RenameMyWhatsappInstanceRequest, $0.SimpleOkResponse>(
+      '/smartcore.contracts.queries.AdminService/RenameMyWhatsappInstance',
+      ($0.RenameMyWhatsappInstanceRequest value) => value.writeToBuffer(),
       $0.SimpleOkResponse.fromBuffer);
   static final _$detalheDaConexao = $grpc.ClientMethod<
           $0.DetalheDaConexaoRequest, $0.DetalheDaConexaoResponse>(
@@ -3667,6 +3680,15 @@ abstract class AdminServiceBase extends $grpc.Service {
         false,
         ($core.List<$core.int> value) =>
             $0.DefinirDepartamentoDaConexaoRequest.fromBuffer(value),
+        ($0.SimpleOkResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RenameMyWhatsappInstanceRequest,
+            $0.SimpleOkResponse>(
+        'RenameMyWhatsappInstance',
+        renameMyWhatsappInstance_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.RenameMyWhatsappInstanceRequest.fromBuffer(value),
         ($0.SimpleOkResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.DetalheDaConexaoRequest,
             $0.DetalheDaConexaoResponse>(
@@ -5368,6 +5390,15 @@ abstract class AdminServiceBase extends $grpc.Service {
 
   $async.Future<$0.SimpleOkResponse> definirDepartamentoDaConexao(
       $grpc.ServiceCall call, $0.DefinirDepartamentoDaConexaoRequest request);
+
+  $async.Future<$0.SimpleOkResponse> renameMyWhatsappInstance_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RenameMyWhatsappInstanceRequest> $request) async {
+    return renameMyWhatsappInstance($call, await $request);
+  }
+
+  $async.Future<$0.SimpleOkResponse> renameMyWhatsappInstance(
+      $grpc.ServiceCall call, $0.RenameMyWhatsappInstanceRequest request);
 
   $async.Future<$0.DetalheDaConexaoResponse> detalheDaConexao_Pre(
       $grpc.ServiceCall $call,

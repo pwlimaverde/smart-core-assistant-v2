@@ -14,6 +14,7 @@ from datetime import datetime
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from loguru import logger
 from py_return_success_or_error import DataSource
@@ -25,9 +26,11 @@ from ia_engine.features.responder.domain.parameters import (
     CampoPendente,
     ResponderParameters,
 )
+from ia_engine.llm.consumo import registrar_embedding
 from ia_engine.llm.errors import LlmOutputInesperadoException
 from ia_engine.llm.falha_provedor import contando_falhas, status_http
 from ia_engine.shared.history import to_lc_messages
+from ia_engine.shared.mascara import mascarar
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
@@ -52,9 +55,11 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         llm = self._chat_model_factory(parameters.llm)
 
         system_prompt = _build_system_prompt(parameters)
+        # Mensagem pronta, e não template: chaves no texto da empresa (JSON de
+        # exemplo, trecho da base) não são variáveis.
         prompt = ChatPromptTemplate.from_messages(
             [
-                ("system", system_prompt),
+                SystemMessage(system_prompt),
                 MessagesPlaceholder(variable_name="chat_history"),
                 ("user", "{input}"),
             ]
@@ -93,18 +98,22 @@ class ResponderDataSource(DataSource[ResponderData, ResponderParameters]):
         """Vetores da pergunta, da resposta e do treinamento (se houver).
 
         Melhor esforço: eles só medem uma resposta que já está pronta, e perder
-        a medida não justifica deixar o cliente sem resposta.
+        a medida não justifica deixar o cliente sem resposta. Os textos do cliente
+        vão sem telefone nem documento.
         """
         treinamento = parameters.dados_treinamento
         try:
             embeddings = self._embeddings_factory(parameters.embeddings_provider)
             training_vec: list[float] | None = None
+            textos = [mascarar(parameters.mensagem).texto, mascarar(resposta).texto]
             with contando_falhas(parameters.embeddings_provider.provider):
                 async with asyncio.timeout(_PRAZO_DOS_VETORES_S):
-                    message_vec = await embeddings.aembed_query(parameters.mensagem)
-                    response_vec = await embeddings.aembed_query(resposta)
+                    message_vec = await embeddings.aembed_query(textos[0])
+                    response_vec = await embeddings.aembed_query(textos[1])
                     if treinamento and treinamento.strip():
                         training_vec = await embeddings.aembed_query(treinamento)
+                        textos.append(treinamento)
+            registrar_embedding(parameters.embeddings_provider, textos)
         except Exception as exc:  # noqa: BLE001 — a resposta vale sem o score
             # Só o tipo e o status: a mensagem do provedor pode citar a conversa.
             logger.warning(

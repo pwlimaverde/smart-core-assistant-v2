@@ -23,12 +23,12 @@ from ia_engine.features.sugerir_escrita import (
     SugerirEscritaUsecase,
     Sugestao,
 )
-from ia_engine.features.sugerir_escrita.domain.mascara import (
+from ia_engine.features.sugerir_escrita.domain.models import TextoSugerido
+from ia_engine.features.sugerir_escrita.domain.usecases import conferir
+from ia_engine.shared.mascara import (
     invariantes,
     mascarar,
 )
-from ia_engine.features.sugerir_escrita.domain.models import TextoSugerido
-from ia_engine.features.sugerir_escrita.domain.usecases import conferir
 
 SPEC = LlmProviderSpec(
     provider="google_genai", model="gemini-2.5-flash-lite", api_key="goog-fake"

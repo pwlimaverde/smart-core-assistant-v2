@@ -99,7 +99,7 @@ from ia_engine.llm.embeddings_factory import build_embeddings
 from ia_engine.llm.provider_factory import build_chat_model
 from ia_engine.prazos import PRAZO_DO_RESPONDER_S, com_prazo
 from ia_engine.shared.history import ChatTurnTuple
-from ia_engine.telemetry import anotar_span, observar_rpc, registrar_tokens
+from ia_engine.telemetry import anotar_span, observar_rpc
 
 ChatModelFactory = Callable[[LlmProviderSpec], BaseChatModel]
 EmbeddingsFactory = Callable[[LlmProviderSpec], Embeddings]
@@ -464,12 +464,6 @@ class IaEngineServicer(pbg.IaEngineServiceServicer):
         )
         match result:
             case Success(sugestao):
-                registrar_tokens(
-                    "SugerirEscrita",
-                    spec.model,
-                    sugestao.tokens_entrada,
-                    sugestao.tokens_saida,
-                )
                 anotar_span(resultado=sugestao.resultado)
                 return pb.SugerirEscritaIaResponse(
                     sugestao=sugestao.texto,

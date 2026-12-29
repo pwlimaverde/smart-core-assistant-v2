@@ -307,6 +307,13 @@ final class TenantModule extends AppModule {
         ),
       ),
     );
+    i.lazySingleton<RenomearConexaoUsecase>(
+      () => RenomearConexaoUsecase(
+        repository: RenomearConexaoRepository(
+          datasource: RenomearConexaoDatasource(client: _adminClient()),
+        ),
+      ),
+    );
     i.lazySingleton<DetalheDaConexaoUsecase>(
       () => DetalheDaConexaoUsecase(
         repository: DetalheDaConexaoRepository(

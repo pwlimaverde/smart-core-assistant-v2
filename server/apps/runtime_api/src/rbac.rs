@@ -76,6 +76,7 @@ pub const MAPA: &[(&str, &[&str])] = &[
     ("GetWhatsappProfilePicture", &["atendimentos:read"]),
     ("ListDepartamentosDasConexoes", &["operacional:read"]),
     ("DefinirDepartamentoDaConexao", &["operacional:admin"]),
+    ("RenameWhatsappInstance", &["operacional:admin"]),
     // P7 — os números ignorados. Ler é `operacional:read` porque a lista explica
     // por que uma conversa nunca aparece; mexer nela é do administrador, já que
     // ignorar um número cala o atendimento daquela pessoa para todo mundo.
