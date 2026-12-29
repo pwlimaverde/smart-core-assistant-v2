@@ -28,8 +28,22 @@ impl TonicIaEngineClient {
     }
 }
 
+/// Trailer em que o `ia_engine` diz o motivo quando o código gRPC não basta.
+const TRAILER_MOTIVO: &str = "ia-motivo";
+
 fn mapear_status(status: tonic::Status) -> IaEngineError {
     use tonic::Code;
+    let motivo = status
+        .metadata()
+        .get(TRAILER_MOTIVO)
+        .and_then(|v| v.to_str().ok());
+    match motivo {
+        Some("sem_credito") => return IaEngineError::SemCredito(status.message().to_string()),
+        Some("credencial") => return IaEngineError::Credencial(status.message().to_string()),
+        Some("download") => return IaEngineError::MidiaIndisponivel(status.message().to_string()),
+        Some("sem_fala") => return IaEngineError::SemFala(status.message().to_string()),
+        _ => {}
+    }
     match status.code() {
         Code::DeadlineExceeded => IaEngineError::Timeout,
         Code::Unavailable | Code::ResourceExhausted => {
@@ -476,6 +490,30 @@ mod tests {
             outro => panic!("esperava Invalid, veio {outro:?}"),
         }
         assert!(!mapear_status(tonic::Status::new(Code::InvalidArgument, "x")).retentavel());
+    }
+
+    /// O trailer decide antes do código: `FAILED_PRECONDITION` é usado tanto
+    /// para falta de crédito quanto para download, e só um deles se resolve
+    /// sozinho.
+    #[test]
+    fn mapear_status_usa_o_motivo_do_trailer() {
+        for (motivo, esperado) in [
+            ("sem_credito", "sem_credito"),
+            ("credencial", "credencial"),
+            ("download", "midia_indisponivel"),
+            ("sem_fala", "sem_fala"),
+            ("novo_que_nao_conhecemos", "interno"),
+        ] {
+            let mut metadata = tonic::metadata::MetadataMap::new();
+            metadata.insert(TRAILER_MOTIVO, motivo.parse().unwrap());
+            let err = mapear_status(tonic::Status::with_metadata(
+                Code::FailedPrecondition,
+                "detalhe",
+                metadata,
+            ));
+            assert_eq!(err.motivo(), esperado);
+            assert!(!err.retentavel(), "{motivo} não se repete na hora");
+        }
     }
 
     #[test]

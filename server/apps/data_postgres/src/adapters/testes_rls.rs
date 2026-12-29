@@ -267,7 +267,13 @@ async fn telas_do_superusuario_enxergam_todos_os_tenants() {
     );
 
     let (_, total) = store
-        .query_audit_log(None, Some(chave.clone()), 10, 0)
+        .query_audit_log(
+            infrastructure_postgres::auditoria::audit_log::FiltroAuditoria {
+                evento: chave.clone(),
+                limit: 10,
+                ..Default::default()
+            },
+        )
         .await
         .expect("auditoria");
     assert_eq!(total, 1);

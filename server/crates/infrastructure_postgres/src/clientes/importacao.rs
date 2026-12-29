@@ -248,6 +248,8 @@ pub async fn aplicar_itens(
         .execute(&mut **tx)
         .await?;
 
+    let limpos = sem_lids_conhecidos(tx, ctx, itens).await?;
+    let itens = limpos.as_ref().map_or(itens, |(i, _)| i.as_slice());
     let base = carregar_base(tx, ctx, itens).await?;
     let mut plano = classificar(
         itens,
@@ -258,6 +260,10 @@ pub async fn aplicar_itens(
         },
     );
     plano.contagens.somar_da_fonte(&pedido.contagens_da_fonte);
+    if let Some((_, tirados)) = &limpos {
+        plano.contagens.sem_telefone += tirados.sem_telefone;
+        plano.contagens.numeros_ignorados += tirados.numeros_ignorados;
+    }
     let span = tracing::Span::current();
     span.record("novos", plano.contagens.novos);
     span.record("nomes_a_atualizar", plano.contagens.nomes_a_atualizar);
@@ -489,6 +495,53 @@ pub async fn aplicar_itens(
         renomeados,
         numeros,
     })
+}
+
+/// Os itens sem os "números" que são o LID de alguém já conhecido: a planilha
+/// trouxe o identificador do WhatsApp na coluna do telefone. Gravá-lo criaria um
+/// segundo contato da mesma pessoa. O número que um contato já tem fica. `None`
+/// = nada a tirar. O item que perde todos os números conta como sem telefone.
+async fn sem_lids_conhecidos(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    itens: &[ItemDeAgenda],
+) -> Result<Option<(Vec<ItemDeAgenda>, Contagens)>, DbError> {
+    let numeros: Vec<&str> = itens
+        .iter()
+        .flat_map(|i| &i.numeros)
+        .map(|n| n.telefone.as_str())
+        .collect();
+    let lids: HashSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT w.lid::text FROM whatsapp_contact w
+          WHERE w.tenant_id = $1 AND w.lid = ANY($2::text[])
+            AND w.jid <> w.lid AND w.jid ~ '^[0-9]{8,15}$'
+            AND NOT EXISTS (SELECT 1 FROM oraculo_contato_telefone t
+                             WHERE t.tenant_id = $1 AND t.telefone = w.lid
+                               AND t.excluido_em IS NULL)",
+    )
+    .bind(ctx.tenant_id)
+    .bind(&numeros)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    if lids.is_empty() {
+        return Ok(None);
+    }
+    let mut tirados = Contagens::default();
+    let mut limpos = Vec::with_capacity(itens.len());
+    for item in itens {
+        let mut item = item.clone();
+        let antes = item.numeros.len();
+        item.numeros.retain(|n| !lids.contains(&n.telefone));
+        if antes > 0 && item.numeros.is_empty() {
+            tirados.sem_telefone += 1;
+            continue;
+        }
+        tirados.numeros_ignorados += (antes - item.numeros.len()) as i64;
+        limpos.push(item);
+    }
+    Ok(Some((limpos, tirados)))
 }
 
 /// Lê o que o banco tem para todas as formas dos números do lote.

@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use sqlx::PgPool;
 
 use infrastructure_postgres::atendimentos::atendimentos::{
-    status_do_tipo_etapa, status_e_fim_de_linha, tipo_etapa_do_status, Atendimento,
-    AtendimentoRepository, ConversaDaMensagem, PostgresAtendimentoRepository,
+    listar_do_quadro, status_do_tipo_etapa, status_e_fim_de_linha, tipo_etapa_do_status,
+    Atendimento, AtendimentoRepository, ConversaDaMensagem, PostgresAtendimentoRepository,
 };
 use infrastructure_postgres::atendimentos::campos::{
     CampoPersonalizadoRepository, PostgresCampoPersonalizadoRepository,
@@ -23,6 +23,9 @@ use infrastructure_postgres::atendimentos::mensagens::{
 };
 use infrastructure_postgres::atendimentos::movimentos::{
     MovimentoFluxoRepository, PostgresMovimentoFluxoRepository,
+};
+use infrastructure_postgres::atendimentos::reanalise_midia::{
+    self, MidiaSemAnalise, ResultadoReanalise,
 };
 use infrastructure_postgres::idempotencia;
 use infrastructure_postgres::operacional::atendentes::{
@@ -574,35 +577,12 @@ impl AtendimentoStore for PgAtendimentoStore {
         filtro: infrastructure_postgres::atendimentos::atendimentos::FiltroDoQuadro,
         limit: i64,
     ) -> Result<Vec<Atendimento>, DbError> {
-        let repo = PostgresAtendimentoRepository;
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         let status = status.to_string();
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
-            // Status vazio = o quadro inteiro (tudo que não foi arquivado).
-            let atendimentos = if status.trim().is_empty() {
-                let todos =
-                    infrastructure_postgres::atendimentos::atendimentos::listar_ativos_do_tenant(
-                        &mut tx,
-                        &ctx,
-                        departamento_id,
-                        &filtro,
-                        limit,
-                    )
-                    .await?;
-                // O mesmo recorte por fluxo do `listar_por_status`: quem não
-                // enxerga o fluxo não vê o cartão.
-                todos
-                    .into_iter()
-                    .filter(|a| match a.fluxo_atendimento_id {
-                        Some(fluxo_id) => ctx.has_flow_permission(fluxo_id),
-                        None => true,
-                    })
-                    .collect()
-            } else {
-                repo.listar_por_status(&mut tx, &ctx, &status, departamento_id, limit)
-                    .await?
-            };
+            let atendimentos =
+                listar_do_quadro(&mut tx, &ctx, &status, departamento_id, &filtro, limit).await?;
             Ok((atendimentos, tx))
         })
         .await
@@ -1787,6 +1767,44 @@ impl AtendimentoStore for PgAtendimentoStore {
             repo.marcar_midia_purgada(&mut tx, &ctx, mensagem_id)
                 .await?;
             Ok(((), tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(limite = limite))]
+    async fn reservar_midias_sem_analise(
+        &self,
+        ctx: &RequestContext,
+        limite: i64,
+        tipos: Vec<String>,
+        idade_max_dias: i32,
+    ) -> Result<Vec<MidiaSemAnalise>, DbError> {
+        if self.admin_pool.is_none() {
+            tracing::warn!(
+                "reservar_midias_sem_analise sem DATABASE_ADMIN_URL: a RLS bloqueará a \
+                 varredura cross-tenant e a lista virá vazia"
+            );
+        }
+        let pool = self.admin_pool.as_ref().unwrap_or(&self.pool);
+        let mut tx = pool.begin().await?;
+        let midias =
+            reanalise_midia::reservar(&mut tx, ctx, limite, &tipos, idade_max_dias).await?;
+        tx.commit().await?;
+        Ok(midias)
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, mensagem_id = mensagem_id))]
+    async fn registrar_reanalise_midia(
+        &self,
+        ctx: &RequestContext,
+        mensagem_id: i32,
+        resultado: ResultadoReanalise,
+    ) -> Result<Option<String>, DbError> {
+        let ctx = ctx.clone();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let estado = reanalise_midia::registrar(&mut tx, &ctx, mensagem_id, &resultado).await?;
+            Ok((estado, tx))
         })
         .await
     }

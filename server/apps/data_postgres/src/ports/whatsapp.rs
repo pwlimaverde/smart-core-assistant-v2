@@ -143,6 +143,14 @@ pub trait WhatsappStore: Send + Sync {
         departamento_id: Option<i32>,
     ) -> Result<bool, DbError>;
 
+    /// Troca o nome que a equipe vê; o do provedor fica.
+    async fn renomear_conexao(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        nome: &str,
+    ) -> Result<infrastructure_postgres::integracoes::conexoes::Renomeacao, DbError>;
+
     /// P7 — o detalhe da conexão, com o departamento e os contadores.
     async fn detalhe_da_conexao(
         &self,
@@ -154,7 +162,7 @@ pub trait WhatsappStore: Send + Sync {
     async fn departamentos_das_conexoes(
         &self,
         ctx: &RequestContext,
-    ) -> Result<Vec<(i32, Option<i32>, String)>, DbError>;
+    ) -> Result<Vec<infrastructure_postgres::integracoes::conexoes::ConexaoComDepartamento>, DbError>;
 
     /// Liga o contato à conexão por onde ele escreveu. É o que o envio do
     /// atendente usa para saber por qual WhatsApp responder. O `lid`, quando

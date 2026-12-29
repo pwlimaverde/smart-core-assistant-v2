@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from py_return_success_or_error import ErrorGeneric
 
-from ia_engine.domain.errors import ProviderConfigError, ProviderIndisponivelError
+from ia_engine.domain.errors import (
+    ProviderConfigError,
+    ProviderIndisponivelError,
+    ProviderSemCreditoError,
+)
 
 type SugerirEscritaError = (
-    ProviderConfigError | ProviderIndisponivelError | ErrorGeneric
+    ProviderConfigError
+    | ProviderIndisponivelError
+    | ProviderSemCreditoError
+    | ErrorGeneric
 )

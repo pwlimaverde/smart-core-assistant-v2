@@ -28,6 +28,7 @@ final class ConexoesRoute extends GetItModule {
         desconectar: inject<DesconectarConexaoUsecase>(),
         definirDepartamento: inject<DefinirDepartamentoDaConexaoUsecase>(),
         detalhe: inject<DetalheDaConexaoUsecase>(),
+        renomear: inject<RenomearConexaoUsecase>(),
       ),
     );
     // Tela de Integrações: abre por cima desta rota (catálogo de provedores e

@@ -292,7 +292,9 @@ impl WhatsappStore for PgWhatsappStore {
         lid: Option<String>,
         instance_id: Option<i32>,
     ) -> Result<bool, DbError> {
-        use infrastructure_postgres::clientes::contato_numeros::telefone_do_lid;
+        use infrastructure_postgres::clientes::contato_numeros::{
+            telefone_do_lid, telefone_por_tras,
+        };
         use infrastructure_postgres::integracoes::whatsapp::registrar_lid;
         let repo = PostgresWhiteListRepository;
         let ctx = ctx.clone();
@@ -302,7 +304,9 @@ impl WhatsappStore for PgWhatsappStore {
             // o telefone já conhecido do LID.
             let conhecido = match (&telefone, &lid) {
                 (None, Some(l)) => telefone_do_lid(&mut tx, &ctx, l).await?,
-                _ => None,
+                // O LID pode vir sem a marca, no lugar do telefone.
+                (Some(t), _) => telefone_por_tras(&mut tx, &ctx, t).await?,
+                (None, None) => None,
             };
             let mut res = false;
             for numero in [&telefone, &lid, &conhecido].into_iter().flatten() {
@@ -414,6 +418,23 @@ impl WhatsappStore for PgWhatsappStore {
     }
 
     #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, id = id))]
+    async fn renomear_conexao(
+        &self,
+        ctx: &RequestContext,
+        id: i32,
+        nome: &str,
+    ) -> Result<conexoes::Renomeacao, DbError> {
+        let ctx = ctx.clone();
+        let nome = nome.to_string();
+        let tenant_id = ctx.tenant_id;
+        run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
+            let r = conexoes::renomear(&mut tx, &ctx, id, &nome).await?;
+            Ok((r, tx))
+        })
+        .await
+    }
+
+    #[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, id = id))]
     async fn detalhe_da_conexao(
         &self,
         ctx: &RequestContext,
@@ -432,22 +453,12 @@ impl WhatsappStore for PgWhatsappStore {
     async fn departamentos_das_conexoes(
         &self,
         ctx: &RequestContext,
-    ) -> Result<Vec<(i32, Option<i32>, String)>, DbError> {
+    ) -> Result<Vec<conexoes::ConexaoComDepartamento>, DbError> {
         let ctx = ctx.clone();
         let tenant_id = ctx.tenant_id;
         run_in_tenant_transaction(&self.pool, tenant_id, |mut tx| async move {
             let linhas = conexoes::departamentos_das_conexoes(&mut tx, &ctx).await?;
-            let saida = linhas
-                .into_iter()
-                .map(|l| {
-                    (
-                        l.id,
-                        l.departamento_id,
-                        l.departamento_nome.unwrap_or_default(),
-                    )
-                })
-                .collect();
-            Ok((saida, tx))
+            Ok((linhas, tx))
         })
         .await
     }

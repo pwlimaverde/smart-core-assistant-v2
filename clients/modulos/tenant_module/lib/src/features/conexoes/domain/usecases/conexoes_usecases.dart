@@ -165,6 +165,27 @@ final class DefinirDepartamentoDaConexaoUsecase
       _inesperado('definir departamento da conexão', e, s);
 }
 
+/// Troca o nome que a equipe vê na conexão.
+final class RenomearConexaoUsecase
+    extends
+        UsecaseBaseCallData<
+          Unit,
+          Unit,
+          RenomearConexaoParameters,
+          ConexoesError
+        > {
+  const RenomearConexaoUsecase({required super.repository});
+
+  @override
+  ProcessData<Unit, Unit, RenomearConexaoParameters, ConexoesError>
+  get process =>
+      (data, _) => Success(data);
+
+  @override
+  ConexoesError onUnexpected(Object e, StackTrace s) =>
+      _inesperado('renomear conexão', e, s);
+}
+
 /// P7 — o detalhe da conexão.
 final class DetalheDaConexaoUsecase
     extends

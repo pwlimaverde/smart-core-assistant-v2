@@ -512,39 +512,15 @@ impl AtendimentoRepository for PostgresAtendimentoRepository {
         departamento_id: Option<i32>,
         limit: i64,
     ) -> Result<Vec<Atendimento>, DbError> {
-        ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
-        // Excluída (`excluido_em`) não aparece nem pedindo o status dela.
-        let rows = sqlx::query_as::<_, Atendimento>(
-            r#"SELECT id, tenant_id, contato_id, departamento_id, fluxo_atendimento_id,
-                      status, etapa_atual_id, data_inicio, data_fim, data_ultima_mensagem,
-                      assunto, prioridade, atendente_humano_id, contexto_conversa,
-                      historico_status, tags, avaliacao, feedback,
-                      data_primeira_resposta, bot_pode_atender,
-                      sentimento_nota, sentimento_label
-               FROM oraculo_atendimento
-               WHERE tenant_id = $1 AND status = $2 AND excluido_em IS NULL
-                 AND ($3::int IS NULL OR departamento_id = $3)
-               ORDER BY data_inicio DESC
-               LIMIT $4"#,
+        listar_do_quadro(
+            tx,
+            ctx,
+            status,
+            departamento_id,
+            &FiltroDoQuadro::default(),
+            limit,
         )
-        .bind(ctx.tenant_id)
-        .bind(status)
-        .bind(departamento_id)
-        .bind(limit)
-        .fetch_all(&mut **tx)
-        .await?;
-
-        // RBAC fino por fluxo (WS-5a): atendimentos já roteados a um fluxo Kanban só
-        // aparecem para quem tem flow_permission (ou bypass kanban:admin/tenant:admin).
-        // Sem fluxo atribuído ainda (pré-roteamento) permanece visível a todos com escopo.
-        let visiveis = rows
-            .into_iter()
-            .filter(|a| match a.fluxo_atendimento_id {
-                Some(fluxo_id) => ctx.has_flow_permission(fluxo_id),
-                None => true,
-            })
-            .collect();
-        Ok(visiveis)
+        .await
     }
 
     #[tracing::instrument(skip_all, fields(atendimento_id = atendimento_id, novo_status = %novo_status))]
@@ -1088,8 +1064,35 @@ pub async fn listar_ativos_do_tenant(
     filtro: &FiltroDoQuadro,
     limit: i64,
 ) -> Result<Vec<Atendimento>, DbError> {
+    listar_do_quadro(tx, ctx, "", departamento_id, filtro, limit).await
+}
+
+/// Os atendimentos do quadro num recorte. `status` vazio = tudo que não foi
+/// arquivado; mais de um status vai separado por vírgula (`fila,pendencia`).
+///
+/// Uma consulta só para os dois caminhos: enquanto havia duas, pedir um status
+/// descartava em silêncio a busca, a prioridade, a etiqueta e o dono.
+///
+/// O recorte por fluxo (RBAC fino, WS-5a) fica no SQL, antes do `LIMIT`: filtrar
+/// depois dele esvaziava o quadro de quem só enxerga um fluxo sempre que as
+/// conversas mais recentes eram de outro. Sem fluxo (antes do roteamento), a
+/// conversa é visível a todos com o escopo.
+#[tracing::instrument(skip_all, fields(tenant_id = %ctx.tenant_id, status = status, limit = limit))]
+pub async fn listar_do_quadro(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &RequestContext,
+    status: &str,
+    departamento_id: Option<i32>,
+    filtro: &FiltroDoQuadro,
+    limit: i64,
+) -> Result<Vec<Atendimento>, DbError> {
     ctx.exigir_qualquer(&["atendimentos:read", "tenant:admin"])?;
     let busca = filtro.busca.trim();
+    let status: Vec<&str> = status
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
     let rows = sqlx::query_as::<_, Atendimento>(
         r#"SELECT a.id, a.tenant_id, a.contato_id, a.departamento_id, a.fluxo_atendimento_id,
                   a.status, a.etapa_atual_id, a.data_inicio, a.data_fim, a.data_ultima_mensagem,
@@ -1100,7 +1103,11 @@ pub async fn listar_ativos_do_tenant(
            FROM oraculo_atendimento a
            LEFT JOIN oraculo_contato c
              ON c.id = a.contato_id AND c.tenant_id = a.tenant_id
-           WHERE a.tenant_id = $1 AND a.status <> 'arquivado' AND a.excluido_em IS NULL
+           WHERE a.tenant_id = $1 AND a.excluido_em IS NULL
+             AND CASE WHEN cardinality($11::text[]) = 0 THEN a.status <> 'arquivado'
+                      ELSE a.status = ANY($11) END
+             AND ($12 OR a.fluxo_atendimento_id IS NULL
+                  OR a.fluxo_atendimento_id = ANY($13))
              AND ($2::int IS NULL OR a.departamento_id = $2)
              AND ($3 = '' OR strpos(lower(COALESCE(c.nome_contato, '')), lower($3)) > 0
                   OR strpos(lower(COALESCE(c.nome_perfil_whatsapp, '')), lower($3)) > 0
@@ -1142,6 +1149,9 @@ pub async fn listar_ativos_do_tenant(
     .bind(limit)
     .bind(filtro.somente_meus)
     .bind(ctx.user_id)
+    .bind(status)
+    .bind(ctx.ve_todos_os_fluxos())
+    .bind(&ctx.flow_permissions)
     .fetch_all(&mut **tx)
     .await?;
     Ok(rows)
@@ -1259,7 +1269,8 @@ pub async fn conversa_da_mensagem(
     let conhecido = if so_lid {
         contato_numeros::telefone_do_lid(tx, ctx, telefone).await?
     } else {
-        None
+        // LID que chegou sem a marca, no lugar do telefone.
+        contato_numeros::telefone_por_tras(tx, ctx, telefone).await?
     };
     let telefone = conhecido.as_deref().unwrap_or(telefone);
     contato_numeros::travar(tx, ctx, telefone).await?;

@@ -373,6 +373,9 @@ impl ContatoRepository for PostgresContatoRepository {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
         // Trava do telefone: só a forma canônica é gravada.
         DbError::exigir_telefone_canonico(telefone)?;
+        // O identificador do WhatsApp de alguém conhecido vale pelo telefone.
+        let por_tras = contato_numeros::telefone_por_tras(tx, ctx, telefone).await?;
+        let telefone = por_tras.as_deref().unwrap_or(telefone);
         // F3 (plano 47): o número pode ser de um contato que já existe, como
         // principal ou não, e em outra forma (com ou sem o nono dígito). A
         // mensagem cai nele, e não num contato novo. Só o principal renomeia.
@@ -435,6 +438,7 @@ impl ContatoRepository for PostgresContatoRepository {
     ) -> Result<Contato, DbError> {
         ctx.exigir_qualquer(&["clientes:write", "tenant:admin"])?;
         DbError::exigir_telefone_canonico(telefone)?;
+        contato_numeros::exigir_que_nao_seja_lid(tx, ctx, telefone).await?;
         // Sem ON CONFLICT: o unique (tenant_id, telefone) vira
         // `DbError::UniqueViolation`, e é essa a resposta certa — quem digitou
         // um número que já existe precisa saber disso, não receber a ficha
@@ -496,6 +500,7 @@ impl ContatoRepository for PostgresContatoRepository {
         // criaria a mesma pessoa em duas linhas; recusa como o unique recusaria.
         if let Some(t) = edicao.telefone.as_deref() {
             DbError::exigir_telefone_canonico(t)?;
+            contato_numeros::exigir_que_nao_seja_lid(tx, ctx, t).await?;
             contato_numeros::travar(tx, ctx, t).await?;
             if contato_numeros::achar(tx, ctx, t, Some(id))
                 .await?

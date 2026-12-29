@@ -28,6 +28,9 @@ class Conexao {
 
   final DateTime criadaEm;
 
+  /// Fora do ar, quem resolve: `automatica`, `celular` ou vazio (não se sabe).
+  final String recuperacao;
+
   const Conexao({
     required this.id,
     required this.nome,
@@ -38,54 +41,58 @@ class Conexao {
     this.respostaBot = true,
     this.departamentoId = 0,
     this.departamentoNome = '',
+    this.recuperacao = '',
   });
 
   /// Mesma conexão com o estado trocado — usado para substituir o valor
   /// guardado no banco pelo que o provedor respondeu agora.
-  Conexao comEstado(String novoEstado) => Conexao(
+  Conexao comEstado(String novoEstado, {String recuperacao = ''}) =>
+      _copia(estado: novoEstado, recuperacao: recuperacao);
+
+  /// Mesma conexão com o nome que a equipe acabou de dar.
+  Conexao comNome(String novoNome) => _copia(nome: novoNome);
+
+  Conexao _copia({
+    String? nome,
+    String? estado,
+    bool? respostaBot,
+    int? departamentoId,
+    String? departamentoNome,
+    String? recuperacao,
+  }) => Conexao(
     id: id,
-    nome: nome,
+    nome: nome ?? this.nome,
     telefone: telefone,
-    estado: novoEstado,
+    estado: estado ?? this.estado,
     ativa: ativa,
     criadaEm: criadaEm,
-    respostaBot: respostaBot,
-    departamentoId: departamentoId,
-    departamentoNome: departamentoNome,
+    respostaBot: respostaBot ?? this.respostaBot,
+    departamentoId: departamentoId ?? this.departamentoId,
+    departamentoNome: departamentoNome ?? this.departamentoNome,
+    recuperacao: recuperacao ?? this.recuperacao,
   );
 
   /// Mesma conexão com o bot ligado/desligado — para a tela refletir o toggle
   /// sem recarregar a lista inteira do servidor.
-  Conexao comRespostaBot(bool valor) => Conexao(
-    id: id,
-    nome: nome,
-    telefone: telefone,
-    estado: estado,
-    ativa: ativa,
-    criadaEm: criadaEm,
-    respostaBot: valor,
-    departamentoId: departamentoId,
-    departamentoNome: departamentoNome,
-  );
+  Conexao comRespostaBot(bool valor) => _copia(respostaBot: valor);
 
   /// P7 — mesma conexão roteando para outro departamento, para a tela refletir
   /// a troca sem reconsultar o provedor conexão por conexão.
-  Conexao comDepartamento(int id, String nome) => Conexao(
-    id: this.id,
-    nome: this.nome,
-    telefone: telefone,
-    estado: estado,
-    ativa: ativa,
-    criadaEm: criadaEm,
-    respostaBot: respostaBot,
-    departamentoId: id,
-    departamentoNome: nome,
-  );
+  Conexao comDepartamento(int id, String nome) =>
+      _copia(departamentoId: id, departamentoNome: nome);
+
+  /// O selo: fora do ar, quem resolve diz mais do que o estado do provedor.
+  SituacaoConexao get situacao => switch ((estado, recuperacao)) {
+    ('connecting' || 'disconnected', 'automatica') => SituacaoConexao.religando,
+    ('connecting' || 'disconnected', 'celular') =>
+      SituacaoConexao.precisaDoCelular,
+    _ => _situacaoDoEstado,
+  };
 
   /// Vocabulário de `whatsapp_instance.connection_state`. `unknown` existe
   /// porque o provedor pode não responder — e não saber é diferente de estar
   /// desconectado: um pede espera, o outro pede ação.
-  SituacaoConexao get situacao => switch (estado) {
+  SituacaoConexao get _situacaoDoEstado => switch (estado) {
     'connected' => SituacaoConexao.conectada,
     'connecting' => SituacaoConexao.conectando,
     'disconnected' => SituacaoConexao.desconectada,
@@ -100,6 +107,14 @@ enum SituacaoConexao {
   // que o sistema estava trabalhando, e a conexão ficava assim indefinidamente
   // enquanto ninguém entendia que a ação era humana.
   conectando('Aguardando QR', 'Leia o QR code com o celular para conectar.'),
+  religando(
+    'Religando sozinho',
+    'A sessão caiu e o sistema está religando. Não precisa fazer nada.',
+  ),
+  precisaDoCelular(
+    'Precisa do celular',
+    'Só volta quando alguém ler um QR code novo com o celular.',
+  ),
   desconectada('Desconectada', 'Não recebe mensagens. Reconecte para voltar.'),
   desconhecida('Sem resposta', 'O provedor não respondeu. Tente atualizar.');
 
@@ -133,11 +148,18 @@ class EstadoPareamento {
   /// "Deseja sincronizar os contatos do celular?".
   final bool agendaPerguntaPendente;
 
+  /// Ver [Conexao.recuperacao].
+  final String recuperacao;
+
   const EstadoPareamento({
     required this.estado,
     required this.qrCode,
     this.agendaPerguntaPendente = false,
+    this.recuperacao = '',
   });
+
+  /// O servidor está religando: não há QR a ler.
+  bool get religando => recuperacao == 'automatica';
 
   bool get conectado => estado == 'connected';
 

@@ -15,7 +15,6 @@ from py_return_success_or_error import (
 )
 
 from ia_engine.features.sugerir_escrita.domain.errors import SugerirEscritaError
-from ia_engine.features.sugerir_escrita.domain.mascara import invariantes
 from ia_engine.features.sugerir_escrita.domain.models import (
     RespostaDoLlm,
     Sugestao,
@@ -23,6 +22,7 @@ from ia_engine.features.sugerir_escrita.domain.models import (
 from ia_engine.features.sugerir_escrita.domain.parameters import (
     SugerirEscritaParameters,
 )
+from ia_engine.shared.mascara import invariantes
 
 # Texto curto muda muito em proporção ("blz" vira "Beleza."): a folga em
 # caracteres evita descartar uma correção boa.

@@ -8,7 +8,7 @@ from functools import cached_property
 from py_return_success_or_error import Parameters
 
 from ia_engine.domain.models import LlmProviderSpec
-from ia_engine.features.sugerir_escrita.domain.mascara import (
+from ia_engine.shared.mascara import (
     TextoMascarado,
     mascarar,
 )
