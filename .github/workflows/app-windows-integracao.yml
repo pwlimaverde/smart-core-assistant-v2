@@ -55,23 +55,10 @@ jobs:
       # Motor local e Velopack são crates compilados no build do Windows.
       - uses: dtolnay/rust-toolchain@stable
 
-      # O sublinhado usa o corretor do Windows, e a imagem só traz o inglês. O
-      # pacote pt-BR leva uns 12 min para baixar: vai em segundo plano enquanto
-      # o app compila.
-      - name: Começa a instalar o dicionário pt-BR do Windows
-        run: |
-          @'
-          $nome = 'Language.Basic~~~pt-BR~0.0.1.0'
-          for ($i = 1; $i -le 3; $i++) {
-            try { Add-WindowsCapability -Online -Name $nome -ErrorAction Stop | Out-Null; break }
-            catch { "tentativa ${i}: $_"; Start-Sleep -Seconds 15 }
-          }
-          "$nome $((Get-WindowsCapability -Online -Name $nome).State)"
-          'fim'
-          '@ | Set-Content "$env:RUNNER_TEMP\dicionario.ps1"
-          Start-Process powershell -WindowStyle Hidden `
-            -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$env:RUNNER_TEMP\dicionario.ps1" `
-            -RedirectStandardOutput "$env:RUNNER_TEMP\dicionario.log"
+      # O sublinhado usa o corretor do Windows; a imagem só traz o inglês.
+      - name: Instala o dicionário pt-BR do Windows
+        shell: powershell
+        run: Add-WindowsCapability -Online -Name 'Language.Basic~~~pt-BR~0.0.1.0' | Out-Null
 
       # A tela do runner é 1024x768, menor que a janela do app (1280x720).
       - name: Aumenta a resolução da tela
@@ -81,42 +68,6 @@ jobs:
       - name: flutter pub get (workspace)
         working-directory: clients
         run: flutter pub get
-
-      - name: Compila o app de teste
-        working-directory: clients/apps/smart-core-tenant
-        env:
-          CARGOKIT_TEMP_DIR: ${{ runner.temp }}\ck
-        run: flutter build windows --debug --target integration_test/app_test.dart
-
-      # A prova é o próprio corretor responder pelo pt-BR, como o app pergunta.
-      - name: Espera o dicionário pt-BR
-        shell: powershell
-        run: |
-          $log = "$env:RUNNER_TEMP\dicionario.log"
-          $limite = (Get-Date).AddMinutes(25)
-          while (-not (Select-String -Path $log -Pattern '^fim' -Quiet) -and (Get-Date) -lt $limite) { Start-Sleep -Seconds 5 }
-          Get-Content $log
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          [ComImport, Guid("8E018A9D-2415-4677-BF08-794EA61F94BB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-          public interface IFabrica {
-            [return: MarshalAs(UnmanagedType.Interface)] object Idiomas();
-            [return: MarshalAs(UnmanagedType.Bool)] bool Suporta([MarshalAs(UnmanagedType.LPWStr)] string idioma);
-          }
-          public static class Corretor {
-            public static bool Suporta(string idioma) {
-              var tipo = Type.GetTypeFromCLSID(new Guid("7AB36653-1796-484B-BDFA-E74F1DB7C1DC"));
-              return ((IFabrica)Activator.CreateInstance(tipo)).Suporta(idioma);
-            }
-          }
-          '@
-          Write-Host "corretor: en-US=$([Corretor]::Suporta('en-US')) pt-BR=$([Corretor]::Suporta('pt-BR'))"
-          if (-not [Corretor]::Suporta('pt-BR')) {
-            Get-ChildItem C:\Windows\Globalization -Recurse -Filter '*pt*' -ErrorAction SilentlyContinue | Select-Object -First 20 -ExpandProperty FullName
-            Get-ChildItem C:\Windows\System32 -Filter 'MsSp*' | Select-Object -ExpandProperty Name
-            Write-Error 'o corretor do Windows não responde por pt-BR'; exit 1
-          }
 
       - name: Cenários de integração
         id: cenarios

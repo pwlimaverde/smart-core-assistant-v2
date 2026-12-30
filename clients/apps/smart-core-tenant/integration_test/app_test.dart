@@ -11,7 +11,9 @@ import 'dart:io';
 import 'package:dependencies_module/dependencies_module.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart'; // ignore: implementation_imports
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -214,6 +216,10 @@ void main() {
     await escrever(tester, mensagem, texto);
     final editavel = tester.state<EditableTextState>(
       find.descendant(of: mensagem, matching: find.byType(EditableText)),
+    );
+    debugPrint(
+      'DIAG canal=${await const MethodChannel('smartcore/ortografia').invokeMethod<Object?>('verificar', texto)} '
+      'ligado=${editavel.spellCheckEnabled} plataforma=$defaultTargetPlatform',
     );
     await esperarAte(
       tester,
