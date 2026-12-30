@@ -55,10 +55,35 @@ jobs:
       # Motor local e Velopack são crates compilados no build do Windows.
       - uses: dtolnay/rust-toolchain@stable
 
-      # O sublinhado usa o corretor do Windows; a imagem só traz o inglês.
+      # O sublinhado usa o corretor do Windows; a imagem só traz o inglês. O
+      # pacote pt-BR leva uns 15 min para instalar, então os três arquivos do
+      # dicionário ficam em cache; sem cache, instala e guarda.
+      - name: Dicionário pt-BR em cache
+        id: dicionario
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}\dicionario
+          key: dicionario-pt-br-v1
+
       - name: Instala o dicionário pt-BR do Windows
         shell: powershell
-        run: Add-WindowsCapability -Online -Name 'Language.Basic~~~pt-BR~0.0.1.0' | Out-Null
+        env:
+          EM_CACHE: ${{ steps.dicionario.outputs.cache-hit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sistema = 'C:\Windows\Globalization\ELS\SpellDictionaries'
+          $guarda = "$env:RUNNER_TEMP\dicionario"
+          if ($env:EM_CACHE -eq 'true') {
+            # A pasta é do TrustedInstaller; S-1-5-32-544 são os administradores.
+            takeown /F $sistema /A | Out-Null
+            icacls $sistema /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+            Copy-Item "$guarda\MsSp7pt-BR.*" $sistema
+          } else {
+            Add-WindowsCapability -Online -Name 'Language.Basic~~~pt-BR~0.0.1.0' | Out-Null
+            New-Item -ItemType Directory -Force $guarda | Out-Null
+            Copy-Item "$sistema\MsSp7pt-BR.*" $guarda
+          }
+          Get-Item "$sistema\MsSp7pt-BR.lex" | Out-String | Write-Host
 
       # A tela do runner é 1024x768, menor que a janela do app (1280x720).
       - name: Aumenta a resolução da tela

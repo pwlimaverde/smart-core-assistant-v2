@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:domain_models/domain_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,10 @@ final class _TesteIndisponivel extends _TesteError with NetworkFailure {
 final class _TestController extends BaseController<String> {
   Future<void> load(ReturnSuccessOrError<String, _TesteError> result) =>
       execute(() async => result);
+
+  Future<void> loadLento(
+    Future<ReturnSuccessOrError<String, _TesteError>> resposta,
+  ) => execute(() => resposta);
 
   /// Prova que o genérico é por chamada: o mesmo controller executa uma tarefa
   /// cujo erro vem de outro conjunto fechado.
@@ -87,5 +93,17 @@ void main() {
       expect: () => <ViewState<String>>[],
       verify: (c) => expect(c.state, isA<InitialState<String>>()),
     );
+
+    test('descarta o resultado que chega depois de a tela fechar', () async {
+      final resposta = Completer<ReturnSuccessOrError<String, _TesteError>>();
+      final controller = _TestController();
+      final carga = controller.loadLento(resposta.future);
+      await controller.close();
+      resposta.complete(const Success('tarde demais'));
+      await expectLater(carga, completes);
+      expect(controller.state, isA<LoadingState<String>>());
+      // E uma carga pedida já com a tela fechada nem começa.
+      await expectLater(controller.load(const Success('x')), completes);
+    });
   });
 }

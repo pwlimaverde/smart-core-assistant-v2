@@ -27,11 +27,17 @@ abstract class BaseController<T> extends Cubit<ViewState<T>> {
   /// que é tudo de que [ErrorState] precisa, uma mensagem. Isso evita contaminar
   /// [ViewState], `ModulePage` e `ViewStateBuilder` com um segundo parâmetro de
   /// tipo que a árvore de widgets inteira teria de carregar.
+  ///
+  /// A tela pode fechar com a tarefa em curso: o resultado que chega depois do
+  /// `close` é descartado, porque emitir ali lança `StateError`.
   Future<void> execute<E extends AppError>(
     Future<ReturnSuccessOrError<T, E>> Function() task,
   ) async {
+    if (isClosed) return;
     emit(LoadingState<T>());
-    switch (await task()) {
+    final resultado = await task();
+    if (isClosed) return;
+    switch (resultado) {
       case Success(:final value):
         emit(SuccessState<T>(value));
       case Failure(:final error):

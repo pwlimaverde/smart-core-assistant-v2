@@ -11,9 +11,7 @@ import 'dart:io';
 import 'package:dependencies_module/dependencies_module.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart'; // ignore: implementation_imports
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -210,16 +208,13 @@ void main() {
     await escrever(tester, mensagem, 'nao ');
     expect(textoDo(tester, mensagem), 'Não ');
 
-    // O sublinhado vem do corretor do Windows, pelo canal do runner.
-    const texto = 'Não recebi o pagamemto';
+    // O sublinhado vem do corretor do Windows, pelo canal do runner. A frase
+    // continua depois do erro: a palavra em que o cursor está não é marcada.
+    const texto = 'Não recebi o pagamemto ainda';
     const errada = 'pagamemto';
     await escrever(tester, mensagem, texto);
     final editavel = tester.state<EditableTextState>(
       find.descendant(of: mensagem, matching: find.byType(EditableText)),
-    );
-    debugPrint(
-      'DIAG canal=${await const MethodChannel('smartcore/ortografia').invokeMethod<Object?>('verificar', texto)} '
-      'ligado=${editavel.spellCheckEnabled} plataforma=$defaultTargetPlatform',
     );
     await esperarAte(
       tester,
@@ -233,7 +228,7 @@ void main() {
     final desenho = editavel.renderEditable;
     final caixa = desenho
         .getBoxesForSelection(
-          TextSelection(baseOffset: inicio, extentOffset: texto.length),
+          TextSelection(baseOffset: inicio, extentOffset: inicio + errada.length),
         )
         .first;
     await tester.tapAt(
@@ -243,7 +238,7 @@ void main() {
     await esperar(tester, find.text('pagamento'));
     await imprimir(tester, '4-correcao-sublinhado');
     await tocar(tester, find.text('pagamento'));
-    expect(textoDo(tester, mensagem), 'Não recebi o pagamento');
+    expect(textoDo(tester, mensagem), 'Não recebi o pagamento ainda');
   });
 
   cenario('5-encaminhar', '5. encaminha várias mensagens de uma vez', (
