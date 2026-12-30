@@ -1,0 +1,48 @@
+name: exp-dicionario
+on: { push: { branches: ['tmp/x20-dicionario'] } }
+permissions: { contents: read }
+jobs:
+  x:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { modo: [capability, install-language] }
+    steps:
+      - shell: powershell
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          [ComImport, Guid("8E018A9D-2415-4677-BF08-794EA61F94BB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+          public interface IFabrica {
+            [return: MarshalAs(UnmanagedType.Interface)] object Idiomas();
+            [return: MarshalAs(UnmanagedType.Bool)] bool Suporta([MarshalAs(UnmanagedType.LPWStr)] string idioma);
+          }
+          public static class Corretor {
+            public static bool Suporta(string idioma) {
+              var tipo = Type.GetTypeFromCLSID(new Guid("7AB36653-1796-484B-BDFA-E74F1DB7C1DC"));
+              return ((IFabrica)Activator.CreateInstance(tipo)).Suporta(idioma);
+            }
+          }
+          '@
+          function Ver($q) { Write-Host "$(Get-Date -f HH:mm:ss) $q pt-BR=$([Corretor]::Suporta('pt-BR'))" }
+          [Environment]::OSVersion.VersionString
+          Ver 'antes'
+          Get-WindowsCapability -Online -Name 'Language.*pt-BR*' | Format-Table -AutoSize | Out-String | Write-Host
+          $marco = Get-Date
+          if ('${{ matrix.modo }}' -eq 'capability') {
+            Add-WindowsCapability -Online -Name 'Language.Basic~~~pt-BR~0.0.1.0' | Out-String | Write-Host
+          } else {
+            Install-Language pt-BR | Out-String | Write-Host
+          }
+          Get-WindowsCapability -Online -Name 'Language.Basic~~~pt-BR~0.0.1.0' | Out-String | Write-Host
+          Ver 'instalado'
+          $l = Get-WinUserLanguageList; $l.Add('pt-BR'); Set-WinUserLanguageList $l -Force
+          Start-Sleep 5
+          Ver 'lista do usuario'
+          Get-Process MsSpellCheckingHost, ctfmon -ErrorAction SilentlyContinue | Stop-Process -Force
+          Ver 'host reiniciado'
+          Get-ChildItem C:\Windows\Globalization -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'pell|pt|ELS' } | Select-Object -First 40 -ExpandProperty FullName
+          Get-ChildItem C:\Windows -Recurse -Include 'mssp*','*lex*' -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'WinSxS\\(Temp|Manif)' } | Select-Object -First 40 -ExpandProperty FullName
+          reg query "HKLM\SOFTWARE\Microsoft\Spelling" /s
