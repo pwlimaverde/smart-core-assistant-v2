@@ -60,7 +60,7 @@ jobs:
       # dicionário ficam em cache; sem cache, instala e guarda.
       - name: Dicionário pt-BR em cache
         id: dicionario
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}\dicionario
           key: dicionario-pt-br-v1
@@ -84,6 +84,14 @@ jobs:
             Copy-Item "$sistema\MsSp7pt-BR.*" $guarda
           }
           Get-Item "$sistema\MsSp7pt-BR.lex" | Out-String | Write-Host
+
+      # Já aqui, e não no fim do job: cenário vermelho não perde o cache.
+      - name: Guarda o dicionário pt-BR
+        if: steps.dicionario.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}\dicionario
+          key: dicionario-pt-br-v1
 
       # A tela do runner é 1024x768, menor que a janela do app (1280x720).
       - name: Aumenta a resolução da tela

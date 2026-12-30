@@ -79,6 +79,7 @@ final class AuthFalso extends AuthServiceBase {
 
   @override
   Future<AuthResponse> login(ServiceCall call, LoginRequest request) async {
+    print('DIAG ${DateTime.now()} login email=${request.email} senhaOk=${request.password == senha}');
     if (request.password != senha) {
       throw const GrpcError.unauthenticated('credenciais inválidas');
     }
@@ -91,8 +92,10 @@ final class AuthFalso extends AuthServiceBase {
   /// Recusa sempre: todo cenário passa pela tela de login, e nenhum depende da
   /// sessão que o anterior deixou guardada.
   @override
-  Future<AuthResponse> refresh(ServiceCall call, RefreshRequest request) =>
+  Future<AuthResponse> refresh(ServiceCall call, RefreshRequest request) {
+      print('DIAG ${DateTime.now()} refresh');
       throw const GrpcError.unauthenticated('sessão encerrada');
+  }
 
   @override
   Object? noSuchMethod(Invocation invocation) =>
@@ -177,6 +180,7 @@ final class AdminFalso extends AdminServiceBase {
     ServiceCall call,
     GetMyOnboardingProgressRequest request,
   ) async {
+    print('DIAG ${DateTime.now()} progresso auth=${call.clientMetadata?['authorization'] != null}');
     // A sessão chega como na produção: pelo cabeçalho.
     if (call.clientMetadata?['authorization']?.startsWith('Bearer ') != true) {
       throw const GrpcError.unauthenticated('sem token');

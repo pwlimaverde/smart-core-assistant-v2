@@ -60,7 +60,20 @@ void main() {
     );
     await escrever(tester, campo('E-mail ou Usuário'), 'dono@exemplo.com');
     await escrever(tester, campo('Senha'), AuthFalso.senha);
+    void diag(String fase) {
+      final campos = [
+        for (final e in tester.stateList<EditableTextState>(find.byType(EditableText)))
+          '${identityHashCode(e)}:${e.textEditingValue.text.length}:${e.widget.focusNode.hasPrimaryFocus}',
+      ];
+      debugPrint('DIAG ${DateTime.now()} $fase campos=$campos ciclo=${tester.binding.lifecycleState} '
+          'textos=${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).take(12).toList()}');
+    }
+    diag('antes de entrar');
     await tocar(tester, find.text('Entrar'));
+    for (var i = 0; i < 12; i++) {
+      diag('depois $i');
+      await tester.pump(const Duration(milliseconds: 250));
+    }
     await esperar(tester, find.text('Ana Modelo'));
   }
 
